@@ -9,6 +9,8 @@ spdl.pipeline.defs.PlacementConfig
    .. rubric:: Attributes
 
    .. autosummary::
+      ~PlacementConfig.arena
+      ~PlacementConfig.background_tasks
       ~PlacementConfig.buffer_size
       ~PlacementConfig.name
       ~PlacementConfig.target

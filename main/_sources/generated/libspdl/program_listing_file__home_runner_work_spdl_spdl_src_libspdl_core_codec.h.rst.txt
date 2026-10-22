@@ -22,25 +22,46 @@ Program Listing for File codec.h
    
    #include <libspdl/core/types.h>
    
+   #include <cstdint>
    #include <string>
    
    struct AVCodecParameters;
    
    namespace spdl::core {
+   namespace detail {
+   struct ContainerAccess;
+   } // namespace detail
+   
    template <MediaType media>
    class Codec {
-     AVCodecParameters* codecpar_ = nullptr;
+     friend struct detail::ContainerAccess;
    
-     Rational time_base_{};
-     Rational frame_rate_{};
+     struct Properties {
+       Rational time_base{};
+       Rational frame_rate{};
+       // Names point to static strings of FFmpeg.
+       const char* name = "";
+       CodecID codec_id = CodecID::Unknown;
+       int64_t bit_rate = 0;
+       int bits_per_sample = 0;
+       // Audio
+       int sample_rate = 0;
+       int num_channels = 0;
+       const char* sample_fmt = "";
+       std::string channel_layout;
+       // Video / Image
+       int width = 0;
+       int height = 0;
+       const char* pix_fmt = "";
+       Rational sample_aspect_ratio{};
+     };
+   
+     // Opaque to libspdl_core. Owned through libspdl_ffmpeg.
+     AVCodecParameters* codecpar_ = nullptr;
+     Properties props_{};
    
     public:
      Codec() = default;
-   
-     Codec(
-         const AVCodecParameters* codecpar,
-         Rational time_base,
-         Rational frame_rate);
    
      ~Codec();
    
@@ -65,8 +86,6 @@ Program Listing for File codec.h
      Rational get_time_base() const;
    
      Rational get_frame_rate() const;
-   
-     const AVCodecParameters* get_parameters() const;
    
      // Audio-specific getters
    

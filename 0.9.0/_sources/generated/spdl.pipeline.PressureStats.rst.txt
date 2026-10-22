@@ -1,0 +1,15 @@
+spdl.pipeline.PressureStats
+===========================
+
+.. currentmodule:: spdl.pipeline
+
+.. autoclass:: PressureStats
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~PressureStats.some_avg10
+      ~PressureStats.some
+      ~PressureStats.full_avg10
+      ~PressureStats.full

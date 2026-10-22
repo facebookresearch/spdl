@@ -10,3 +10,4 @@ spdl.io.CUDABuffer
 
    .. autosummary::
       ~CUDABuffer.device_index
+      ~CUDABuffer.synchronize

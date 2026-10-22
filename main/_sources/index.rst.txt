@@ -6,6 +6,12 @@
 SPDL (Scalable and Performant Data Loading)
 ===========================================
 
+.. image:: ./_static/data/paradigm_shift.gif
+   :width: 100%
+   :alt: Animation comparing a conventional data loader, where each worker
+         process runs the whole pipeline on one sample at a time, with an SPDL
+         pipeline, where each stage runs with its own concurrency.
+
 Publications
 ------------
 
@@ -44,15 +50,23 @@ Please use the following BibTex for citing our project if you find it useful.
    overview
    installation
    getting_started/index
+   agents
+   migration/index
    async/index
    io/index
-   optimization_guide/index
-   case_studies/index
-   autoresearch/index
-   migration/index
-   best_practice
    examples
    fb/examples
+
+.. toctree::
+   :maxdepth: 2
+   :caption: Optimization
+
+   optimization_guide/index
+   optimization_techniques/index
+   case_studies/index
+   knowledge_base/index
+   fb/knowledge_base
+   autoresearch/index
 
 .. toctree::
    :maxdepth: 2

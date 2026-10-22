@@ -86,6 +86,16 @@ overlaps compute (91%).
 See :py:mod:`benchmark_transfer_overlap` for a reproducible device-to-host
 overlap benchmark.
 
+Process and thread counters
+~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+When a stage is slow without doing more work, or the loader keeps up but costs
+too much CPU or memory, the kernel's counters show where the cost goes: kernel
+time, page faults, context switches, memory, and the container's CPU throttling
+and pressure. :ref:`thread-resource-usage` shows how to collect them for every
+process and thread of a pipeline and how to read them together, and
+:ref:`case-page-faults` shows them used on a production loader.
+
 Sampler
 ~~~~~~~
 

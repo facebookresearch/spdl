@@ -1,0 +1,23 @@
+.. _exhale_struct_structspdl_1_1core_1_1Codec_1_1Properties:
+
+Struct Codec::Properties
+========================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_codec.h`
+
+
+Nested Relationships
+--------------------
+
+This struct is a nested type of :ref:`exhale_class_classspdl_1_1core_1_1Codec`.
+
+
+Struct Documentation
+--------------------
+
+
+.. doxygenstruct:: spdl::core::Codec::Properties
+   :project: libspdl
+   :members:
+   :protected-members:
+   :undoc-members:

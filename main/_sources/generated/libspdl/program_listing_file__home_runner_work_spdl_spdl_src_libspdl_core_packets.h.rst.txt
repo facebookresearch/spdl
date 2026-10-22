@@ -35,6 +35,9 @@ Program Listing for File packets.h
    struct AVPacket;
    
    namespace spdl::core {
+   namespace detail {
+   struct ContainerAccess;
+   } // namespace detail
    
    template <MediaType media>
    struct Packets;
@@ -63,10 +66,9 @@ Program Listing for File packets.h
    };
    
    class PacketSeries {
-     friend struct Packets<MediaType::Audio>;
-     friend struct Packets<MediaType::Video>;
-     friend struct Packets<MediaType::Image>;
+     friend struct detail::ContainerAccess;
    
+     // Opaque to libspdl_core. Owned through libspdl_ffmpeg.
      std::vector<AVPacket*> container_ = {};
    
     public:
@@ -82,9 +84,7 @@ Program Listing for File packets.h
    
      PacketSeries& operator=(PacketSeries&& other) noexcept;
    
-     void push(AVPacket* packet);
-   
-     const std::vector<AVPacket*>& get_packets() const;
+     size_t size() const;
    
      PacketSeries clone_range(size_t start, size_t end) const;
    
@@ -131,29 +131,5 @@ Program Listing for File packets.h
    
      ~Packets() = default;
    };
-   
-   std::vector<std::tuple<VideoPacketsPtr, std::vector<size_t>>>
-   extract_packets_at_indices(
-       const VideoPacketsPtr& src,
-       std::vector<size_t> indices);
-   
-   template <MediaType media>
-   std::vector<double> get_timestamps(
-       const Packets<media>& packets,
-       bool raw = false);
-   
-   // Serialization
-   
-   template <MediaType media>
-   std::vector<uint8_t> serialize_packets(const Packets<media>& packets);
-   
-   template <MediaType media>
-   std::unique_ptr<Packets<media>> deserialize_packets(
-       const std::vector<uint8_t>& data);
-   
-   template <MediaType media>
-   std::unique_ptr<Packets<media>> deserialize_packets_view(
-       const uint8_t* data,
-       size_t size);
    
    } // namespace spdl::core

@@ -1,0 +1,22 @@
+spdl.pipeline.ThreadStats
+=========================
+
+.. currentmodule:: spdl.pipeline
+
+.. autoclass:: ThreadStats
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~ThreadStats.pid
+      ~ThreadStats.name
+      ~ThreadStats.num_threads
+      ~ThreadStats.minflt
+      ~ThreadStats.majflt
+      ~ThreadStats.utime
+      ~ThreadStats.stime
+      ~ThreadStats.voluntary_ctxt_switches
+      ~ThreadStats.nonvoluntary_ctxt_switches
+      ~ThreadStats.run_time
+      ~ThreadStats.run_delay

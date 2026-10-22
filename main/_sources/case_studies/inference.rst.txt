@@ -1,74 +1,60 @@
-Building Inference Pipeline
-===========================
+.. _building-inference-pipeline:
+
+Building an inference pipeline
+==============================
 
 .. admonition:: tl;dr
    :class: tip
 
-   SPDL can be used to pipeline the entire inference workflow.
-   Using SPDL to manage all I/O, CPU, and GPU operations,
-   you can maximize GPU efficiency and reduce GPU hours.
+   SPDL can pipeline the entire inference workflow, from fetching inputs to
+   saving results. Overlapping I/O, CPU work, and GPU computation across batches
+   can reduce the time the GPU spends waiting.
 
-In this section, we explain how to run an inference pipeline with SPDL.
+SPDL was originally designed to address data-loading bottlenecks in model
+training. Its stages can also span an entire inference job. A training loader
+usually feeds a loop that runs forward and backward passes and updates the
+model. In an inference job, the forward pass can be a stage in the middle of the
+pipeline, followed by stages that move results back to the CPU, post-process
+them, and write them to an external system.
 
-The primary goal of the SPDL project is to solve the data loading bottleneck in model training.
-We designed SPDL's Pipeline to be flexible and generic to support various data flow patterns.
-It turned out that this generic design can naturally support inference tasks.
-
-Inference pipelines involve loading data onto the GPU, running inference,
-moving the result from the GPU to the CPU, and saving the result.
-
-.. mermaid::
-
-   flowchart TD
-       A[Fetch data from remote storage] --> B[Load data and preprocess]
-       B --> C[Transfer to GPU]
-       C --> D[Perform Inference]
-       D --> E[Transfer the result to CPU]
-       E --> F[Post-process and serialize]
-       F --> G[Send the result to external system]
-
-The differences between training and inference are as follows:
-
-- In training, the model computation involves forward/backward passes
-  and parameter updates, and they are carried out in the foreground (main) thread.
-- In inference, the model computation only performs the forward pass.
-  When running the inference with SPDL, the model computation
-  (and data transfer between CPU and GPU) is performed in background threads.
-- In inference, the result of the model computation is sent back to the CPU and then
-  further sent to an external system.
+.. image:: ../_static/data/pipeline_inference.png
+   :width: 867px
+   :alt: An inference pipeline: fetch data from remote storage, load and
+         preprocess it, transfer it to GPU, run inference, transfer the
+         results to CPU, post-process and serialize them, and send them to
+         an external system.
 
 Challenge: Keeping GPU Busy
-----------------------------
+---------------------------
 
-In a naive sequential approach, the GPU sits idle while data is being
-transferred between the CPU and the GPU, and results are being saved:
+In a sequential loop, each iteration waits for input preparation, the model,
+transfers, and result writes. For example, with ``device`` set to a CUDA device:
 
 .. code-block:: python
 
-   for batch in data_loader:
-       batch = batch.to(GPU)    # GPU idle
-       result = model(batch)    # GPU busy
-       result = result.to(CPU)  # GPU idle
-       save_result(result)      # GPU idle
+   with torch.inference_mode():
+       for batch in data_loader:
+           batch = batch.to(device)
+           result = model(batch)
+           result = result.to("cpu")
+           save_result(result)
 
-The following figure illustrates how the GPU utilization (SM utilization)
-would look like.
-
+While the CPU prepares inputs or saves results, no other batch is submitted to
+the model. The baseline plot shows the gaps in GPU activity in this workload.
 
 .. raw:: html
 
    <div id="baseline_smu"></div>
 
-The baseline shows inconsistent GPU utilization with significant idle time.
-
 Solution: Software Pipelining with SPDL
-----------------------------------------
+---------------------------------------
 
-SPDL solves this by splitting the workflow into stages and executing them asynchronously.
-Each stage runs in parallel, connected by queues that allow data to flow continuously
-through the pipeline.
+Split the workflow into stages connected by bounded queues. The sketch below
+uses placeholders for the application's stage functions and source:
 
 .. code-block:: python
+
+   from spdl.pipeline import PipelineBuilder
 
    pipeline = (
        PipelineBuilder()
@@ -79,46 +65,43 @@ through the pipeline.
        .pipe(inference)
        .pipe(send_to_cpu)
        .pipe(put_data_to_remote)
-       .add_sink(...)
+       .add_sink(2)
+       .build(num_threads=6)
    )
 
-SPDL converts each function into an asynchronous task and orchestrates their
-execution using an asyncio event loop. While one batch is being processed by the GPU,
-the next batch is being fetched and preprocessed, and the previous batch's results
-are being saved. This creates a continuous flow that keeps the GPU busy.
+SPDL coordinates the queues on its event loop and dispatches synchronous stage
+functions to worker threads. While the GPU processes one batch, the pipeline
+can fetch and preprocess the next and save the previous batch's results. The
+following diagram shows that overlap across batches:
 
-.. image:: ../../_static/data/inference_pipelining.png
-
-The following figure
+.. image:: /_static/data/inference_pipelining.png
+   :alt: Fetch, model execution, and result handling overlap across batches
 
 .. raw:: html
 
    <div id="spdl_smu"></div>
 
-With SPDL's pipelined approach, SM utilization reaches 96% and stays consistent
-after warm-up, representing a significant improvement over the baseline.
-
-.. include:: ../plots/inference.txt
+The pipelined run reached 96% SM utilization and stayed consistent after
+warm-up in this comparison. Utilization describes device activity, not
+completed work or savings. Compare equivalent inputs and output writes,
+including startup and the final drain, before claiming a throughput or cost
+improvement.
 
 Running GPU Inference in Background Thread
--------------------------------------------
+------------------------------------------
 
-One novel advancement demonstrated in this work is **performing GPU computation
-in the middle of the pipeline**. Previously, SPDL was primarily used to handle
-input operations building up to a GPU operation that ran on the main thread
-(typical in training workloads).
+Putting GPU computation in the middle of the pipeline lets the application
+schedule both input work and expensive work that follows the model, such as
+converting tensors to images and uploading them. This is the main difference
+from a loader that only supplies batches to a foreground training loop.
 
-In inference applications, there is often substantial CPU and I/O intensive work
-to do *after* the GPU call (such as converting tensors to images and uploading
-results). By having SPDL manage the GPU inference in the middle of a longer pipeline,
-all I/O, CPU, and GPU workloads in the entire inference flow are globally optimized
-by SPDL, maximally leveraging the hardware.
+With PyTorch, select the CUDA device explicitly and enter
+``torch.inference_mode()`` in the inference stage; inference mode is
+thread-local. When different threads or streams handle producer and consumer
+work, order transfers using CUDA events. For example,
+:py:func:`spdl.io.transfer_tensor_d2h` accepts a ``producer_event`` recorded on
+the thread and stream that produced the CUDA tensors. It waits for the copy to
+complete before returning CPU output. Bound result buffering: retained results
+from that helper occupy pinned host memory.
 
-The key insight is that SPDL's GIL-free multi-threading and queue-based
-architecture are perfectly suited for end-to-end inference workflows,
-enabling seamless integration of:
-
-- Data loading/saving
-- Data processing
-- CPU-GPU memory transfer
-- CUDA kernel calls
+.. include:: ../plots/inference.txt

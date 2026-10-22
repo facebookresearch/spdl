@@ -47,20 +47,6 @@ Includes
 
 
 
-Included By
------------
-
-
-- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_bsf.h`
-
-- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_decoder.h`
-
-- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_demuxing.h`
-
-- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_encoder.h`
-
-- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_muxer.h`
-
 
 
 
@@ -72,6 +58,8 @@ Namespaces
 
 - :ref:`namespace_spdl__core`
 
+- :ref:`namespace_spdl__core__detail`
+
 
 Classes
 -------
@@ -82,21 +70,6 @@ Classes
 - :ref:`exhale_struct_structspdl_1_1core_1_1RawPacketData`
 
 - :ref:`exhale_class_classspdl_1_1core_1_1PacketSeries`
-
-
-Functions
----------
-
-
-- :ref:`exhale_function_packets_8h_1a06ceaf30e970aa4ab42f0a9e831b9bbe`
-
-- :ref:`exhale_function_packets_8h_1a17e80346c554363a3ca0f92f23f35d61`
-
-- :ref:`exhale_function_packets_8h_1ad3bdea22ad439f82174ce27c26bec857`
-
-- :ref:`exhale_function_packets_8h_1a375c1c657bca786016f8a705e3f2a624`
-
-- :ref:`exhale_function_packets_8h_1ad4aa4f4b9667a0155f404046973ec2ee`
 
 
 Typedefs

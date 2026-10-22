@@ -30,16 +30,6 @@ Files
 .. toctree::
    :maxdepth: 5
 
-   file__home_runner_work_spdl_spdl_src_libspdl_core_adaptor.h.rst
-
-.. toctree::
-   :maxdepth: 5
-
-   file__home_runner_work_spdl_spdl_src_libspdl_core_bsf.h.rst
-
-.. toctree::
-   :maxdepth: 5
-
    file__home_runner_work_spdl_spdl_src_libspdl_core_buffer.h.rst
 
 .. toctree::
@@ -50,42 +40,12 @@ Files
 .. toctree::
    :maxdepth: 5
 
-   file__home_runner_work_spdl_spdl_src_libspdl_core_conversion.h.rst
-
-.. toctree::
-   :maxdepth: 5
-
-   file__home_runner_work_spdl_spdl_src_libspdl_core_decoder.h.rst
-
-.. toctree::
-   :maxdepth: 5
-
-   file__home_runner_work_spdl_spdl_src_libspdl_core_demuxing.h.rst
-
-.. toctree::
-   :maxdepth: 5
-
-   file__home_runner_work_spdl_spdl_src_libspdl_core_encoder.h.rst
-
-.. toctree::
-   :maxdepth: 5
-
-   file__home_runner_work_spdl_spdl_src_libspdl_core_filter_graph.h.rst
-
-.. toctree::
-   :maxdepth: 5
-
-   file__home_runner_work_spdl_spdl_src_libspdl_core_frames.h.rst
-
-.. toctree::
-   :maxdepth: 5
-
    file__home_runner_work_spdl_spdl_src_libspdl_core_generator.h.rst
 
 .. toctree::
    :maxdepth: 5
 
-   file__home_runner_work_spdl_spdl_src_libspdl_core_muxer.h.rst
+   file__home_runner_work_spdl_spdl_src_libspdl_core_logging.h.rst
 
 .. toctree::
    :maxdepth: 5
@@ -105,9 +65,9 @@ Files
 .. toctree::
    :maxdepth: 5
 
-   file__home_runner_work_spdl_spdl_src_libspdl_core_types.h.rst
+   file__home_runner_work_spdl_spdl_src_libspdl_core_tracing.h.rst
 
 .. toctree::
    :maxdepth: 5
 
-   file__home_runner_work_spdl_spdl_src_libspdl_core_utils.h.rst
+   file__home_runner_work_spdl_spdl_src_libspdl_core_types.h.rst

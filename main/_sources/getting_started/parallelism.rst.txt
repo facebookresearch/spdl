@@ -70,28 +70,11 @@ The event loop dispatches the tasks to the default
 created with the maximum concurrency specified in :py:meth:`PipelineBuilder.build`
 method.
 
-.. mermaid::
-
-   %%{init: {'theme':'base'}}%%
-   graph TB
-       subgraph Process["Process"]
-           EL["Event Loop<br/>(Main Thread)"]
-           subgraph TP["Thread Pool"]
-               T1["Worker Thread 1"]
-               T2["Worker Thread 2"]
-               T3["Worker Thread 3"]
-               T4["Worker Thread 4"]
-           end
-           EL -->|schedules tasks| TP
-           TP -->|returns results| EL
-       end
-       style Process fill:#f0f8ff
-       style EL fill:#e1f5ff
-       style TP fill:#fff4e1
-       style T1 fill:#fffacd
-       style T2 fill:#fffacd
-       style T3 fill:#fffacd
-       style T4 fill:#fffacd
+.. image:: ../_static/data/pipeline_parallelism_mt.png
+   :width: 396px
+   :alt: In one process, the event loop on the main thread schedules tasks
+         on a thread pool of 4 worker threads, which return the results to
+         the event loop.
 
 .. note::
 
@@ -366,6 +349,13 @@ shared-memory segments instead of allocating one per transfer, edging out a plai
 tensor. See the :ref:`shared-memory arena case study <shared-memory-arena>` and
 the :py:mod:`benchmark_arena_transport` example for the measured numbers.
 
+For the public arena constructors and an ordinary CPU subprocess workflow, see
+:doc:`../optimization_techniques/shared_memory_arenas`. The same public
+:py:func:`spdl.pipeline.iterate_in_subprocess` boundary supports matched
+``pin_memory=False/True`` comparisons in :py:mod:`benchmark_pinned_arena`.
+Storage-lifetime obligations are described in
+:doc:`../notes/shared_memory_ownership`.
+
 But if you send several consecutive stages each to a ``ProcessPoolExecutor``, the
 data makes a round trip between the main process and a worker at *every* stage
 boundary. Copying data back and forth like this wastes both time and memory.
@@ -374,6 +364,8 @@ To keep several stages running together inside the workers without paying a
 per-stage round trip, mark a region of the pipeline (next section) or run the
 whole pipeline in a subprocess. These are the building blocks behind the
 recommended MP and MTP patterns; see :ref:`execution-models`.
+
+.. _pipeline-parallelism-executor-regions:
 
 Multi-processing (region)
 -------------------------
@@ -429,15 +421,46 @@ region is opened by a ``.to(ProcessPoolExecutorConfig(...))`` and closed by
 ``.to(MAIN_PROCESS)``; the region must be closed before
 :py:meth:`~spdl.pipeline.PipelineBuilder.add_sink`.
 
+Inside a region, sync stages run on the worker's shared thread pool, which is
+sized by their ``concurrency``. A stage can instead get a dedicated pool by
+passing a :py:class:`~concurrent.futures.ThreadPoolExecutor` as its ``executor``:
+each worker builds its own pool with the same ``max_workers`` and shuts it down
+when the worker exits, stages given the same executor object share one pool per
+worker, and the stage is left out of the shared pool's size.
+
+.. code-block::
+
+   item_pool = ThreadPoolExecutor(max_workers=4)
+
+   pipeline = (
+       PipelineBuilder()
+       .add_source(...)
+       .to(ProcessPoolExecutorConfig(max_workers=8))
+       .pipe(read, concurrency=4, executor=item_pool)    # dedicated pool per worker
+       .pipe(decode, concurrency=4, executor=item_pool)  # same pool as ``read``
+       .aggregate(batch_size)
+       .to(MAIN_PROCESS)
+       .add_sink(...)
+       .build(num_threads=...)
+   )
+
+An async stage can be given an executor in the same way: the op runs its
+synchronous work there with :py:func:`~spdl.pipeline.run_in_stage_executor`, on
+the pool each worker builds for it. Executors a worker cannot rebuild (for
+example a ``ProcessPoolExecutor``) raise an error when the pipeline is built. For
+when a dedicated pool helps and what it costs, see :ref:`dedicated-stage-threads`.
+
 Inside a region, generator ops and async ops work as usual, a
 :py:meth:`continuous source <spdl.pipeline.PipelineBuilder.add_source>` keeps the
 worker sub-pipelines warm across epochs, and a region composes with
 :py:func:`~spdl.pipeline.run_pipeline_in_subprocess`. Every op must be picklable,
 since the region config is shipped to the worker. See the
-:py:meth:`~spdl.pipeline.PipelineBuilder.to` reference for the details.
+:py:meth:`~spdl.pipeline.PipelineBuilder.to` reference for the details and
+:ref:`transparent-region-arenas` for using caller-owned arenas at region
+boundaries.
 
 Buffering the boundary
-^^^^^^^^^^^^^^^^^^^^^^
+~~~~~~~~~~~~~~~~~~~~~~
 
 Crossing the region boundary costs a fixed amount *per transfer* — pickling, a
 queue handoff, and (for tensors) a shared-memory allocation — no matter how small
@@ -510,36 +533,11 @@ The :py:func:`spdl.pipeline.run_pipeline_in_subprocess` function moves a given
 :py:class:`Pipeline` there, and delivers the results to the main process through
 an inter-process queue.
 
-.. mermaid::
-
-   %%{init: {'theme':'base'}}%%
-   graph TB
-       subgraph SP["Subprocess"]
-           SEL["Event Loop<br/>(Sub Thread)"]
-           subgraph STP["Thread Pool"]
-               ST1["Stage 1"]
-               ST2["Stage 2"]
-               ST3["Stage 3"]
-           end
-           SEL -->|schedules| STP
-       end
-
-       subgraph MP["Main Process"]
-           MEL["Iterates results<br/>(Main Thread)"]
-       end
-
-       STP -->|results| Q["IPC Queue"]
-       Q -->|results| MEL
-
-       style MP fill:#e1f5ff
-       style SP fill:#ffe1e1
-       style MEL fill:#b3d9ff
-       style SEL fill:#ffb3b3
-       style STP fill:#fff4e1
-       style Q fill:#e8f5e9
-       style ST1 fill:#fffacd
-       style ST2 fill:#fffacd
-       style ST3 fill:#fffacd
+.. image:: ../_static/data/pipeline_parallelism_subprocess.png
+   :width: 642px
+   :alt: A subprocess runs an event loop on a sub thread that schedules the
+         stages on its thread pool. The results go through an IPC queue to
+         the main process, whose main thread iterates them.
 
 .. note::
 

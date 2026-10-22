@@ -1,0 +1,13 @@
+spdl.pipeline.SystemMonitor
+===========================
+
+.. currentmodule:: spdl.pipeline
+
+.. autoclass:: SystemMonitor
+   :members:
+
+   .. rubric:: Methods
+
+   .. autosummary::
+      ~SystemMonitor.interval_stats_callback
+      ~SystemMonitor.run

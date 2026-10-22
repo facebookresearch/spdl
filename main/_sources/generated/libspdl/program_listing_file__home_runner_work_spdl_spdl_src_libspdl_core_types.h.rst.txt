@@ -25,31 +25,18 @@ Program Listing for File types.h
    #include <optional>
    #include <stdexcept>
    #include <string>
+   #include <tuple>
    
    #define SPDL_DEFAULT_BUFFER_SIZE 8096
-   
-   extern "C" {
-   #if __has_include(<libavutil/rational.h>)
-   #include <libavutil/rational.h>
-   #else
-   // Copying the definition of AVRAtional.
-   // It's unlikely they change, but if it should ever happen, it could cause SEGV.
-   // https://www.ffmpeg.org/doxygen/4.4/rational_8h_source.html#l00058
-   // https://www.ffmpeg.org/doxygen/5.1/rational_8h_source.html#l00058
-   // https://www.ffmpeg.org/doxygen/6.1/rational_8h_source.html#l00058
-   // https://www.ffmpeg.org/doxygen/7.0/rational_8h_source.html#l00058
-   typedef struct AVRational {
-     int num; 
-     int den; 
-   } AVRational;
-   #endif
-   }
    
    namespace spdl::core {
    
    using OptionDict = std::map<std::string, std::string>;
    
-   using Rational = AVRational;
+   struct Rational {
+     int num; 
+     int den; 
+   };
    
    using TimeWindow = std::tuple<Rational, Rational>;
    
@@ -77,6 +64,7 @@ Program Listing for File types.h
    };
    
    enum class CodecID {
+     Unknown, 
      MPEG1VIDEO, 
      MPEG2VIDEO, 
      MPEG4, 

@@ -1,0 +1,24 @@
+spdl.pipeline.SharedMemorySegmentPool
+=====================================
+
+.. currentmodule:: spdl.pipeline
+
+.. autoclass:: SharedMemorySegmentPool
+   :members:
+
+   .. rubric:: Methods
+
+   .. autosummary::
+      ~SharedMemorySegmentPool.close
+      ~SharedMemorySegmentPool.discard
+      ~SharedMemorySegmentPool.open_reader
+      ~SharedMemorySegmentPool.open_writer
+      ~SharedMemorySegmentPool.recover
+      ~SharedMemorySegmentPool.reserve
+      ~SharedMemorySegmentPool.shutdown_arena
+      ~SharedMemorySegmentPool.unlink
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~SharedMemorySegmentPool.arena_id

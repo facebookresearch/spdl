@@ -1,0 +1,6 @@
+spdl.pipeline.run\_in\_stage\_executor
+======================================
+
+.. currentmodule:: spdl.pipeline
+
+.. autofunction:: run_in_stage_executor

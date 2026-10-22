@@ -1,0 +1,27 @@
+spdl.pipeline.CgroupStats
+=========================
+
+.. currentmodule:: spdl.pipeline
+
+.. autoclass:: CgroupStats
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~CgroupStats.version
+      ~CgroupStats.path
+      ~CgroupStats.cpu_usage
+      ~CgroupStats.cpu_user
+      ~CgroupStats.cpu_system
+      ~CgroupStats.nr_periods
+      ~CgroupStats.nr_throttled
+      ~CgroupStats.throttled_time
+      ~CgroupStats.memory_current
+      ~CgroupStats.memory_max
+      ~CgroupStats.memory_anon
+      ~CgroupStats.memory_file
+      ~CgroupStats.oom_kill
+      ~CgroupStats.cpu_pressure
+      ~CgroupStats.memory_pressure
+      ~CgroupStats.io_pressure

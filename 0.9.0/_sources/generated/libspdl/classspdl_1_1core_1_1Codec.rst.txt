@@ -1,0 +1,27 @@
+.. _exhale_class_classspdl_1_1core_1_1Codec:
+
+Template Class Codec
+====================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_codec.h`
+
+
+Nested Relationships
+--------------------
+
+
+Nested Types
+************
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1Codec_1_1Properties`
+
+
+Class Documentation
+-------------------
+
+
+.. doxygenclass:: spdl::core::Codec
+   :project: libspdl
+   :members:
+   :protected-members:
+   :undoc-members:

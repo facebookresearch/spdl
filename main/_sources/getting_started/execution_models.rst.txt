@@ -77,40 +77,12 @@ The default. Each synchronous stage function is dispatched to a shared
 the event loop; the CPU stages fan out to the thread pool and the results fan
 back in.
 
-.. code-block:: text
-
-                         ┌────────┐
-                         │ source │
-                         └────┬───┘
-                              │
-              ┌───────────────┼───────────────┐             fan-out (async I/O, concurrent)
-              ▼               ▼               ▼
-         ┌─────────┐     ┌─────────┐     ┌─────────┐
-         │download │     │download │ ... │download │
-         └────┬────┘     └────┬────┘     └────┬────┘
-              └───────────────┼───────────────┘             fan-in
-                              ▼
-                    ┌───────────────────┐
-                    │ aggregate (batch) │
-                    └─────────┬─────────┘
-                              │
-              ┌───────────────┼───────────────┐             fan-out to N threads
-              ▼               ▼               ▼
-         ┌─────────┐     ┌─────────┐     ┌─────────┐
-         │ thread 1│     │ thread 2│ ... │ thread N│
-         │transform│     │transform│     │transform│
-         └────┬────┘     └────┬────┘     └────┬────┘
-              └───────────────┼───────────────┘             fan-in
-                              ▼
-                          ┌──────┐
-                          │ sink │
-                          └───┬──┘
-                              ▼
-                      ┌───────────────┐
-                      │ training loop │
-                      └───────────────┘
-
-       one process, one GIL — threads parallelize only where the work releases it
+.. image:: ../_static/data/pipeline_exec_mt.png
+   :width: 701px
+   :alt: The MT pattern: one process with one interpreter and one GIL runs
+         the source, the download tasks on the event loop, the aggregation,
+         the transform on a pool of N threads, the sink and the training
+         loop.
 
 .. code-block:: python
 
@@ -149,24 +121,12 @@ to the main process through an IPC queue.
 :py:func:`~spdl.pipeline.run_pipeline_in_subprocess` takes a pipeline config and
 returns an iterable.
 
-.. code-block:: text
-
-     ┌───────────────────────────────────────────────────┐
-     │  subprocess:  the full loader, same stages as MT  │
-     └────────────────────────┬──────────────────────────┘
-                              │
-   ═════════════════════ process boundary ═════════════════════
-                              │
-                              ▼
-     ┌───────────────────────────────────────────────────┐
-     │  main process:  GPU transfer                      │
-     └────────────────────────┬──────────────────────────┘
-                              │
-                              ▼
-     ┌───────────────────────────────────────────────────┐
-     │  training loop                                    │
-     └───────────────────────────────────────────────────┘
-       only finished batches cross the boundary
+.. image:: ../_static/data/pipeline_exec_mtp.png
+   :width: 896px
+   :alt: The MTP pattern: a subprocess runs the whole loader (source,
+         download, aggregation, transform on a thread pool, and sink), and
+         only finished batches cross to the main process, which runs the
+         GPU transfer and the training loop.
 
 .. code-block:: python
 
@@ -231,30 +191,13 @@ below shows, and it keeps the orchestration's CPU off the GPU-driving process
 :py:func:`~spdl.pipeline.run_pipeline_in_subprocess` to get that intermediate
 process:
 
-.. code-block:: text
-
-     ┌───────────────────────────────────────────────────┐
-     │  intermediate process:  source → aggregate        │
-     └────────────────────────┬──────────────────────────┘
-                              │
-   ═════════════════════ process boundary ═════════════════════
-                              │
-              ┌───────────────┼───────────────┐             fan-out to N worker processes
-              ▼               ▼               ▼
-         ┌─────────┐     ┌─────────┐     ┌─────────┐
-         │ worker 1│     │ worker 2│ ... │ worker N│         separate interpreters,
-         │  I/O +  │     │  I/O +  │     │  I/O +  │         no shared GIL
-         │transform│     │transform│     │transform│
-         └────┬────┘     └────┬────┘     └────┬────┘
-              └───────────────┼───────────────┘             fan-in
-                              │
-   ═════════════════════ process boundary ═════════════════════
-                              │
-                              ▼
-     ┌───────────────────────────────────────────────────┐
-     │  main process:  training loop (GPU only)          │
-     └───────────────────────────────────────────────────┘
-       N worker processes · each its own interpreter & GIL · data crosses via IPC
+.. image:: ../_static/data/pipeline_exec_mp.png
+   :width: 580px
+   :alt: The MP pattern: an intermediate process runs the source and
+         aggregation and sends work to N worker processes over IPC. Each
+         worker runs I/O and the transform with its own interpreter and
+         GIL, and the batches go over IPC to the training loop in the main
+         process.
 
 .. code-block:: python
 

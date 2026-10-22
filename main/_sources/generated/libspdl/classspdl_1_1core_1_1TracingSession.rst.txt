@@ -3,7 +3,7 @@
 Class TracingSession
 ====================
 
-- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_utils.h`
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_tracing.h`
 
 
 Class Documentation

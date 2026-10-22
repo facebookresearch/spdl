@@ -1,0 +1,21 @@
+spdl.pipeline.SharedMemoryRingBuffer
+====================================
+
+.. currentmodule:: spdl.pipeline
+
+.. autoclass:: SharedMemoryRingBuffer
+   :members:
+
+   .. rubric:: Methods
+
+   .. autosummary::
+      ~SharedMemoryRingBuffer.close
+      ~SharedMemoryRingBuffer.open_reader
+      ~SharedMemoryRingBuffer.open_writer
+      ~SharedMemoryRingBuffer.shutdown_arena
+      ~SharedMemoryRingBuffer.unlink
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~SharedMemoryRingBuffer.name
