@@ -6,6 +6,8 @@ explore the design of performant data loading.
 It provides flexible pipeline abstraction and a set of operations used
 for processing array data.
 
+![A conventional data loader runs the whole pipeline in each worker process, one sample at a time. An SPDL pipeline runs each stage with its own concurrency.](docs/source/_static/data/paradigm_shift.gif)
+
 ## Documentation
 
 Please checkout [the documentation](https://facebookresearch.github.io/spdl).
