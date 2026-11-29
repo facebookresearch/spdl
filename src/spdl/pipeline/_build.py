@@ -638,6 +638,11 @@ def run_pipeline_in_subprocess(
 
         num_threads,max_failures,report_stats_interval,queue_class,task_hook_factory,background_tasks:
             Passed to :py:func:`build_pipeline`.
+
+            .. versionchanged:: 0.9.0
+               A zero ``max_failures`` also applies to stages inside ``.to()`` worker
+               regions, as it does in :py:func:`build_pipeline`. A failure there used to be
+               dropped, so the iteration ended without the failed items and without an error.
         use_thread_output_queue: ``None`` uses the calling process's configured
             enabled default. Explicit ``False``, ``True`` or a queue class takes
             priority. ``True`` selects the configured thread class in the worker
@@ -709,6 +714,7 @@ def run_pipeline_in_subprocess(
         config, region_pools = _fuse_marked_regions(
             config,
             report_stats_interval=report_stats_interval,
+            fail_fast=max_failures == 0,
             stacklevel=3,
         )
         fuse_pools.extend(region_pools)
