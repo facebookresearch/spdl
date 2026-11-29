@@ -832,6 +832,66 @@ class ContinuousRegionTest(unittest.TestCase):
             self.assertEqual(sorted(src), ref)
 
 
+def fail_on_three(x: int) -> int:
+    if x == 3:
+        raise ValueError("fail on 3")
+    return x
+
+
+class SubprocessRegionFailureTest(unittest.TestCase):
+    """A zero failure limit given to ``run_pipeline_in_subprocess`` applies inside its
+    ``.to()`` regions, as it does for ``build_pipeline``."""
+
+    def _config(self, continuous: bool) -> PipelineConfig[int]:
+        return (
+            PipelineBuilder()
+            .add_source(range(8), continuous=continuous)
+            .to(ProcessPoolExecutorConfig(max_workers=2))
+            .pipe(fail_on_three)
+            .to(MAIN_PROCESS)
+            .add_sink(8)
+            .get_config()
+        )
+
+    def test_region_failure_reaches_the_consumer(self) -> None:
+        """A consumer pipeline fed by the subprocess iterable fails, instead of ending
+        its epoch quietly without the failed item."""
+        for continuous in (False, True):
+            with self.subTest(continuous=continuous):
+                src = run_pipeline_in_subprocess(
+                    self._config(continuous),
+                    num_threads=2,
+                    max_failures=0,
+                    timeout=_TIMEOUT,
+                )
+                consumer = (
+                    PipelineBuilder()
+                    .add_source(src, continuous=continuous)
+                    .add_sink(1)
+                    .build(num_threads=1, max_failures=0)
+                )
+                with self.assertRaises(PipelineFailure), consumer.auto_stop():
+                    list(consumer.get_iterator(timeout=_TIMEOUT))
+
+    def test_region_failure_fails_an_in_process_pipeline(self) -> None:
+        """With a zero failure limit, a worker's failure fails the pipeline in both source
+        modes, instead of leaving it waiting for the failed session to end."""
+        for continuous in (False, True):
+            with self.subTest(continuous=continuous):
+                pipeline = build_pipeline(
+                    self._config(continuous), num_threads=2, max_failures=0
+                )
+                with self.assertRaises(PipelineFailure), pipeline.auto_stop():
+                    list(pipeline.get_iterator(timeout=_TIMEOUT))
+
+    def test_region_failure_is_dropped_without_a_zero_limit(self) -> None:
+        src = run_pipeline_in_subprocess(
+            self._config(continuous=False), num_threads=2, timeout=_TIMEOUT
+        )
+
+        self.assertEqual(sorted(src), [0, 1, 2, 4, 5, 6, 7])
+
+
 class MarkedRegionSegmentationTest(unittest.TestCase):
     """Unit tests for the ``_fuse_marked_regions`` config rewrite.
 

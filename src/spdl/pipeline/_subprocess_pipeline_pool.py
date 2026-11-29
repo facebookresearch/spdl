@@ -47,6 +47,7 @@ import os
 import queue as _queue
 import threading
 import traceback
+from collections import deque
 from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
@@ -353,6 +354,15 @@ def _get_input_message(in_q: Any) -> tuple[int, Any]:
     return in_q.get(timeout=_DRAIN_POLL_TIMEOUT)
 
 
+def _receive_input_message(in_q: Any, inbox: deque[tuple[int, Any]]) -> None:
+    """Read one worker-input message into ``inbox``.
+
+    The message waits there until the reading coroutine takes it, so a message read for a
+    source that was cancelled meanwhile is not lost.
+    """
+    inbox.append(_get_input_message(in_q))
+
+
 def _to_picklable_error(err: BaseException, tb: str) -> RuntimeError:
     """Reduce an arbitrary exception to a plainly-picklable error for the result queue.
 
@@ -490,19 +500,20 @@ def _run_sessions(
 
     exiting = False
     session_ended = False
+    # Input messages read but not yet taken by the session's source.
+    inbox: deque[tuple[int, Any]] = deque()
 
     async def _drain() -> AsyncIterator[Any]:
         nonlocal exiting, session_ended
         loop = asyncio.get_running_loop()
         while True:
             try:
-                kind, payload = await loop.run_in_executor(
-                    None, _get_input_message, in_q
-                )
+                await loop.run_in_executor(None, _receive_input_message, in_q, inbox)
             except _queue.Empty:
                 if exiting or session_ended:
                     return
                 continue
+            kind, payload = inbox.popleft()
             if kind == _ITEM:
                 for item in payload:
                     yield item
@@ -530,6 +541,14 @@ def _run_sessions(
             # ``_SESSION_END`` accounting on the feeder side — otherwise a retry session would
             # consume that marker and emit a second, stray ``_DONE``. ``KeyboardInterrupt`` /
             # ``SystemExit`` are not caught, so they tear the worker down as expected.
+            # The source's last read can finish after the pipeline stopped it: account for
+            # that message, which may be this session's ``_SESSION_END``, before reading on.
+            while inbox:
+                kind, _ = inbox.popleft()
+                if kind == _SESSION_END:
+                    session_ended = True
+                elif kind == _POOL_SHUTDOWN:
+                    exiting = True
             while not session_ended and not exiting:
                 get_discarded = getattr(in_q, "get_discarded", in_q.get)
                 try:
