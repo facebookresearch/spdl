@@ -601,7 +601,9 @@ def run_pipeline_in_subprocess(
        - ``ThreadPoolExecutor`` / ``InterpreterPoolExecutor``: their constructor arguments are
          serialized and an equivalent executor (same type, same ``max_workers``) is
          reconstructed inside the subprocess. Their workers (threads / subinterpreters) live
-         inside the subprocess and are cleaned up when it exits.
+         inside the subprocess and are cleaned up when it exits. An executor object attached
+         to several stages is reconstructed once, so those stages share one pool in the
+         subprocess, as they do in the main process.
 
        - ``ProcessPoolExecutor``: its worker processes are spawned in the **main** process (as
          children of the main process, not grandchildren via the pipeline subprocess) and the
@@ -671,6 +673,10 @@ def run_pipeline_in_subprocess(
        ``InterpreterPoolExecutor`` are now supported. Thread/interpreter pools are
        reconstructed inside the subprocess; a ``ProcessPoolExecutor``'s worker processes are
        spawned in (and owned by) the main process.
+
+    .. versionchanged:: 0.9.0
+       A thread / interpreter pool executor shared by several stages is reconstructed as one
+       pool in the subprocess. Previously each stage got its own copy.
 
     .. seealso::
 

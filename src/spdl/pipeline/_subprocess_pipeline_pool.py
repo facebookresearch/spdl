@@ -74,8 +74,14 @@ from spdl.pipeline._components import (
     _RESULT,
     _SESSION_END,
 )
+from spdl.pipeline._executor_proxy import _ExecutorProxy
 from spdl.pipeline._iter_utils import _Queue
-from spdl.pipeline.defs import PipelineConfig, SourceConfig
+from spdl.pipeline.defs import (
+    PathVariantsConfig,
+    PipeConfig,
+    PipelineConfig,
+    SourceConfig,
+)
 
 from ._pool_cleanup import _release_pool_cleanup, _retain_pool_cleanup
 
@@ -618,6 +624,36 @@ def _run_continuous(
     out_q.put((_DONE, None))
 
 
+def _stage_executor_proxies(stages: Sequence[Any]) -> list[_ExecutorProxy]:
+    """The distinct stage-executor proxies of region stages, path-variant branches included."""
+    found: dict[int, _ExecutorProxy] = {}
+    pending = list(stages)
+    while pending:
+        stage = pending.pop()
+        if isinstance(stage, PipeConfig):
+            executor = stage._args.executor
+            if isinstance(executor, _ExecutorProxy):
+                found[id(executor)] = executor
+        elif isinstance(stage, PathVariantsConfig):
+            pending.extend(s for path in stage.paths for s in path)
+    return list(found.values())
+
+
+def _shutdown_stage_executors(sub_config: PipelineConfig[Any]) -> None:
+    """Shut down the dedicated stage pools this worker built.
+
+    The pools outlive each nested pipeline (a non-continuous worker rebuilds its pipeline per
+    session from the same config), so they are released once, when the worker loop returns.
+    Waiting here retires the threads before the worker loop returns, so the backend's bounded
+    join of the worker covers them, rather than interpreter finalization.
+    """
+    for proxy in _stage_executor_proxies(sub_config.pipes):
+        try:
+            proxy.shutdown(wait=True, cancel_futures=True)
+        except Exception:
+            _LG.warning("Failed to shut down a region stage executor.", exc_info=True)
+
+
 def _pipeline_worker_loop(
     in_q: Any,
     out_q: Any,
@@ -666,6 +702,8 @@ def _pipeline_worker_loop(
     except Exception as error:
         out_q.put((_ERROR, _to_picklable_error(error, traceback.format_exc())))
         out_q.put((_DONE, None))
+    finally:
+        _shutdown_stage_executors(sub_config)
 
 
 class _SubprocessPipelineHandle:

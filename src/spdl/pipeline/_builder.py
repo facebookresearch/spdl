@@ -380,6 +380,26 @@ class PipelineBuilder(Generic[T, U]):
                 into asynchronous one. If ``None``, the default executor is used.
 
                 It is invalid to provide this argument when the given op is already async.
+
+                Inside a :py:meth:`~spdl.pipeline.PipelineBuilder.to` worker region,
+                each worker builds its own copy of the executor: a
+                :py:class:`~concurrent.futures.ThreadPoolExecutor` (or, on Python 3.14+,
+                an ``InterpreterPoolExecutor``) becomes a dedicated pool with the same
+                ``max_workers`` in every worker, created on first use and shut down when
+                the worker exits. Stages given the same executor object share one pool
+                per worker, and such a stage does not count toward the size of the
+                worker's shared thread pool. The executor must be freshly constructed
+                (no work submitted); other executor types raise an error when the
+                pipeline is built.
+
+                A dedicated pool is worth trying when a CPU-heavy stage competes with
+                other stages for the shared pool and you have measured that this costs
+                time.
+
+                .. versionchanged:: 0.9.0
+                   Inside a ``.to()`` worker region, the stage runs on a dedicated pool built
+                   from this executor in each worker. Previously the executor was ignored there
+                   and the stage ran on the worker's shared thread pool.
             name: The name (prefix) to give to the task.
             output_order: If ``"completion"`` (default), the items are put to output queue
                 in the order their process is completed.
@@ -460,6 +480,11 @@ class PipelineBuilder(Generic[T, U]):
         .. versionadded:: 0.9.0
            The ``arena`` and ``background_tasks`` arguments.
 
+        .. versionchanged:: 0.9.0
+           A stage's thread / interpreter pool ``executor`` is honored inside the region,
+           as a dedicated pool in each worker. Other executor types are rejected when the
+           pipeline is built.
+
         Opens (or closes) an *execution region*: every stage added after this call runs on
         ``target`` until the next :py:meth:`to`. A pipeline starts on the main process, so a
         region is opened by ``to(ProcessPoolExecutorConfig(...))`` or ``to(InterpreterPoolExecutorConfig(...))``
@@ -472,6 +497,12 @@ class PipelineBuilder(Generic[T, U]):
         Unlike passing ``executor=`` to individual :py:meth:`pipe` calls, a region also carries
         :py:meth:`aggregate`, :py:meth:`disaggregate`, and :py:meth:`path_variants` stages into
         the worker, and gives the worker-pool configuration a single home.
+
+        Sync stages inside a region run on the worker's shared thread pool, sized by their
+        ``concurrency``. A stage given ``executor=ThreadPoolExecutor(n)`` instead runs on a
+        dedicated pool of ``n`` threads that each worker builds for it (stages sharing one
+        executor object share one pool per worker), and is left out of the shared pool's
+        size. See the ``executor`` argument of :py:meth:`pipe`.
 
         Each stage's ``concurrency`` applies *within each worker*, so a stage's
         effective concurrency across the pool is ``concurrency × max_workers``. For

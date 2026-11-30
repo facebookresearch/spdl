@@ -20,7 +20,13 @@ Every stage in a region is carried into the worker, including
 :py:class:`~spdl.pipeline.defs.DisaggregateConfig`, and
 :py:class:`~spdl.pipeline.defs.PathVariantsConfig`. Because the nested pipeline is built by the
 normal :py:func:`~spdl.pipeline._build.build_pipeline`, no execution machinery is special-cased
-here — only the segmentation on markers and the executor-stripping rewrite.
+here — only the segmentation on markers and the stage-executor rewrite.
+
+A stage's live ``executor`` cannot cross the pickling boundary, so each stdlib thread /
+interpreter pool executor in a region is replaced by an
+:py:class:`~spdl.pipeline._executor_proxy._ExecutorProxy`. Each worker unpickles (or, with
+``fork``, inherits) its own copy, builds a dedicated pool of the same size on first use, and
+shuts it down when the worker exits.
 
 The rewrite is a pure function over the stage configs (aside from spawning the worker pools),
 which keeps the fusion policy easy to reason about and to test in isolation.
@@ -34,6 +40,7 @@ import sys
 import threading
 import warnings
 from collections.abc import Sequence
+from concurrent.futures import Executor
 from dataclasses import replace
 from functools import partial
 from multiprocessing.reduction import ForkingPickler
@@ -42,8 +49,10 @@ from typing import Any, TypeVar
 from spdl.pipeline._common._convert import (
     _is_async_callable,
     _is_coroutine_callable,
+    _is_process_pool,
 )
 from spdl.pipeline._components import _get_global_id, _set_global_id
+from spdl.pipeline._executor_proxy import _proxy_executor
 from spdl.pipeline._subprocess_pipeline_pool import (
     _arena_resource_names,
     _borrow_arena_objects,
@@ -93,33 +102,70 @@ def _has_continuous_source(config: PipelineConfig[Any]) -> bool:
     return False
 
 
-def _strip_executor(cfg: _StageT) -> _StageT:
-    """Strip a stage's executor(s) so it runs on the worker's own pool.
+def _region_executor(
+    executor: Executor, stage: str, proxies: dict[int, tuple[Executor, Executor]]
+) -> Executor:
+    """Return the worker-side stand-in for a region stage's ``executor``.
 
-    Recurses into a path-variants stage, stripping every branch pipe's executor (the branch ops
-    then run on the worker's nested thread pool). A pickling boundary is crossed when the config
-    ships to the worker, so any live executor — pool or thread — must be removed regardless.
+    One proxy is made per distinct executor object, so stages sharing an executor share one
+    pool inside each worker.
+    """
+    if (entry := proxies.get(id(executor))) is not None:
+        return entry[1]
+    if _is_process_pool(executor):
+        raise TypeError(
+            f"Stage {stage!r} in a `.to()` worker region has a process-pool executor "
+            f"({type(executor).__name__}). Region workers cannot start process pools of "
+            "their own. Put the stage in its own `.to(ProcessPoolExecutorConfig(...))` "
+            "region, or give it a `ThreadPoolExecutor`."
+        )
+    proxy = _proxy_executor(executor)
+    if proxy is None:
+        raise TypeError(
+            f"Stage {stage!r} in a `.to()` worker region has an unsupported executor "
+            f"({type(executor).__name__}). Inside a region, `executor=` accepts a "
+            "`concurrent.futures.ThreadPoolExecutor` (or, on Python 3.14+, an "
+            "`InterpreterPoolExecutor`); each worker builds its own pool of the same size."
+        )
+    proxies[id(executor)] = (executor, proxy)
+    return proxy
+
+
+def _proxy_stage_executors(
+    cfg: _StageT, proxies: dict[int, tuple[Executor, Executor]]
+) -> _StageT:
+    """Replace a stage's executor(s) with picklable proxies that each worker rebuilds.
+
+    Recurses into a path-variants stage, so every branch pipe keeps its executor.
     """
     if isinstance(cfg, PipeConfig):
-        return replace(cfg, _args=replace(cfg._args, executor=None))
+        executor = cfg._args.executor
+        if executor is None:
+            return cfg
+        proxy = _region_executor(executor, cfg.name, proxies)
+        return replace(cfg, _args=replace(cfg._args, executor=proxy))
     if isinstance(cfg, PathVariantsConfig):
         new_paths = tuple(
-            tuple(_strip_executor(stage) for stage in path) for path in cfg.paths
+            tuple(_proxy_stage_executors(stage, proxies) for stage in path)
+            for path in cfg.paths
         )
         return replace(cfg, paths=new_paths)
     return cfg
 
 
 def _stage_concurrency(cfg: object) -> int:
-    """Total worker-thread demand of a fused stage: a pipe's ``concurrency``, the sum across
-    every branch pipe of a path-variants stage (recursively) plus its router. Other stages
-    contribute 0.
+    """Demand of a fused stage on the worker's shared thread pool: a pipe's ``concurrency``,
+    the sum across every branch pipe of a path-variants stage (recursively) plus its router.
+    Other stages contribute 0.
 
     An async pipe contributes 0: its ``concurrency`` bounds concurrent coroutines on the
-    worker's event loop, which do not consume worker threads.
+    worker's event loop, which do not consume worker threads. A pipe with its own
+    ``executor`` contributes 0 as well: it runs on that executor's dedicated pool.
     """
     if isinstance(cfg, PipeConfig):
-        return 0 if _is_async_callable(cfg._args.op) else cfg._args.concurrency
+        if _is_async_callable(cfg._args.op) or cfg._args.executor is not None:
+            return 0
+        return cfg._args.concurrency
     if isinstance(cfg, PathVariantsConfig):
         # A sync router is dispatched with ``run_in_executor``, so it occupies a worker thread
         # for the whole call and must be budgeted alongside the branches it feeds. The fan-in
@@ -197,8 +243,14 @@ def _build_fused_stage_core(
 ) -> tuple[_SubprocessPipelineConfig, _SubprocessPipelinePool]:
     """Build the worker pool and replacement stage for one ``.to()`` region.
 
-    Pool parameters come from ``spec``. ``num_threads`` defaults to synchronous
-    stage concurrency (at least one) plus one thread for the source.
+    Pool parameters come from ``spec``. ``num_threads`` sizes each worker's shared thread
+    pool; it defaults to the concurrency of synchronous stages without their own executor (at
+    least one) plus one thread for the source. A stage's own thread / interpreter pool
+    executor is rebuilt in each worker with its ``max_workers``.
+
+    Raises:
+        TypeError: A stage has an executor that cannot run inside a worker.
+        ValueError: A stage's executor has already been used.
     """
     # ``+ _SOURCE_THREADS``: the nested pipeline's source is a *blocking* read of the worker's
     # input queue, dispatched onto the very same thread pool as the region's ops. Sizing that
@@ -210,12 +262,13 @@ def _build_fused_stage_core(
             max(1, sum(_stage_concurrency(s) for s in stages)) + _SOURCE_THREADS
         )
     max_workers = spec.max_workers or os.cpu_count() or 1
-    stripped = [_strip_executor(s) for s in stages]
+    proxies: dict[int, tuple[Executor, Executor]] = {}
+    region_stages = [_proxy_stage_executors(s, proxies) for s in stages]
     sub_config: PipelineConfig[Any] = PipelineConfig(
         src=SourceConfig(
             []
         ),  # placeholder; the worker sets the real source per session
-        pipes=stripped,  # pyre-ignore[6]
+        pipes=region_stages,
         sink=SinkConfig(_FUSED_SINK_BUFFER),
     )
     build_kwargs: dict[str, Any] = {
