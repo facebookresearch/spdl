@@ -20,7 +20,7 @@ import unittest
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
-from spdl.pipeline import PipelineBuilder
+from spdl.pipeline import PipelineBuilder, run_in_stage_executor
 from spdl.pipeline.defs import MAIN_PROCESS, ProcessPoolExecutorConfig
 
 # Strong reference that outlives the scenario function inside the child process.
@@ -56,6 +56,27 @@ def _scenario_dedicated_executor(mp_ctx: str) -> None:
         .add_source(range(1000), continuous=True)
         .to(ProcessPoolExecutorConfig(max_workers=2, mp_context=mp_ctx))
         .pipe(_double, concurrency=2, executor=ThreadPoolExecutor(2))
+        .to(MAIN_PROCESS)
+        .add_sink(4)
+        .build(num_threads=2)
+    )
+    _HELD["dl"] = p
+    for i, _ in enumerate(p.get_iterator(timeout=60)):
+        if i >= 10:
+            break
+
+
+async def _adouble(x: int) -> int:
+    return await run_in_stage_executor(_double, x)
+
+
+def _scenario_async_stage_executor(mp_ctx: str) -> None:
+    """Hold a region pipeline whose async stage has its own executor; never stop it."""
+    p = (
+        PipelineBuilder()
+        .add_source(range(1000), continuous=True)
+        .to(ProcessPoolExecutorConfig(max_workers=2, mp_context=mp_ctx))
+        .pipe(_adouble, concurrency=4, executor=ThreadPoolExecutor(2))
         .to(MAIN_PROCESS)
         .add_sink(4)
         .build(num_threads=2)
@@ -204,5 +225,15 @@ class RegionInterpreterExitTest(unittest.TestCase):
             exit_code,
             "Child process hung; a region worker likely blocked joining the dedicated "
             "stage pool at shutdown.",
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_async_stage_executor_spawn(self) -> None:
+        """A held region whose async stage has its own executor exits cleanly (spawn)."""
+        exit_code = _child_exit_code(_scenario_async_stage_executor, "spawn")
+        self.assertIsNotNone(
+            exit_code,
+            "Child process hung; a region worker likely blocked joining the async "
+            "stage's pool at shutdown.",
         )
         self.assertEqual(exit_code, 0)

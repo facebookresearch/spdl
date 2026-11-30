@@ -34,7 +34,6 @@ from typing import (
 
 from spdl.pipeline._arena import _is_arena_backend
 from spdl.pipeline._common._convert import (
-    _is_async_callable,
     _is_asyncgen_callable,
     _is_callable,
 )
@@ -244,9 +243,6 @@ class PipeConfig(Generic[T, U]):
 
     def __post_init__(self) -> None:
         op = self._args.op
-        if _is_async_callable(op):
-            if self._args.executor is not None:
-                raise ValueError("`executor` cannot be specified when op is async.")
         if _is_asyncgen_callable(op):
             if self._type == _PipeType.OrderedPipe:
                 raise ValueError(
@@ -1218,7 +1214,20 @@ def Pipe(
         executor: A custom executor object to be used to convert the synchronous operation
             into asynchronous one. If ``None``, the default executor is used.
 
-            It is invalid to provide this argument when the given op is already async.
+            If ``op`` is async, the op still runs as a coroutine on the event loop, and the
+            executor becomes the stage's executor: the op runs its synchronous work there by
+            calling :py:func:`~spdl.pipeline.run_in_stage_executor`. The executor is visible
+            only to the tasks of this stage. ``concurrency`` keeps its meaning, the number of
+            items in flight in the stage, while the executor's ``max_workers`` bounds how many
+            of their synchronous calls run at once. Without an executor,
+            :py:func:`~spdl.pipeline.run_in_stage_executor` runs on the event loop's default
+            executor (the pipeline's thread pool).
+
+            Inside a ``.to()`` region, the same per-worker pool rules apply as for a
+            synchronous stage. In a production data loader whose per-batch work (a cache
+            read, a transform and the collation) ran in one async stage around an
+            awaited fetch, removing the stage's dedicated 1-thread executor, so that the
+            work ran on the worker's shared pool, made the loader about 9.6% slower.
 
             Inside a :py:meth:`~spdl.pipeline.PipelineBuilder.to` worker region, each
             worker builds its own copy of the executor: a
@@ -1230,13 +1239,19 @@ def Pipe(
             pool. The executor must be freshly constructed (no work submitted); other
             executor types raise an error when the pipeline is built.
 
-            A dedicated pool is worth trying when a CPU-heavy stage competes with other
-            stages for the shared pool and you have measured that this costs time.
+            A dedicated pool is worth trying when synchronous work in an async stage, or
+            a CPU-heavy stage, competes with other stages for the shared pool and you
+            have measured that this costs time.
 
             .. versionchanged:: 0.9.0
                Inside a ``.to()`` worker region, the stage runs on a dedicated pool built
                from this executor in each worker. Previously the executor was ignored there
                and the stage ran on the worker's shared thread pool.
+
+            .. versionchanged:: 0.9.0
+               An async op accepts an ``executor`` and makes it available through
+               :py:func:`~spdl.pipeline.run_in_stage_executor`. Previously this was
+               an error.
         name: The name (prefix) to give to the task.
         output_order: If ``"completion"`` (default), the items are put to output queue
             in the order their process is completed.

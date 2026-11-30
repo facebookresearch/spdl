@@ -284,8 +284,9 @@ def convert_to_async(
         op = call
 
     if _is_async_callable(op):
-        # op is async function. No need to convert.
-        assert executor is None  # This has been checked in `PipelineBuilder.pipe()`
+        # op is async function. No need to convert. An executor given to an async stage is
+        # not used here: the stage makes it available to the op through
+        # `run_in_stage_executor`.
         return cast(_TAsyncCallables[T, U], op)
 
     if inspect.isgeneratorfunction(op):

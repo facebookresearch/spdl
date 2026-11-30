@@ -16,6 +16,7 @@ from spdl.pipeline.defs import (
     InterpreterPoolExecutorConfig,
     MAIN_PROCESS,
     Pipe,
+    PipeConfig,
     PlacementConfig,
     ProcessPoolExecutorConfig,
 )
@@ -291,29 +292,26 @@ class ToEndToEndTest(unittest.TestCase):
         self.assertEqual(sorted(_run(pipeline)), sorted((x + 1) * 2 for x in range(n)))
 
 
-class AsyncOpExecutorRejectedTest(unittest.TestCase):
-    """An async op may not be given an executor.
+class AsyncOpExecutorAcceptedTest(unittest.TestCase):
+    """An async op may be given an executor: it becomes the stage's executor."""
 
-    Regions place stages by marker, so an async op inside a region carries no executor; the
-    per-stage ``executor=`` on an async op (previously accepted as a fusion-group tag) is
-    rejected again.
-    """
-
-    def test_pipe_async_with_executor_raises(self) -> None:
-        """pipe(async_op, executor=...) is rejected regardless of executor type.
-
-        The validation only checks that an executor was supplied (no type-specific branch), so an
-        isolating (process) and a non-isolating (thread) pool are rejected identically.
-        """
+    def test_pipe_async_with_executor_is_accepted(self) -> None:
+        """pipe(async_op, executor=...) builds a config carrying the executor."""
         for factory in (ProcessPoolExecutor, ThreadPoolExecutor):
             with self.subTest(executor=factory.__name__):
-                b = PipelineBuilder().add_source(range(4))
                 with factory(max_workers=1) as ex:
-                    with self.assertRaises(ValueError):
-                        b.pipe(aadd_one, executor=ex)
+                    config = (
+                        PipelineBuilder()
+                        .add_source(range(4))
+                        .pipe(aadd_one, executor=ex)
+                        .add_sink(1)
+                        .get_config()
+                    )
+                    pipe = config.pipes[0]
+                    assert isinstance(pipe, PipeConfig)
+                    self.assertIs(pipe._args.executor, ex)
 
-    def test_pipe_config_async_with_executor_raises(self) -> None:
-        """The rejection is enforced at the config layer (Pipe factory)."""
-        with ProcessPoolExecutor(max_workers=1) as ex:
-            with self.assertRaises(ValueError):
-                Pipe(aadd_one, executor=ex)
+    def test_pipe_config_async_with_executor_is_accepted(self) -> None:
+        """The Pipe factory accepts an executor for an async op."""
+        with ThreadPoolExecutor(max_workers=1) as ex:
+            self.assertIs(Pipe(aadd_one, executor=ex)._args.executor, ex)
