@@ -6,6 +6,12 @@
 SPDL (Scalable and Performant Data Loading)
 ===========================================
 
+.. image:: ./_static/data/paradigm_shift.gif
+   :width: 100%
+   :alt: Animation comparing a conventional data loader, where each worker
+         process runs the whole pipeline on one sample at a time, with an SPDL
+         pipeline, where each stage runs with its own concurrency.
+
 Publications
 ------------
 
