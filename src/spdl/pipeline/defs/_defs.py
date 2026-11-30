@@ -696,7 +696,23 @@ class PlacementConfig:
     .. versionadded:: 0.9.0
     """
 
+    background_tasks: Sequence[Callable[[], Any]] = ()
+    """Factories of :py:class:`~spdl.pipeline.BackgroundTask` objects run in each worker of
+    the region this marker opens.
+
+    They are added to the background tasks of the nested pipeline that runs the region's stages
+    in each worker, so they run on the worker's event loop for as long as that pipeline runs:
+    the worker's lifetime with a continuous source; otherwise they restart at every input
+    stream boundary. Errors are
+    logged and do not fail the region. Only a marker that opens a worker-pool region accepts
+    them. The sequence is snapshotted to a tuple. With the ``"spawn"`` and ``"forkserver"``
+    start methods, and for subinterpreter regions, the factories must be picklable.
+
+    .. versionadded:: 0.9.0
+    """
+
     def __post_init__(self) -> None:
+        self._validate_background_tasks()
         if self.arena is None:
             return
         if isinstance(self.target, InterpreterPoolExecutorConfig):
@@ -712,10 +728,37 @@ class PlacementConfig:
             raise TypeError("Each object must be an arena backend")
         object.__setattr__(self, "arena", objects)
 
+    def _validate_background_tasks(self) -> None:
+        tasks = self.background_tasks
+        if isinstance(tasks, (str, bytes)) or not isinstance(tasks, Sequence):
+            raise TypeError(
+                "background_tasks must be a sequence of background task factories. "
+                f"Got: {type(tasks).__name__}."
+            )
+        tasks = tuple(tasks)
+        for factory in tasks:
+            if not callable(factory):
+                raise TypeError(
+                    "Each background task must be a callable that returns a "
+                    f"BackgroundTask. Got: {factory!r}."
+                )
+        if tasks and isinstance(self.target, _MainProcess):
+            raise ValueError(
+                "background_tasks run in the workers of the region a marker opens, and "
+                "MAIN_PROCESS opens no region. For main-process background tasks, use "
+                "`build_pipeline(background_tasks=...)` or `set_default_background_tasks`."
+            )
+        object.__setattr__(self, "background_tasks", tasks)
+
     def __repr__(self) -> str:
         buf = f", buffer_size={self.buffer_size}" if self.buffer_size != 1 else ""
         arena = f", arena={self.arena!r}" if self.arena is not None else ""
-        return f"{self.name}({self.target!r}{buf}{arena})"
+        bg = (
+            f", background_tasks={list(self.background_tasks)!r}"
+            if self.background_tasks
+            else ""
+        )
+        return f"{self.name}({self.target!r}{buf}{arena}{bg})"
 
 
 ################################################################################

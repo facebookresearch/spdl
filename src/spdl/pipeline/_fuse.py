@@ -36,6 +36,7 @@ import warnings
 from collections.abc import Sequence
 from dataclasses import replace
 from functools import partial
+from multiprocessing.reduction import ForkingPickler
 from typing import Any, TypeVar
 
 from spdl.pipeline._common._convert import (
@@ -148,6 +149,29 @@ def _worker_initializer(
         user_initializer(*user_initargs)
 
 
+def _check_background_tasks_picklable(
+    background_tasks: Sequence[Any], backend: _PoolBackend
+) -> None:
+    """Fail at build time, naming the factory, if it cannot reach the workers.
+
+    Workers started with ``"fork"`` inherit the factories, so only the other start methods and
+    subinterpreters need them to pickle. Without this check the error surfaces from the worker
+    start-up, without saying which object failed.
+    """
+    if not background_tasks or not backend._pickles_worker_args():
+        return
+    for factory in background_tasks:
+        try:
+            ForkingPickler.dumps(factory)
+        except Exception as e:
+            raise TypeError(
+                f"A region background task factory is not picklable: {factory!r}. With the "
+                "'spawn' and 'forkserver' start methods and for subinterpreter regions, use "
+                "a module-level class or function, or a `functools.partial` of one with "
+                "picklable arguments."
+            ) from e
+
+
 def _warn_fork_with_threads(ctx: Any, stacklevel: int) -> None:
     if ctx.get_start_method() == "fork" and threading.active_count() > 1:
         warnings.warn(
@@ -194,7 +218,7 @@ def _build_fused_stage_core(
         pipes=stripped,  # pyre-ignore[6]
         sink=SinkConfig(_FUSED_SINK_BUFFER),
     )
-    build_kwargs = {
+    build_kwargs: dict[str, Any] = {
         "num_threads": num_threads,
         "report_stats_interval": report_stats_interval,
     }
@@ -203,6 +227,13 @@ def _build_fused_stage_core(
     initializer = partial(
         _worker_initializer, _get_global_id(), spec.initializer, spec.initargs
     )
+    # The region's background tasks join the nested pipeline's own (and the defaults from
+    # ``set_default_background_tasks``), so they run on the worker's event loop for as long as
+    # that pipeline runs.
+    background_tasks = list(getattr(backend, "_background_tasks", ()))
+    _check_background_tasks_picklable(background_tasks, backend)
+    if background_tasks:
+        build_kwargs["background_tasks"] = background_tasks
     pool = _SubprocessPipelinePool(
         backend,
         max_workers,
@@ -330,6 +361,7 @@ def _fuse_marked_regions(
     # get their own, and the marker between them sizes that single handoff for both sides.
     input_buffer_size: int = 1
     input_arena: object | None = None
+    background_tasks: tuple[Any, ...] = ()
     region: list[_TStage] = []
 
     def _flush(output_buffer_size: int, output_arena: object | None = None) -> None:
@@ -354,6 +386,7 @@ def _fuse_marked_regions(
             raise AssertionError(f"Unexpected region target: {target!r}")
         backend._input_arena = input_arena
         backend._output_arena = output_arena
+        backend._background_tasks = background_tasks
         fused, pool = target._build(
             region,
             backend,
@@ -376,6 +409,7 @@ def _fuse_marked_regions(
                 target = p.target
                 input_buffer_size = p.buffer_size
                 input_arena = p.arena
+                background_tasks = tuple(p.background_tasks)
             elif isinstance(target, _MainProcess):
                 new_pipes.append(p)
             else:
