@@ -74,7 +74,7 @@ from spdl.pipeline._components import (
     _RESULT,
     _SESSION_END,
 )
-from spdl.pipeline._executor_proxy import _ExecutorProxy
+from spdl.pipeline._executor_proxy import _ExecutorProxy, _rewrite_pipe
 from spdl.pipeline._iter_utils import _Queue
 from spdl.pipeline.defs import (
     PathVariantsConfig,
@@ -639,6 +639,21 @@ def _stage_executor_proxies(stages: Sequence[Any]) -> list[_ExecutorProxy]:
     return list(found.values())
 
 
+def _resolve_executor(executor: Any) -> Any:
+    return executor.resolve() if isinstance(executor, _ExecutorProxy) else executor
+
+
+def _resolve_stage_executors(sub_config: PipelineConfig[Any]) -> PipelineConfig[Any]:
+    """Replace each stage-executor proxy with the executor it builds in this worker.
+
+    Stages then hold this worker's dedicated pool itself: a sync stage submits to it, and an
+    async stage makes it its stage executor. ``sub_config`` keeps the proxies, which own the
+    pools and shut them down when the worker exits.
+    """
+    pipes = [_rewrite_pipe(p, _resolve_executor) for p in sub_config.pipes]
+    return replace(sub_config, pipes=pipes)
+
+
 def _shutdown_stage_executors(sub_config: PipelineConfig[Any]) -> None:
     """Shut down the dedicated stage pools this worker built.
 
@@ -682,12 +697,13 @@ def _pipeline_worker_loop(
             out_q = _ArenaSendingQueue(
                 out_q, _RESULT, _RegionChannel(worker_id, output_arena)
             )
+        build_config = _resolve_stage_executors(sub_config)
         if continuous:
             _run_continuous(
                 in_q,
                 out_q,
                 worker_id,
-                sub_config,
+                build_config,
                 build_kwargs,
                 output_buffer_size,
             )
@@ -695,7 +711,7 @@ def _pipeline_worker_loop(
             _run_sessions(
                 in_q,
                 out_q,
-                sub_config,
+                build_config,
                 build_kwargs,
                 output_buffer_size,
             )

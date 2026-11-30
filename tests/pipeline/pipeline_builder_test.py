@@ -2255,15 +2255,23 @@ class TestPipelineCustom(unittest.TestCase):
         self.assertEqual([0, 0, 1, 0, 1, 2], vals)
 
     def test_pipeline_custom_pipe_executor_async(self) -> None:
-        """pipe rejects custom executor if op is async"""
+        """pipe accepts a custom executor for an async op and leaves the op async."""
 
         async def op(i: int) -> int:
             return i
 
-        with self.assertRaises(ValueError):
-            PipelineBuilder().add_source(range(10)).pipe(
-                op, executor=ThreadPoolExecutor()
-            ).add_sink(1).build(num_threads=1)
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            pipeline = (
+                PipelineBuilder()
+                .add_source(range(10))
+                .pipe(op, executor=executor)
+                .add_sink(10)
+                .build(num_threads=1)
+            )
+            with pipeline.auto_stop():
+                self.assertEqual(
+                    sorted(pipeline.get_iterator(timeout=30)), list(range(10))
+                )
 
     def test_pipeline_pipe_list(self) -> None:
         """pipe supports list as op."""

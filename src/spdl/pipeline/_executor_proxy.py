@@ -45,6 +45,7 @@ __all__ = [
     "_make_config_executors_picklable",
     "_proxy_executor",
     "_rewrite_config_executors",
+    "_rewrite_pipe",
 ]
 
 
@@ -85,6 +86,10 @@ class _ExecutorProxy(Executor):
                 if self._executor is None:
                     self._executor = self._executor_class(**self._kwargs)
         return self._executor
+
+    def resolve(self) -> Executor:
+        """Build the executor if needed, and return it."""
+        return self._ensure_executor()
 
     def submit(  # pyre-ignore[14]
         self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any

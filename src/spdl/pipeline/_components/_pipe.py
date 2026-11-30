@@ -28,8 +28,9 @@ from contextlib import asynccontextmanager
 from fractions import Fraction
 from typing import Any, cast, NoReturn, TypeVar
 
-from spdl.pipeline._common._convert import convert_to_async
+from spdl.pipeline._common._convert import _is_async_callable, convert_to_async
 from spdl.pipeline._common._misc import create_task
+from spdl.pipeline._common._stage_executor import _stage_executor
 from spdl.pipeline._common._types import _TMergeOp
 from spdl.pipeline.defs import _PipeArgs
 
@@ -402,6 +403,7 @@ def _pipe(
         raise ValueError("input queue and output queue must be different.")
 
     afunc = convert_to_async(args.op, args.executor)
+    stage_executor = args.executor if _is_async_callable(args.op) else None
 
     hooks: list[TaskHook] = [*task_hooks, fail_counter]
 
@@ -478,7 +480,8 @@ def _pipe(
     # pyrefly: ignore [not-callable]
     @_stage_hooks(hooks)
     async def pipe() -> None:
-        await _stop_on_failure(_run(), fail_counter, info)
+        with _stage_executor(stage_executor):
+            await _stop_on_failure(_run(), fail_counter, info)
 
     return pipe()
 
@@ -564,6 +567,7 @@ def _ordered_pipe(
     assert not inspect.isasyncgenfunction(args.op)
 
     afunc = cast(Callable[[T], Awaitable[U]], convert_to_async(args.op, args.executor))
+    stage_executor = args.executor if _is_async_callable(args.op) else None
 
     inter_queue: AsyncQueue = AsyncQueue(
         StageInfo(
@@ -643,7 +647,8 @@ def _ordered_pipe(
     # pyrefly: ignore [not-callable]
     @_stage_hooks(task_hooks)
     async def ordered_pipe() -> None:
-        tasks = {create_task(get_run_put()), create_task(get_check_put())}
+        with _stage_executor(stage_executor):
+            tasks = {create_task(get_run_put()), create_task(get_check_put())}
 
         async def wait_for_tasks() -> None:
             await asyncio.gather(*tasks)

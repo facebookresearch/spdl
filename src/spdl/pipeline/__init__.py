@@ -22,6 +22,7 @@ from ._build import (
 )
 from ._builder import PipelineBuilder
 from ._common._misc import create_task
+from ._common._stage_executor import run_in_stage_executor
 from ._components import (
     AsyncQueue,
     is_eof,
@@ -89,6 +90,7 @@ __all__ = [
     "PriorityProcessPoolExecutor",
     "iterate_in_subinterpreter",
     "iterate_in_subprocess",
+    "run_in_stage_executor",
     "run_pipeline_in_subprocess",
     "run_pipeline_in_subinterpreter",
     "SharedMemoryRingBuffer",
