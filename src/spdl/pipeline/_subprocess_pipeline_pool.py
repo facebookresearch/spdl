@@ -779,9 +779,14 @@ class _PoolBackend:
 
     _input_arena: object | None = None
     _output_arena: object | None = None
+    _background_tasks: tuple[Any, ...] = ()
 
     def make_queue(self, maxsize: int) -> Any:
         raise NotImplementedError
+
+    def _pickles_worker_args(self) -> bool:
+        """Whether the worker arguments are pickled to reach the worker."""
+        return True
 
     def make_serialization_failure_flag(self) -> Any:
         """Return async failure state, or ``None`` when queue puts fail synchronously."""
@@ -839,6 +844,9 @@ class _ProcessBackend(_PoolBackend):
 
     def make_queue(self, maxsize: int) -> Any:
         return self._ctx.Queue(maxsize=maxsize)
+
+    def _pickles_worker_args(self) -> bool:
+        return self._ctx.get_start_method() != "fork"
 
     def make_serialization_failure_flag(self) -> _SerializationFailureState:
         return _SerializationFailureState(

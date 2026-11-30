@@ -21,6 +21,7 @@ from fractions import Fraction
 from typing import Any, Generic, Never, overload, TYPE_CHECKING, TypeVar
 
 from spdl._internal import log_api_usage_once
+from spdl.pipeline._bg_task import BackgroundTaskFactory
 from spdl.pipeline._components import (
     _QueueFactory,
     StageInfo,
@@ -447,6 +448,7 @@ class PipelineBuilder(Generic[T, U]):
         *,
         buffer_size: int = 1,
         arena: object | None = None,
+        background_tasks: Sequence[BackgroundTaskFactory] | None = None,
     ) -> "PipelineBuilder[T, U]":
         """**[Experimental]** Designate where the subsequent stages execute.
 
@@ -456,7 +458,7 @@ class PipelineBuilder(Generic[T, U]):
            The ``buffer_size`` argument.
 
         .. versionadded:: 0.9.0
-           The ``arena`` argument.
+           The ``arena`` and ``background_tasks`` arguments.
 
         Opens (or closes) an *execution region*: every stage added after this call runs on
         ``target`` until the next :py:meth:`to`. A pipeline starts on the main process, so a
@@ -573,6 +575,39 @@ class PipelineBuilder(Generic[T, U]):
                    every item in one transfer on a single worker and leaves the other seven
                    idle.
 
+            background_tasks: Factories of :py:class:`~spdl.pipeline.BackgroundTask` objects
+                that run inside each worker of the region this call opens. Use it to observe a
+                worker from the inside, such as sampling its resource usage::
+
+                    .to(ProcessPoolExecutorConfig(max_workers=4, mp_context="forkserver"),
+                        background_tasks=[partial(MyMonitor, interval=10)])
+
+                A region worker runs its stages as a nested pipeline, and these tasks are added
+                to that pipeline's background tasks, after the defaults set with
+                :py:func:`~spdl.pipeline.config.set_default_background_tasks`. They run on the
+                worker's event loop, with the same semantics as the ``background_tasks`` of
+                :py:func:`~spdl.pipeline.build_pipeline`: each factory is called when the nested
+                pipeline starts, after the executor's ``initializer``; a factory or task that
+                raises is logged and does not fail the region; and the tasks are cancelled when
+                the nested pipeline completes. A task must not block the event loop: run
+                blocking work in an executor.
+
+                Their lifetime is the nested pipeline's. A region with a
+                :py:meth:`continuous source <add_source>` builds it once per worker, so the
+                tasks run for the worker's lifetime. Otherwise the worker builds a new nested
+                pipeline for each input stream it receives, and another to wait for the next
+                stream, so the tasks start and stop at every stream boundary. Cancellation
+                cleanup is best effort: a worker that does not exit within the pool's grace
+                period at shutdown is terminated.
+
+                With the ``"spawn"`` and ``"forkserver"`` start methods, and for subinterpreter
+                regions, the factories must be picklable: use a module-level class or function,
+                or a :py:func:`functools.partial` of one with picklable arguments. This is
+                checked when the pipeline is built. Passing background tasks together with
+                :py:data:`~spdl.pipeline.defs.MAIN_PROCESS` is an error, because that call
+                opens no region; for the main process, use :py:func:`~spdl.pipeline.build_pipeline`
+                or :py:func:`~spdl.pipeline.config.set_default_background_tasks`.
+
         .. note::
 
            The region must be closed with ``to(MAIN_PROCESS)`` before :py:meth:`add_sink`, a
@@ -599,7 +634,12 @@ class PipelineBuilder(Generic[T, U]):
         # straight to `build_pipeline()` bypasses both.
         _validate_buffer_size(buffer_size)
         self._process_args.append(
-            PlacementConfig(target=target, buffer_size=buffer_size, arena=arena)
+            PlacementConfig(
+                target=target,
+                buffer_size=buffer_size,
+                arena=arena,
+                background_tasks=tuple(background_tasks or ()),
+            )
         )
         return self
 
