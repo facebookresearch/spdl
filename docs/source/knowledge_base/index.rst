@@ -7,7 +7,7 @@ The knowledge base helps you build, migrate and optimize SPDL input
 pipelines. It brings together practical guidance and techniques learned
 from training workloads, including approaches that did not help.
 
-Use the :ref:`optimization guide <optimization-guide>` to understand
+Use the :ref:`optimization workflow <optimization-guide>` to understand
 pipeline performance statistics. Use the knowledge base to choose what
 to investigate next and plan a comparison for your workload.
 

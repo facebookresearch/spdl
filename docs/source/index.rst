@@ -49,13 +49,11 @@ Please use the following BibTex for citing our project if you find it useful.
 
    overview
    installation
-   agents
-   fb/agents
    getting_started/index
-   pipeline_guides/index
+   agents
+   migration/index
    async/index
    io/index
-   migration/index
    examples
    fb/examples
 
@@ -64,6 +62,8 @@ Please use the following BibTex for citing our project if you find it useful.
    :caption: Optimization
 
    optimization_guide/index
+   optimization_techniques/index
+   case_studies/index
    knowledge_base/index
    fb/knowledge_base
    autoresearch/index

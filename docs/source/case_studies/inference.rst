@@ -107,4 +107,4 @@ the thread and stream that produced the CUDA tensors. It waits for the copy to
 complete before returning CPU output. Bound result buffering: retained results
 from that helper occupy pinned host memory.
 
-.. include:: ../../plots/inference.txt
+.. include:: ../plots/inference.txt

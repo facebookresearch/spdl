@@ -5,7 +5,7 @@ Autoresearch
 
 .. py:currentmodule:: spdl.pipeline
 
-In the :ref:`optimization guide <optimization-guide>`, we discussed a
+In the :ref:`optimization workflow <optimization-guide>`, we discussed a
 manual workflow for optimizing data loading pipelines: instrument the
 pipeline, run experiments, analyze metrics, form hypotheses, apply
 changes, and repeat.

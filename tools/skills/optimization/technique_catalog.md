@@ -6,7 +6,7 @@ To choose a useful starting point, begin with the [analysis guidance](analysis.m
 
 Stable IDs identify screened and tested changes. Each entry explains when it applies, what to change and the checks needed before using it. There is no expected-gain field: compare the candidate with your own baseline. Source links are optional provenance; consult them when implementation, compatibility or correctness details need confirmation, not to copy a past speedup.
 
-Before optimization, establish [migration parity](migrating_to_spdl_pipeline.md) by reusing the original components. If the replacement is slower, see {ref}`Compare loader implementations <compare-loader-implementations>` in the Optimization Guide. A faster path that loses data, changes effective batch or fails numerical/quality gates is not a promotable win. Use SPDL to compose and optimize the input pipeline. Baseline-specific adjustments preserve compatibility with components already in use.
+Before optimization, establish [migration parity](migrating_to_spdl_pipeline.md) by reusing the original components. If the replacement is slower, see {ref}`Compare loader implementations <compare-loader-implementations>` in the Optimization Workflow. A faster path that loses data, changes effective batch or fails numerical/quality gates is not a promotable win. Use SPDL to compose and optimize the input pipeline. Baseline-specific adjustments preserve compatibility with components already in use.
 
 ## How to use the SPDL references
 

@@ -16,14 +16,28 @@ from urllib.parse import quote
 
 # Paths relative to the HTML build root. Redirect straight to the current page.
 _REDIRECTS = {
-    "best_practice.html": "pipeline_guides/best_practice.html",
-    "case_studies/index.html": "pipeline_guides/case_studies/index.html",
-    "case_studies/data_format.html": "pipeline_guides/case_studies/data_format.html",
-    "case_studies/inference.html": "pipeline_guides/case_studies/inference.html",
-    "case_studies/ipc.html": "pipeline_guides/case_studies/ipc.html",
-    "case_studies/parallelism.html": "pipeline_guides/case_studies/parallelism.html",
-    "case_studies/shared_memory_arena.html": (
-        "pipeline_guides/case_studies/shared_memory_arena.html"
+    "best_practice.html": "getting_started/best_practice.html",
+    "pipeline_guides/index.html": "optimization_techniques/index.html",
+    "pipeline_guides/best_practice.html": "getting_started/best_practice.html",
+    "pipeline_guides/case_studies/index.html": "case_studies/index.html",
+    "pipeline_guides/case_studies/data_format.html": "case_studies/data_format.html",
+    "pipeline_guides/case_studies/inference.html": "case_studies/inference.html",
+    "pipeline_guides/case_studies/ipc.html": "case_studies/ipc.html",
+    "pipeline_guides/case_studies/parallelism.html": "case_studies/parallelism.html",
+    "pipeline_guides/case_studies/shared_memory_arena.html": (
+        "case_studies/shared_memory_arena.html"
+    ),
+    "pipeline_guides/memory_and_transport/index.html": (
+        "optimization_techniques/memory_and_transport/index.html"
+    ),
+    "pipeline_guides/memory_and_transport/shared_memory_arenas.html": (
+        "optimization_techniques/memory_and_transport/shared_memory_arenas.html"
+    ),
+    "pipeline_guides/memory_and_transport/transparent_region_arenas.html": (
+        "optimization_techniques/memory_and_transport/transparent_region_arenas.html"
+    ),
+    "pipeline_guides/memory_and_transport/direct_allocations.html": (
+        "optimization_techniques/memory_and_transport/direct_allocations.html"
     ),
     "migration/why.html": "overview.html",
 }

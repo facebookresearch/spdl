@@ -11,3 +11,4 @@ Getting Started
    gil
    logging
    pytorch
+   best_practice
