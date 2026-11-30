@@ -17,6 +17,7 @@ rather than hang joining the region's still-running worker pool at shutdown.
 import multiprocessing as mp
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from spdl.pipeline import PipelineBuilder
@@ -38,6 +39,23 @@ def _scenario_to_region(mp_ctx: str) -> None:
         .aggregate(8)
         .to(ProcessPoolExecutorConfig(max_workers=2, mp_context=mp_ctx))
         .pipe(_double)
+        .to(MAIN_PROCESS)
+        .add_sink(4)
+        .build(num_threads=2)
+    )
+    _HELD["dl"] = p
+    for i, _ in enumerate(p.get_iterator(timeout=60)):
+        if i >= 10:
+            break
+
+
+def _scenario_dedicated_executor(mp_ctx: str) -> None:
+    """Hold a region pipeline whose stage runs on its own executor; never stop it."""
+    p = (
+        PipelineBuilder()
+        .add_source(range(1000), continuous=True)
+        .to(ProcessPoolExecutorConfig(max_workers=2, mp_context=mp_ctx))
+        .pipe(_double, concurrency=2, executor=ThreadPoolExecutor(2))
         .to(MAIN_PROCESS)
         .add_sink(4)
         .build(num_threads=2)
@@ -162,5 +180,29 @@ class RegionInterpreterExitTest(unittest.TestCase):
         exit_code = _child_exit_code(_scenario_stopped_region, "spawn")
         self.assertIsNotNone(
             exit_code, "Child process hung after stopping its region pipeline."
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_dedicated_executor_spawn(self) -> None:
+        """A held region whose stage has its own executor exits cleanly (spawn)."""
+        exit_code = _child_exit_code(_scenario_dedicated_executor, "spawn")
+        self.assertIsNotNone(
+            exit_code,
+            "Child process hung; a region worker likely blocked joining the dedicated "
+            "stage pool at shutdown.",
+        )
+        self.assertEqual(exit_code, 0)
+
+    @unittest.skipUnless(
+        "forkserver" in mp.get_all_start_methods(),
+        "forkserver start method is unavailable on this platform (e.g. Windows)",
+    )
+    def test_dedicated_executor_forkserver(self) -> None:
+        """A held region whose stage has its own executor exits cleanly (forkserver)."""
+        exit_code = _child_exit_code(_scenario_dedicated_executor, "forkserver")
+        self.assertIsNotNone(
+            exit_code,
+            "Child process hung; a region worker likely blocked joining the dedicated "
+            "stage pool at shutdown.",
         )
         self.assertEqual(exit_code, 0)

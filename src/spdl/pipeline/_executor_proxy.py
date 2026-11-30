@@ -41,7 +41,9 @@ from spdl.pipeline.defs import (
 
 __all__ = [
     "_ensure_executor_unused",
+    "_ExecutorProxy",
     "_make_config_executors_picklable",
+    "_proxy_executor",
     "_rewrite_config_executors",
 ]
 
@@ -181,8 +183,9 @@ if sys.version_info >= (3, 14):
 def _ensure_executor_unused(executor: Executor) -> None:
     """Reject a stdlib pool executor that has already been used.
 
-    Moving a pipeline to a subprocess recreates the executor's workers as part of running it
-    there (thread / interpreter pools are reconstructed in the subprocess; a
+    Moving a pipeline to a subprocess, or a stage into a ``.to()`` worker region, recreates the
+    executor's workers as part of running it there (thread / interpreter pools are
+    reconstructed in the subprocess or worker; a
     :py:class:`~concurrent.futures.ProcessPoolExecutor`'s workers are hoisted into the main
     process). The executor must therefore be freshly constructed — one that has already
     spawned workers or had work submitted is being lifted mid-lifecycle, which is not the
@@ -199,25 +202,59 @@ def _ensure_executor_unused(executor: Executor) -> None:
         or getattr(executor, "_queue_count", 0)  # Process pool: work already submitted
     ):
         raise ValueError(
-            "run_pipeline_in_subprocess() requires a freshly constructed executor with no "
-            "work submitted yet: its workers are (re)created when the pipeline runs in the "
-            "subprocess. Construct the executor and pass it without using it first."
+            "run_pipeline_in_subprocess() and `.to()` worker regions require a freshly "
+            "constructed executor with no work submitted yet: its workers are (re)created "
+            "where the stage runs (the subprocess or each region worker). Construct the "
+            "executor and pass it without using it first."
         )
 
 
-def _maybe_proxy(executor: Executor | None) -> Executor | _ExecutorProxy | None:
-    """Replace a non-picklable stdlib executor with a picklable proxy.
+def _proxy_executor(executor: Executor) -> _ExecutorProxy | None:
+    """Return a picklable proxy for a stdlib thread / interpreter pool executor.
 
-    Executors of other types (e.g. SPDL's ``Priority*PoolExecutor``, which are already
-    picklable) and ``None`` are returned unchanged.
+    Returns ``None`` when ``executor`` is not one of the exact types the proxy can
+    reconstruct. Raises if the executor has already been used. A proxy that has not built its
+    executor yet (e.g. from an earlier rewrite of the same config) is copied, so each rewrite
+    gets a proxy of its own.
     """
-    if executor is None:
-        return None
+    if isinstance(executor, _ExecutorProxy):
+        if executor._executor is not None or executor._shutdown:
+            raise ValueError(
+                "run_pipeline_in_subprocess() and `.to()` worker regions require a "
+                "freshly constructed executor; this executor proxy has already been used."
+            )
+        return _ExecutorProxy(executor._executor_class, dict(executor._kwargs))
     extractor = _EXECUTOR_ARG_EXTRACTORS.get(type(executor))
     if extractor is None:
-        return executor
+        return None
     _ensure_executor_unused(executor)
     return _ExecutorProxy(type(executor), extractor(executor))
+
+
+def _memoized_proxy() -> Callable[[Executor | None], Executor | None]:
+    """Return a converter that replaces non-picklable stdlib executors with proxies.
+
+    One proxy is created per distinct executor object, so stages that share an executor keep
+    sharing one pool after the config is pickled (pickle preserves shared references within
+    one object graph) or inherited by ``fork``. Executors of other types (e.g. SPDL's
+    ``Priority*PoolExecutor``, which are already picklable) and ``None`` are returned
+    unchanged.
+    """
+    # Keyed by ``id``; the original executor is kept in the value so its id cannot be reused
+    # by another object while the rewrite runs.
+    proxies: dict[int, tuple[Executor, Executor]] = {}
+
+    def convert(executor: Executor | None) -> Executor | None:
+        if executor is None:
+            return None
+        if (entry := proxies.get(id(executor))) is not None:
+            return entry[1]
+        proxy = _proxy_executor(executor)
+        converted: Executor = executor if proxy is None else proxy
+        proxies[id(executor)] = (executor, converted)
+        return converted
+
+    return convert
 
 
 def _rewrite_pipe(pipe: Any, convert: Callable[[Any], Any]) -> Any:
@@ -293,9 +330,10 @@ def _make_config_executors_picklable(
     :py:class:`~concurrent.futures.ThreadPoolExecutor` or (on Python 3.14+)
     ``InterpreterPoolExecutor`` attached to a pipe with an :py:class:`_ExecutorProxy`. The
     proxy reconstructs an equivalent executor (same type, same ``max_workers``) when unpickled
-    in a subprocess.
+    in a subprocess. An executor attached to several pipes is replaced by one shared proxy, so
+    those pipes keep sharing one pool in the subprocess.
 
     The input ``config`` is not mutated; a new config is returned (and shared unchanged where
     no surgery is needed).
     """
-    return _rewrite_config_executors(config, _maybe_proxy)
+    return _rewrite_config_executors(config, _memoized_proxy())
