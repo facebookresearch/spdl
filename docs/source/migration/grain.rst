@@ -54,7 +54,7 @@ occupancy. These measurements expose the current bottleneck and the effect of a
 configuration change. Besides supporting manual tuning, the structured feedback
 can drive an agentic optimization loop that measures the pipeline, changes one
 stage's concurrency or buffering, and validates the end-to-end result. See the
-:doc:`SPDL optimization guide <../optimization_guide/index>` and its
+:doc:`SPDL optimization workflow <../optimization_guide/index>` and its
 :doc:`performance-statistics reference <../optimization_guide/stats>`.
 
 How Grain is commonly used

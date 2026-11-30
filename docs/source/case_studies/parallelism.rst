@@ -89,4 +89,4 @@ highly effective.
 It consumed a little more CPU resources (~26%) than simple ``mt`` (~20%),
 but it was faster, and no spiky behavior was observed.
 
-.. include:: ../../plots/parallelism.txt
+.. include:: ../plots/parallelism.txt

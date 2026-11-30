@@ -191,7 +191,7 @@ For this purpose, we implemented the :py:func:`spdl.io.load_npy` and
 NPZ entries, they can interpret the original bytes as arrays without copying
 the array data. Compressed NPZ entries require decompression into new storage.
 These functions do not support object arrays and are not full replacements
-for ``numpy.load``. See :doc:`../../io/numpy_arrays` for their format and
+for ``numpy.load``. See :doc:`../io/numpy_arrays` for their format and
 backing-buffer requirements.
 
 These function are faster than the ``numpy.load`` function,
@@ -245,4 +245,4 @@ Switching from NPZ to NPY required a one-time conversion job. The resulting
 pipeline was faster than the baseline in this case. Because the comparison
 changed both the format and the reader, it does not isolate each one's effect.
 
-.. include:: ../../plots/data_format.txt
+.. include:: ../plots/data_format.txt

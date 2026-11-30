@@ -1,7 +1,7 @@
 .. _optimization-guide:
 
-Optimization Guide
-==================
+Optimization Workflow
+=====================
 
 .. py:currentmodule:: spdl.pipeline
 
@@ -28,6 +28,10 @@ statistics, improve the bottleneck, and repeat.
 
 We walk through the steps we take to analyse the production system,
 and examine some cases, and discuss how we approach performance issues.
+
+This section covers the overall workflow.
+Pages about individual techniques are in :ref:`optimization-techniques`,
+and investigations of specific pipelines are in :ref:`case-studies`.
 
 .. toctree::
 
