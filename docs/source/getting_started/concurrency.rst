@@ -44,28 +44,11 @@ Similarly, ``preprocess`` stage will schedule 2 tasks and when a task is complet
 
 The following diagram illustrates this.
 
-.. mermaid::
-
-   flowchart TD
-       A[url_generator]
-       subgraph B[download]
-           b1[download 1]
-           b2[download 2]
-           b3[download 3]
-           b4[download 4]
-       end
-       subgraph C[preprocess]
-           c1[preprocess 1]
-           c2[preprocess 2]
-       end
-       subgraph D[sink]
-           d1[result 1]
-           d2[result 2]
-           d3[result 3]
-       end
-       A --> B
-       B --> C
-       C --> D
+.. image:: ../_static/data/pipeline_concurrency.png
+   :width: 504px
+   :alt: The url_generator source feeds the download stage with 4
+         concurrent tasks, which feeds the preprocess stage with 2
+         concurrent tasks, which feeds a sink that buffers 3 results.
 
 .. note::
 

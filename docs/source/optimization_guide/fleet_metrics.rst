@@ -48,10 +48,11 @@ Now let's try to locate the bottleneck.
 This pipeline is composed of download, decompress, and (batch) preprocessing
 as illustrated below.
 
-.. mermaid::
-
-   flowchart LR
-       Download -- Disaggregate --> Decompress -- Aggregate --> Preprocess -- transfer --> Sink
+.. image:: ../_static/data/pipeline_fleet_metrics.png
+   :width: 591px
+   :alt: The pipeline downloads data, disaggregates it, decompresses each
+         item, aggregates the items, preprocesses each batch and transfers
+         it to the sink.
 
 The following plots show the data readiness for the stage preceding the sink.
 

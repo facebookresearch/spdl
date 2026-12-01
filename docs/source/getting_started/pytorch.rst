@@ -21,14 +21,10 @@ In PyTorch, the typical data loading pattern uses three components:
 
 The following diagram illustrates the PyTorch DataLoader structure:
 
-.. mermaid::
-
-   flowchart TB
-       subgraph P[PyTorch DataLoader]
-           direction TB
-           Sampler --> DataSet[Dataset: Map int → Tensor]
-           DataSet --> Buffer[Prefetch Buffer]
-       end
+.. image:: ../_static/data/pipeline_pytorch_dataloader.png
+   :width: 421px
+   :alt: A PyTorch DataLoader: a sampler produces indices, the dataset maps
+         each index to a Tensor, and a prefetch buffer holds the results.
 
 In this model, the Dataset encapsulates all data processing logic—from loading raw data to producing final Tensors. This monolithic approach has limitations:
 
@@ -42,22 +38,10 @@ SPDL Pipeline Architecture
 
 SPDL takes a different approach by decomposing data processing into discrete stages:
 
-.. mermaid::
-
-   flowchart TB
-       subgraph S[SPDL Pipeline]
-           direction TB
-           src[Source: Iterator]
-           subgraph stages[Processing Stages]
-               direction TB
-               p1[Stage 1: I/O Operations<br/>e.g., Load from storage]
-               p2[Stage 2: Decoding<br/>e.g., Decode image/video]
-               p3[Stage 3: Preprocessing<br/>e.g., Resize, normalize]
-               p1 --> p2 --> p3
-           end
-           src --> stages
-           stages --> sink[Sink Buffer]
-       end
+.. image:: ../_static/data/pipeline_pytorch_spdl.png
+   :width: 700px
+   :alt: An SPDL pipeline: an iterator source, then separate stages for
+         I/O, decoding and preprocessing, and a sink buffer.
 
 This decomposition enables:
 
