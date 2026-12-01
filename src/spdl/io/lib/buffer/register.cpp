@@ -72,6 +72,7 @@ void ticketDealloc(Ticket* self) {
   Py_DECREF(type);
 }
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* ticketActivate(Ticket* self, PyObject*) {
   Phase expected = Phase::Inactive;
   if (!self->phase.compare_exchange_strong(expected, Phase::Setup)) {
@@ -81,6 +82,7 @@ PyObject* ticketActivate(Ticket* self, PyObject*) {
   Py_RETURN_NONE;
 }
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* ticketCancel(Ticket* self, PyObject*) {
   Phase phase = self->phase.load();
   while (phase != Phase::Released) {
@@ -154,6 +156,7 @@ int getbuffer(Exporter* self, Py_buffer* view, int flags) {
       flags);
 }
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* rejectNew(PyTypeObject*, PyObject*, PyObject*) {
   PyErr_SetString(
       PyExc_TypeError,
@@ -203,6 +206,7 @@ PyType_Spec ticketSpec = {
     Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HAVE_GC | Py_TPFLAGS_IMMUTABLETYPE,
     ticketSlots};
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* makeTicket(PyObject* module, PyObject* release) {
   if (!PyCallable_Check(release)) {
     PyErr_SetString(PyExc_TypeError, "release must be callable");
@@ -234,6 +238,7 @@ Exporter* allocateExporter(PyObject* module) {
   return self;
 }
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* exportBuffer(PyObject* module, PyObject* args) {
   PyObject *source, *release;
   if (!PyArg_ParseTuple(args, "OO:_export", &source, &release)) {
@@ -277,6 +282,7 @@ PyObject* exportBuffer(PyObject* module, PyObject* args) {
   return view;
 }
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* exportOwned(PyObject* module, PyObject* args) {
   PyObject *addressObject, *owner;
   Py_ssize_t size;
