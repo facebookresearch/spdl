@@ -70,28 +70,11 @@ The event loop dispatches the tasks to the default
 created with the maximum concurrency specified in :py:meth:`PipelineBuilder.build`
 method.
 
-.. mermaid::
-
-   %%{init: {'theme':'base'}}%%
-   graph TB
-       subgraph Process["Process"]
-           EL["Event Loop<br/>(Main Thread)"]
-           subgraph TP["Thread Pool"]
-               T1["Worker Thread 1"]
-               T2["Worker Thread 2"]
-               T3["Worker Thread 3"]
-               T4["Worker Thread 4"]
-           end
-           EL -->|schedules tasks| TP
-           TP -->|returns results| EL
-       end
-       style Process fill:#f0f8ff
-       style EL fill:#e1f5ff
-       style TP fill:#fff4e1
-       style T1 fill:#fffacd
-       style T2 fill:#fffacd
-       style T3 fill:#fffacd
-       style T4 fill:#fffacd
+.. image:: ../_static/data/pipeline_parallelism_mt.png
+   :width: 396px
+   :alt: In one process, the event loop on the main thread schedules tasks
+         on a thread pool of 4 worker threads, which return the results to
+         the event loop.
 
 .. note::
 
@@ -550,36 +533,11 @@ The :py:func:`spdl.pipeline.run_pipeline_in_subprocess` function moves a given
 :py:class:`Pipeline` there, and delivers the results to the main process through
 an inter-process queue.
 
-.. mermaid::
-
-   %%{init: {'theme':'base'}}%%
-   graph TB
-       subgraph SP["Subprocess"]
-           SEL["Event Loop<br/>(Sub Thread)"]
-           subgraph STP["Thread Pool"]
-               ST1["Stage 1"]
-               ST2["Stage 2"]
-               ST3["Stage 3"]
-           end
-           SEL -->|schedules| STP
-       end
-
-       subgraph MP["Main Process"]
-           MEL["Iterates results<br/>(Main Thread)"]
-       end
-
-       STP -->|results| Q["IPC Queue"]
-       Q -->|results| MEL
-
-       style MP fill:#e1f5ff
-       style SP fill:#ffe1e1
-       style MEL fill:#b3d9ff
-       style SEL fill:#ffb3b3
-       style STP fill:#fff4e1
-       style Q fill:#e8f5e9
-       style ST1 fill:#fffacd
-       style ST2 fill:#fffacd
-       style ST3 fill:#fffacd
+.. image:: ../_static/data/pipeline_parallelism_subprocess.png
+   :width: 642px
+   :alt: A subprocess runs an event loop on a sub thread that schedules the
+         stages on its thread pool. The results go through an IPC queue to
+         the main process, whose main thread iterates them.
 
 .. note::
 

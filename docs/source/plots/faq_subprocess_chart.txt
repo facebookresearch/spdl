@@ -1,29 +1,6 @@
-.. mermaid::
-
-   flowchart LR
-        subgraph PP[Process Pool]
-            subgraph S1[Stage 1]
-                direction TB
-                P1[Process]
-                P2[Process]
-            end
-        end
-
-        subgraph MP[Main Process]
-            src
-            subgraph TP[Thread Pool]
-                subgraph S2[Stage 2]
-                    direction TB
-                    T1[Thread]
-                    T2[Thread]
-                end
-                subgraph S3[Stage 3]
-                    direction TB
-                    T3[Thread]
-                    T4[Thread]
-                end
-                S2 --> S3
-            end
-        end
-
-        src --> PP --> S2
+.. image:: /_static/data/pipeline_parallelism_stage.png
+   :width: 741px
+   :alt: The source in the main process sends items through an IPC queue to
+         Stage 1, which runs in a process pool. The results come back through
+         another IPC queue to the main process, where Stage 2 and Stage 3 run
+         on the thread pool before the sink.

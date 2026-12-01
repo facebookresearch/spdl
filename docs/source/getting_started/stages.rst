@@ -100,13 +100,11 @@ stage.
 The following diagram illustrates a pipeline that fetches images from remote
 locations, batch decodes and sends data to GPU.
 
-.. mermaid::
-
-   flowchart TD
-       A[Source] --> B(Acquire data)
-       B --> C(Batch)
-       C --> D(Decode & Pre-process &Transfer to GPU & Convert to Tensor)
-       D --> E[Sink]
+.. image:: ../_static/data/pipeline_stages_overview.png
+   :width: 627px
+   :alt: A pipeline that goes from the source to acquiring data, batching,
+         then decoding, preprocessing, transferring to GPU and converting
+         to tensor, and finally the sink.
 
 An implementation could look like this.
 It uses :py:func:`spdl.io.load_image_batch`, which can decode and resize images

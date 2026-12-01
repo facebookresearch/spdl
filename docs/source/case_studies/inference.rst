@@ -17,15 +17,12 @@ model. In an inference job, the forward pass can be a stage in the middle of the
 pipeline, followed by stages that move results back to the CPU, post-process
 them, and write them to an external system.
 
-.. mermaid::
-
-   flowchart TD
-       A[Fetch data from remote storage] --> B[Load data and preprocess]
-       B --> C[Transfer to GPU]
-       C --> D[Run inference]
-       D --> E[Transfer results to CPU]
-       E --> F[Post-process and serialize]
-       F --> G[Send results to an external system]
+.. image:: ../_static/data/pipeline_inference.png
+   :width: 867px
+   :alt: An inference pipeline: fetch data from remote storage, load and
+         preprocess it, transfer it to GPU, run inference, transfer the
+         results to CPU, post-process and serialize them, and send them to
+         an external system.
 
 Challenge: Keeping GPU Busy
 ---------------------------
