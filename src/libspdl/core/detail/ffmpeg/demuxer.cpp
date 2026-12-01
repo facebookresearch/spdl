@@ -347,6 +347,7 @@ mk_packets(AVStream* stream, const char* src, std::vector<AVPacketPtr>&& pkts) {
 } // namespace
 
 Generator<std::map<int, AnyPackets>> DemuxerImpl::streaming_demux(
+    // NOLINTNEXTLINE(facebook-hte-ConstantArgumentPassByValue): coroutine copy
     const std::set<int> stream_indices,
     int num_packets,
     double duration) {
