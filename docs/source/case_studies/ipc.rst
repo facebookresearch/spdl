@@ -145,7 +145,7 @@ There are three broad ways to pay less:
   the pipe at all — see the :ref:`shared-memory arena case study
   <shared-memory-arena>`.
 
-See :doc:`../optimization_techniques/memory_and_transport/index` for current arena APIs and ownership.
+See :doc:`../optimization_techniques/shared_memory_arenas` for current arena APIs and ownership.
 The common thread: ordinary transport costs scale with what you send across a
 process boundary. Keeping the boundary count low and the per-crossing payload
 light can keep IPC from becoming the bottleneck.

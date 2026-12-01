@@ -70,7 +70,7 @@ type and inspects no descriptor fields. Ordinary stdlib pickle has no ownership
 effects. Producer PIDs come from ordinary initializer/envelope ``os.getpid()``
 receipts, not ticket metadata. Route by ``pools[ticket.arena_id]``; recover once,
 or ``pool.discard(ticket)`` once if never read. Retained tensor/storage aliases postpone reuse independently of wrapper
-lifetime. See :doc:`../optimization_guide/direct_allocations` for the public
+lifetime. See :doc:`/optimization_techniques/direct_allocations` for the public
 recipe, sizing, lifetime contract and measurement caveats.
 
 .. _direct-allocation-benchmark-results:

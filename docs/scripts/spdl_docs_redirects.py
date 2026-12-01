@@ -28,16 +28,28 @@ _REDIRECTS = {
         "case_studies/shared_memory_arena.html"
     ),
     "pipeline_guides/memory_and_transport/index.html": (
-        "optimization_techniques/memory_and_transport/index.html"
+        "optimization_techniques/index.html"
     ),
     "pipeline_guides/memory_and_transport/shared_memory_arenas.html": (
-        "optimization_techniques/memory_and_transport/shared_memory_arenas.html"
+        "optimization_techniques/shared_memory_arenas.html"
     ),
     "pipeline_guides/memory_and_transport/transparent_region_arenas.html": (
-        "optimization_techniques/memory_and_transport/transparent_region_arenas.html"
+        "optimization_techniques/transparent_region_arenas.html"
     ),
     "pipeline_guides/memory_and_transport/direct_allocations.html": (
-        "optimization_techniques/memory_and_transport/direct_allocations.html"
+        "optimization_techniques/direct_allocations.html"
+    ),
+    "optimization_techniques/memory_and_transport/index.html": (
+        "optimization_techniques/index.html"
+    ),
+    "optimization_techniques/memory_and_transport/shared_memory_arenas.html": (
+        "optimization_techniques/shared_memory_arenas.html"
+    ),
+    "optimization_techniques/memory_and_transport/transparent_region_arenas.html": (
+        "optimization_techniques/transparent_region_arenas.html"
+    ),
+    "optimization_techniques/memory_and_transport/direct_allocations.html": (
+        "optimization_techniques/direct_allocations.html"
     ),
     "migration/why.html": "overview.html",
 }

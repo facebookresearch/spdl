@@ -100,8 +100,10 @@ one confirmed gap at a time, reusing original components where possible.
 Verify that the replacement produces equivalent batches and matches
 end-to-end throughput at comparable resource cost. Compare the same data,
 model, hardware and measurement windows, accounting for all workers and
-checking cold and warm behavior separately. Once the replacement reaches
-parity, use it as the baseline for further optimization.
+checking cold and warm behavior separately. To compare resource cost per
+process and per thread (CPU, kernel time, page faults and memory), see
+:ref:`thread-resource-usage`. Once the replacement reaches parity, use it as
+the baseline for further optimization.
 
 .. _compact-loader-metadata:
 

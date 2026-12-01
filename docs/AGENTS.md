@@ -3,9 +3,11 @@
 ## Where new pages go
 
 - **Optimization Workflow** (`source/optimization_guide/`): the overall
-  workflow of pipeline optimization only, such as checking whether data
-  loading is the bottleneck, reading the performance statistics and resolving
-  the bottleneck. Do not add pages about individual techniques here.
+  workflow of pipeline optimization, such as checking whether data loading is
+  the bottleneck, reading the performance statistics and resolving the
+  bottleneck, and the measurement pages that are part of it, such as monitoring
+  a loader's resource use. Do not add pages about individual optimization
+  techniques here.
 - **Optimization Techniques** (`source/optimization_techniques/`): one page
   per technique, explaining when it helps, how to use it and what it costs.
   Group related techniques in a subdirectory with its own `index.rst`.
