@@ -57,6 +57,7 @@ from typing import Any, NoReturn, TypeGuard
 
 from spdl.pipeline._arena import _ArenaEnvelope
 from spdl.pipeline._common._misc import create_task
+from spdl.pipeline._common._thread_name import _named_initializer
 
 from ._common import _EPOCH_END, is_eof, is_epoch_end
 from ._queue import _queue_stage_hook, AsyncQueue
@@ -977,7 +978,9 @@ async def _subprocess_pipeline(
     # epoch/session-end markers across all of them at once) plus the collector get.
     max_threads = len(in_qs) + 1
     executor = ThreadPoolExecutor(
-        max_workers=max_threads, thread_name_prefix="spdl_fused_bridge_"
+        max_workers=max_threads,
+        thread_name_prefix="spdl_fused_bridge_",
+        initializer=_named_initializer,
     )
     # Set by the feeder whenever it is parked waiting on the upstream queue. The collector reads
     # it to tell input starvation (no work dispatched, no worker message expected) apart from an

@@ -8,7 +8,8 @@
 """Process-group resource monitoring (Linux-only).
 
 Collects CPU, memory (RSS, PSS, private), disk IO, and network bytes
-across all processes sharing a PGID by reading ``/proc``.
+across all processes sharing a PGID by reading ``/proc``, through the reader
+shared with :py:class:`~spdl.pipeline.SystemMonitor`.
 """
 
 from __future__ import annotations
@@ -23,6 +24,12 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from spdl.pipeline._bg_task import BackgroundTask
+from spdl.pipeline._linux_utils import (
+    _FamilyTracker,
+    _load_native,
+    _PROC_FIELDS,
+    _Reader,
+)
 
 __all__ = [
     "ProcessGroupResourceUsage",
@@ -78,139 +85,6 @@ def _read_file(path: str) -> str | None:
             return f.read().strip()
     except OSError:
         return None
-
-
-@dataclass
-class _SmapsRollup:
-    pss: int
-    private_clean: int
-    private_dirty: int
-
-
-def _parse_smaps_rollup(content: str) -> _SmapsRollup:
-    """Parse ``/proc/[pid]/smaps_rollup`` for PSS and private memory.
-
-    Example ``/proc/[pid]/smaps_rollup`` content (partial)::
-
-        00400000-ffffffff ---p 00000000 00:00 0          [rollup]
-        Rss:              123456 kB
-        Pss:               98765 kB
-        Private_Clean:     50000 kB
-        Private_Dirty:     30000 kB
-        ...
-
-    Values are in kB.  We return bytes.
-
-    Raises:
-        RuntimeError: If the content is malformed.
-    """
-    pss = 0
-    private_clean = 0
-    private_dirty = 0
-    try:
-        for line in content.splitlines():
-            parts = line.split()
-            if len(parts) < 3:
-                continue
-            if parts[0] == "Pss:":
-                pss = int(parts[1]) * 1024
-            elif parts[0] == "Private_Clean:":
-                private_clean = int(parts[1]) * 1024
-            elif parts[0] == "Private_Dirty:":
-                private_dirty = int(parts[1]) * 1024
-    except (ValueError, IndexError) as e:
-        raise RuntimeError(
-            f"Failed to parse /proc/[pid]/smaps_rollup: {content[:120]}"
-        ) from e
-    return _SmapsRollup(
-        pss=pss, private_clean=private_clean, private_dirty=private_dirty
-    )
-
-
-@dataclass
-class _ProcStat:
-    pgrp: int
-    utime: int
-    stime: int
-    rss: int
-
-
-def _parse_proc_stat(content: str) -> _ProcStat:
-    """Parse ``/proc/[pid]/stat``.
-
-    Example ``/proc/[pid]/stat`` content::
-
-        12345 (python3) S 100 200 200 0 -1 4194304 0 0 0 0 500 300 0 0 20 0 1 0 12345 0 4096 ...
-
-    Format: ``pid (comm) state ppid pgrp session ...``
-    The comm field can contain spaces and parentheses, so we find the last
-    ``)`` and split everything after it.  Fields after comm (0-indexed):
-      [0] state, [1] ppid, [2] pgrp, [11] utime, [12] stime, [21] rss, ...
-
-    Raises:
-        RuntimeError: If the content is malformed or has too few fields.
-    """
-    close_paren = content.rfind(")")
-    if close_paren < 0:
-        raise RuntimeError(
-            f"Unexpected /proc/[pid]/stat format: missing closing paren: {content[:80]}"
-        )
-    fields = content[close_paren + 2 :].split()
-    if len(fields) < 22:
-        raise RuntimeError(
-            f"Unexpected /proc/[pid]/stat format: "
-            f"expected >=22 fields after comm, got {len(fields)}"
-        )
-    try:
-        return _ProcStat(
-            pgrp=int(fields[2]),
-            utime=int(fields[11]),
-            stime=int(fields[12]),
-            rss=int(fields[21]),
-        )
-    except (ValueError, IndexError) as e:
-        raise RuntimeError(f"Failed to parse /proc/[pid]/stat: {content[:80]}") from e
-
-
-@dataclass
-class _ProcIO:
-    read_bytes: int
-    write_bytes: int
-
-
-def _parse_proc_io(content: str) -> _ProcIO:
-    """Parse ``/proc/[pid]/io``.
-
-    Example ``/proc/[pid]/io`` content::
-
-        rchar: 123456
-        wchar: 654321
-        syscr: 100
-        syscw: 200
-        read_bytes: 4096
-        write_bytes: 8192
-        cancelled_write_bytes: 0
-
-    ``read_bytes`` / ``write_bytes`` are actual storage IO bytes (not
-    page-cache reads/writes like ``rchar`` / ``wchar``).
-
-    Raises:
-        RuntimeError: If the content contains non-numeric values.
-    """
-    read_bytes = 0
-    write_bytes = 0
-    try:
-        for line in content.splitlines():
-            parts = line.split()
-            if len(parts) < 2:
-                continue
-            if parts[0] == "read_bytes:":
-                read_bytes = int(parts[1])
-            elif parts[0] == "write_bytes:":
-                write_bytes = int(parts[1])
-    except (ValueError, IndexError) as e:
-        raise RuntimeError(f"Failed to parse /proc/[pid]/io: {content[:80]}") from e
-    return _ProcIO(read_bytes=read_bytes, write_bytes=write_bytes)
 
 
 @dataclass
@@ -273,75 +147,55 @@ class _PgrpStats:
     num_procs: int
 
 
+# Root of procfs; tests point it at a fake tree.
+_PROC_ROOT: str = "/proc"
+
+_TRACKER: _FamilyTracker | None = None
+
+
+def _get_tracker() -> _FamilyTracker:
+    """The process-group tracker of this (monitor) process, created on first use."""
+    global _TRACKER
+    pgid = os.getpgrp()
+    t = _TRACKER
+    if t is None or t.pgid != pgid or t.reader.proc_root != _PROC_ROOT:
+        reader = _Reader(_load_native(), _PROC_ROOT)
+        # Scan on every call, as each sample is a minute apart; only new PIDs are read.
+        t = _TRACKER = _FamilyTracker(
+            os.getpid(), reader, discovery_interval=0.0, pgid=pgid
+        )
+    return t
+
+
 def _read_pgrp_stats() -> _PgrpStats:
     """Sum CPU, RSS, PSS, private memory, and disk IO across all PIDs in this process group.
+
+    Uses the ``/proc`` reader shared with :py:class:`~spdl.pipeline.SystemMonitor`.
 
     Raises:
         RuntimeError: If /proc cannot be scanned.
     """
-    pgid = os.getpgrp()
-    total_utime = 0
-    total_stime = 0
-    total_rss = 0
-    total_pss = 0
-    total_private = 0
-    has_smaps = False
-    total_read_bytes = 0
-    total_write_bytes = 0
-    num_procs = 0
+    tracker = _get_tracker()
+    raw = tracker.reader.sample(tracker.family(), threads=False, smaps_rollup=True)
+    if not raw.procs:
+        # The monitor is a member of its own group, so nothing found means no /proc.
+        raise RuntimeError(f"Failed to scan {_PROC_ROOT}: no process found.")
+    p = {name: i for i, name in enumerate(_PROC_FIELDS)}
 
-    try:
-        for entry in os.scandir("/proc"):
-            if not entry.name.isdigit():
-                continue
-            content = _read_file(f"/proc/{entry.name}/stat")
-            if content is None:
-                continue
-            try:
-                stat = _parse_proc_stat(content)
-            except RuntimeError as e:
-                _warn_once("proc_stat", "%s", e)
-                continue
-            if stat.pgrp != pgid:
-                continue
-            total_utime += stat.utime
-            total_stime += stat.stime
-            total_rss += stat.rss
-            num_procs += 1
+    def total(*keys: str) -> int:
+        return sum(max(0, rec[p[k]]) for rec in raw.procs for k in keys)
 
-            smaps_content = _read_file(f"/proc/{entry.name}/smaps_rollup")
-            if smaps_content is not None:
-                try:
-                    smaps = _parse_smaps_rollup(smaps_content)
-                except RuntimeError as e:
-                    _warn_once("smaps_rollup", "%s", e)
-                else:
-                    has_smaps = True
-                    total_pss += smaps.pss
-                    total_private += smaps.private_clean + smaps.private_dirty
-
-            io_content = _read_file(f"/proc/{entry.name}/io")
-            if io_content is not None:
-                try:
-                    io = _parse_proc_io(io_content)
-                except RuntimeError as e:
-                    _warn_once("proc_io", "%s", e)
-                else:
-                    total_read_bytes += io.read_bytes
-                    total_write_bytes += io.write_bytes
-    except OSError as e:
-        raise RuntimeError(f"Failed to scan /proc: {e}") from e
-
-    cpu_usec = (total_utime + total_stime) * 1_000_000 // _get_sc_clk_tck()
-
+    has_smaps = any(rec[p["pss_kb"]] >= 0 for rec in raw.procs)
     return _PgrpStats(
-        cpu_usec=cpu_usec,
-        rss_bytes=total_rss * _get_page_size(),
-        pss_bytes=total_pss if has_smaps else None,
-        private_bytes=total_private if has_smaps else None,
-        disk_read_bytes=total_read_bytes,
-        disk_write_bytes=total_write_bytes,
-        num_procs=num_procs,
+        cpu_usec=total("utime", "stime") * 1_000_000 // _get_sc_clk_tck(),
+        rss_bytes=total("rss_pages") * _get_page_size(),
+        pss_bytes=total("pss_kb") * 1024 if has_smaps else None,
+        private_bytes=(
+            total("private_clean_kb", "private_dirty_kb") * 1024 if has_smaps else None
+        ),
+        disk_read_bytes=total("read_bytes"),
+        disk_write_bytes=total("write_bytes"),
+        num_procs=len(raw.procs),
     )
 
 

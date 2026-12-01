@@ -31,6 +31,7 @@ from spdl.pipeline._bg_task import (
     BackgroundTaskFactory,
     get_default_background_tasks,
 )
+from spdl.pipeline._common._thread_name import _named_initializer
 from spdl.pipeline._components import (
     _build_pipeline_coro,
     _get_global_id,
@@ -212,6 +213,7 @@ def _build_pipeline(
         executor = ThreadPoolExecutor(
             max_workers=num_threads,
             thread_name_prefix="spdl_worker_thread_",
+            initializer=_named_initializer,
         )
         cleanup.add_executor(executor)
 

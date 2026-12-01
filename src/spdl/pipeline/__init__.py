@@ -54,6 +54,14 @@ from ._priority_executor import (
 )
 from ._priority_interpreter_executor import PriorityInterpreterPoolExecutor
 from ._profile import profile_pipeline, ProfileHook, ProfileResult
+from ._sys_monitor import (
+    CgroupStats,
+    PressureStats,
+    ProcessStats,
+    SystemMonitor,
+    SystemStats,
+    ThreadStats,
+)
 
 __all__ = [
     "ArenaProtocol",
@@ -95,6 +103,12 @@ __all__ = [
     "run_pipeline_in_subinterpreter",
     "SharedMemoryRingBuffer",
     "SharedMemorySegmentPool",
+    "SystemMonitor",
+    "SystemStats",
+    "ProcessStats",
+    "ThreadStats",
+    "CgroupStats",
+    "PressureStats",
 ]
 
 
