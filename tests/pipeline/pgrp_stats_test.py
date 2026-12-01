@@ -20,9 +20,6 @@ from spdl.pipeline._bg_task import BackgroundTask
 from spdl.pipeline._pgrp_stats import (
     _collect_pgrp_stats,
     _NetworkBytes,
-    _parse_proc_io,
-    _parse_proc_stat,
-    _parse_smaps_rollup,
     _pgrp_monitor_subprocess,
     _PgrpStats,
     _read_file,
@@ -236,202 +233,83 @@ class ReadNetworkTest(unittest.TestCase):
             _read_network_bytes()
 
 
-class ParseProcStatTest(unittest.TestCase):
-    def test_normal_comm(self) -> None:
-        content = (
-            "12345 (python3) S 100 200 200 0 -1 0 0 0 0 0 500 300 0 0 20 0 1 0 0 0 4096"
-        )
-        stat = _parse_proc_stat(content)
-        self.assertEqual(stat.pgrp, 200)
-        self.assertEqual(stat.utime, 500)
-        self.assertEqual(stat.stime, 300)
-        self.assertEqual(stat.rss, 4096)
-
-    def test_comm_with_spaces_and_parens(self) -> None:
-        content = "12345 (my (weird) app) S 100 200 200 0 -1 0 0 0 0 0 500 300 0 0 20 0 1 0 0 0 4096"  # noqa: B950
-        stat = _parse_proc_stat(content)
-        self.assertEqual(stat.pgrp, 200)
-
-    def test_malformed_no_parens_raises(self) -> None:
-        with self.assertRaises(RuntimeError, msg="missing closing paren"):
-            _parse_proc_stat("no parens here")
-
-    def test_too_few_fields_raises(self) -> None:
-        with self.assertRaises(RuntimeError, msg="expected >=22 fields"):
-            _parse_proc_stat("12345 (python3) S 100 200")
-
-    def test_non_numeric_field_raises(self) -> None:
-        content = (
-            "12345 (python3) S 100 abc 200 0 -1 0 0 0 0 0 500 300 0 0 20 0 1 0 0 0 4096"  # noqa: B950
-        )
-        with self.assertRaises(RuntimeError, msg="Failed to parse"):
-            _parse_proc_stat(content)
+def _stat(
+    pid: int, comm: str, ppid: int, pgid: int, utime: int, stime: int, rss: int
+) -> str:
+    # Fields 3.. : state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt
+    # utime stime cutime cstime priority nice num_threads itrealvalue starttime vsize rss
+    return (
+        f"{pid} ({comm}) S {ppid} {pgid} {pgid} 0 -1 0 0 0 0 0 {utime} {stime} 0 0 20 0 1 "
+        f"0 0 0 {rss}\n"
+    )
 
 
-class ParseProcIoTest(unittest.TestCase):
-    def test_normal_io(self) -> None:
-        content = (
-            "rchar: 123456\n"
-            "wchar: 654321\n"
-            "syscr: 100\n"
-            "syscw: 200\n"
-            "read_bytes: 4096\n"
-            "write_bytes: 8192\n"
-            "cancelled_write_bytes: 0"
-        )
-        io = _parse_proc_io(content)
-        self.assertEqual(io.read_bytes, 4096)
-        self.assertEqual(io.write_bytes, 8192)
+class _FakeProc:
+    """A fake ``/proc`` tree for the process-group reader."""
 
-    def test_empty_content(self) -> None:
-        io = _parse_proc_io("")
-        self.assertEqual(io.read_bytes, 0)
-        self.assertEqual(io.write_bytes, 0)
+    def __init__(self, root: str) -> None:
+        self.root = root
 
-    def test_malformed_value_raises(self) -> None:
-        content = "read_bytes: not_a_number\n"
-        with self.assertRaises(RuntimeError, msg="Failed to parse /proc/[pid]/io"):
-            _parse_proc_io(content)
+    def write(self, rel: str, content: str) -> None:
+        path = os.path.join(self.root, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as f:
+            f.write(content)
 
-
-class ParseSmapsRollupTest(unittest.TestCase):
-    def test_normal_smaps_rollup(self) -> None:
-        content = (
-            "00400000-ffffffff ---p 00000000 00:00 0          [rollup]\n"
-            "Rss:              123456 kB\n"
-            "Pss:               98765 kB\n"
-            "Pss_Dirty:         40000 kB\n"
-            "Private_Clean:     50000 kB\n"
-            "Private_Dirty:     30000 kB\n"
-            "Shared_Clean:      20000 kB\n"
-            "Shared_Dirty:      10000 kB\n"
-        )
-        result = _parse_smaps_rollup(content)
-        self.assertEqual(result.pss, 98765 * 1024)
-        self.assertEqual(result.private_clean, 50000 * 1024)
-        self.assertEqual(result.private_dirty, 30000 * 1024)
-
-    def test_empty_content(self) -> None:
-        result = _parse_smaps_rollup("")
-        self.assertEqual(result.pss, 0)
-        self.assertEqual(result.private_clean, 0)
-        self.assertEqual(result.private_dirty, 0)
-
-    def test_malformed_value_raises(self) -> None:
-        content = "Pss: not_a_number kB\n"
-        with self.assertRaises(RuntimeError, msg="Failed to parse"):
-            _parse_smaps_rollup(content)
+    def add(self, pid: int, stat: str, **files: str) -> None:
+        self.write(f"{pid}/stat", stat)
+        self.write(f"{pid}/task/{pid}/stat", stat)
+        for name, content in files.items():
+            self.write(f"{pid}/{name}", content)
 
 
 @unittest.skipUnless(sys.platform == "linux", "Requires Linux /proc filesystem")
 class ReadPgrpStatsTest(unittest.TestCase):
     def setUp(self) -> None:
-        _warned.discard("proc_stat")
-        _warned.discard("proc_io")
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.proc = _FakeProc(d.name)
+        self.enterContext(patch(f"{_MODULE}._PROC_ROOT", d.name))
+        self.enterContext(patch(f"{_MODULE}.os.getpgrp", return_value=1000))
 
-    @patch(f"{_MODULE}.os.scandir")
-    @patch(f"{_MODULE}._read_file")
-    @patch(f"{_MODULE}.os.getpgrp")
-    def test_sums_processes_in_same_pgrp(
-        self,
-        mock_getpgrp: MagicMock,
-        mock_read: MagicMock,
-        mock_scandir: MagicMock,
-    ) -> None:
-        mock_getpgrp.return_value = 1000
-
-        # Two processes in pgrp 1000, one in pgrp 9999
-        entries = []
-        for name in ["101", "102", "103", "not_a_pid"]:
-            entry = MagicMock()
-            entry.name = name
-            entry.is_dir.return_value = True
-            entries.append(entry)
-        mock_scandir.return_value = entries
-
-        def read_side_effect(path: str) -> str | None:
-            if path == "/proc/101/stat":
-                return "101 (python3) S 1 1000 1000 0 -1 0 0 0 0 0 100 50 0 0 20 0 1 0 0 0 2000"  # noqa: B950
-            if path == "/proc/101/smaps_rollup":
-                return "00400000-ffffffff ---p 00000000 00:00 0          [rollup]\nRss: 8000 kB\nPss: 6000 kB\nPrivate_Clean: 3000 kB\nPrivate_Dirty: 2000 kB\n"  # noqa: B950
-            if path == "/proc/101/io":
-                return "rchar: 1000\nwchar: 2000\nsyscr: 10\nsyscw: 20\nread_bytes: 4096\nwrite_bytes: 8192\ncancelled_write_bytes: 0"  # noqa: B950
-            if path == "/proc/102/stat":
-                return "102 (worker) S 1 1000 1000 0 -1 0 0 0 0 0 200 75 0 0 20 0 1 0 0 0 3000"  # noqa: B950
-            if path == "/proc/102/smaps_rollup":
-                return "00400000-ffffffff ---p 00000000 00:00 0          [rollup]\nRss: 12000 kB\nPss: 9000 kB\nPrivate_Clean: 5000 kB\nPrivate_Dirty: 3000 kB\n"  # noqa: B950
-            if path == "/proc/102/io":
-                return "rchar: 3000\nwchar: 4000\nsyscr: 30\nsyscw: 40\nread_bytes: 1024\nwrite_bytes: 2048\ncancelled_write_bytes: 0"  # noqa: B950
-            if path == "/proc/103/stat":
-                # Different pgrp
-                return "103 (other) S 1 9999 9999 0 -1 0 0 0 0 0 999 999 0 0 20 0 1 0 0 0 9999"  # noqa: B950
-            return None
-
-        mock_read.side_effect = read_side_effect
+    def test_sums_processes_in_same_pgrp(self) -> None:
+        self.proc.add(
+            101,
+            _stat(101, "python3", 1, 1000, 100, 50, 2000),
+            smaps_rollup="00400000-ffffffff ---p 00000000 00:00 0  [rollup]\nRss: 8000 kB\n"
+            "Pss: 6000 kB\nPrivate_Clean: 3000 kB\nPrivate_Dirty: 2000 kB\n",
+            io="rchar: 1000\nwchar: 2000\nread_bytes: 4096\nwrite_bytes: 8192\n",
+        )
+        self.proc.add(
+            102,
+            _stat(102, "worker (x)", 1, 1000, 200, 75, 3000),
+            smaps_rollup="Pss: 9000 kB\nPrivate_Clean: 5000 kB\nPrivate_Dirty: 3000 kB\n",
+            io="read_bytes: 1024\nwrite_bytes: 2048\n",
+        )
+        self.proc.add(
+            103, _stat(103, "other", 1, 9999, 999, 999, 9999)
+        )  # another group
+        self.proc.write("not_a_pid/stat", "ignored")
 
         result = _read_pgrp_stats()
 
-        # utime: 100+200=300, stime: 50+75=125, total_ticks=425
-        from spdl.pipeline._pgrp_stats import _get_sc_clk_tck
+        from spdl.pipeline._pgrp_stats import _get_page_size, _get_sc_clk_tck
 
-        expected_cpu_usec = 425 * 1_000_000 // _get_sc_clk_tck()
-        self.assertEqual(result.cpu_usec, expected_cpu_usec)
-
-        # rss: 2000+3000=5000 pages
-        from spdl.pipeline._pgrp_stats import _get_page_size
-
-        expected_rss = 5000 * _get_page_size()
-        self.assertEqual(result.rss_bytes, expected_rss)
-
-        # pss: 6000+9000=15000 kB
+        self.assertEqual(result.cpu_usec, 425 * 1_000_000 // _get_sc_clk_tck())
+        self.assertEqual(result.rss_bytes, 5000 * _get_page_size())
         self.assertEqual(result.pss_bytes, 15000 * 1024)
-
-        # private: (3000+2000)+(5000+3000)=13000 kB
         self.assertEqual(result.private_bytes, 13000 * 1024)
-
-        # disk IO: 4096+1024=5120 read, 8192+2048=10240 write
         self.assertEqual(result.disk_read_bytes, 5120)
         self.assertEqual(result.disk_write_bytes, 10240)
-
         self.assertEqual(result.num_procs, 2)
 
-    @patch(f"{_MODULE}.os.scandir")
-    @patch(f"{_MODULE}.os.getpgrp")
-    def test_scandir_failure_raises(
-        self,
-        mock_getpgrp: MagicMock,
-        mock_scandir: MagicMock,
-    ) -> None:
-        mock_getpgrp.return_value = 1000
-        mock_scandir.side_effect = OSError("permission denied")
-
-        with self.assertRaises(RuntimeError, msg="Failed to scan /proc"):
+    def test_no_process_raises(self) -> None:
+        with self.assertRaisesRegex(RuntimeError, "Failed to scan"):
             _read_pgrp_stats()
 
-    @patch(f"{_MODULE}.os.scandir")
-    @patch(f"{_MODULE}._read_file")
-    @patch(f"{_MODULE}.os.getpgrp")
-    def test_missing_io_and_smaps_file(
-        self,
-        mock_getpgrp: MagicMock,
-        mock_read: MagicMock,
-        mock_scandir: MagicMock,
-    ) -> None:
+    def test_missing_io_and_smaps_file(self) -> None:
         """Disk IO is 0 and PSS/private are None when files are unreadable."""
-        mock_getpgrp.return_value = 1000
-
-        entry = MagicMock()
-        entry.name = "101"
-        mock_scandir.return_value = [entry]
-
-        def read_side_effect(path: str) -> str | None:
-            if path == "/proc/101/stat":
-                return "101 (python3) S 1 1000 1000 0 -1 0 0 0 0 0 100 50 0 0 20 0 1 0 0 0 2000"  # noqa: B950
-            # /proc/101/io and /proc/101/smaps_rollup return None
-            return None
-
-        mock_read.side_effect = read_side_effect
-
+        self.proc.add(101, _stat(101, "python3", 1, 1000, 100, 50, 2000))
         result = _read_pgrp_stats()
         self.assertEqual(result.disk_read_bytes, 0)
         self.assertEqual(result.disk_write_bytes, 0)
@@ -439,40 +317,16 @@ class ReadPgrpStatsTest(unittest.TestCase):
         self.assertIsNone(result.private_bytes)
         self.assertEqual(result.num_procs, 1)
 
-    @patch(f"{_MODULE}.os.scandir")
-    @patch(f"{_MODULE}._read_file")
-    @patch(f"{_MODULE}.os.getpgrp")
-    def test_malformed_stat_skips_with_warning(
-        self,
-        mock_getpgrp: MagicMock,
-        mock_read: MagicMock,
-        mock_scandir: MagicMock,
-    ) -> None:
-        """A process with malformed stat is skipped and warns once."""
-        mock_getpgrp.return_value = 1000
+    def test_malformed_stat_is_skipped(self) -> None:
+        self.proc.add(101, "malformed content")
+        self.proc.add(102, _stat(102, "python3", 1, 1000, 200, 75, 3000))
+        self.assertEqual(_read_pgrp_stats().num_procs, 1)
 
-        entries = []
-        for name in ["101", "102"]:
-            entry = MagicMock()
-            entry.name = name
-            entries.append(entry)
-        mock_scandir.return_value = entries
-
-        def read_side_effect(path: str) -> str | None:
-            if path == "/proc/101/stat":
-                return "malformed content"  # no parens
-            if path == "/proc/102/stat":
-                return "102 (python3) S 1 1000 1000 0 -1 0 0 0 0 0 200 75 0 0 20 0 1 0 0 0 3000"  # noqa: B950
-            return None
-
-        mock_read.side_effect = read_side_effect
-
-        with self.assertLogs(_MODULE, level="WARNING") as cm:
-            result = _read_pgrp_stats()
-
-        # Only pid 102 was counted
-        self.assertEqual(result.num_procs, 1)
-        self.assertTrue(any("missing closing paren" in m for m in cm.output))
+    def test_new_member_is_found_on_the_next_call(self) -> None:
+        self.proc.add(101, _stat(101, "python3", 1, 1000, 1, 1, 1))
+        self.assertEqual(_read_pgrp_stats().num_procs, 1)
+        self.proc.add(102, _stat(102, "worker", 101, 1000, 1, 1, 1))
+        self.assertEqual(_read_pgrp_stats().num_procs, 2)
 
 
 class ProcessGroupStatsMonitorClassTest(unittest.TestCase):

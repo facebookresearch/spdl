@@ -15,6 +15,7 @@ from types import ModuleType
 from typing import cast
 
 from spdl._internal.import_utils import lazy_import
+from spdl.pipeline._linux_utils import _locate_cgroup, _memory_headroom
 
 __all__ = [
     "_HostRegistration",
@@ -57,22 +58,11 @@ def _check_host_budget(nbytes: int, *, shared: bool) -> None:
                         f"Pinning requires {nbytes} bytes but host has {available} available."
                     )
                 break
-    groups = Path("/proc/self/cgroup")
-    if groups.is_file():
-        for line in groups.read_text().splitlines():
-            if line.startswith("0::"):
-                root = Path("/sys/fs/cgroup") / line[3:].lstrip("/")
-                limit, current = root / "memory.max", root / "memory.current"
-                if limit.is_file() and current.is_file():
-                    maximum = limit.read_text().strip()
-                    if maximum != "max":
-                        headroom = int(maximum) - int(current.read_text())
-                        if nbytes > headroom:
-                            raise BufferError(
-                                f"Pinning needs {nbytes} bytes; "
-                                f"cgroup headroom is {headroom}."
-                            )
-                break
+    headroom = _memory_headroom(_locate_cgroup())
+    if headroom is not None and nbytes > headroom:
+        raise BufferError(
+            f"Pinning needs {nbytes} bytes; cgroup headroom is {headroom}."
+        )
 
 
 class _HostRegistration:

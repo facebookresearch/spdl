@@ -21,6 +21,7 @@ from unittest.mock import Mock, patch
 from spdl.pipeline._arena import _pinning
 from spdl.pipeline._arena._pool import SharedMemorySegmentPool
 from spdl.pipeline._arena._ring import SharedMemoryRingBuffer
+from spdl.pipeline._linux_utils import _cgroup as cgroup
 
 
 def _retry_cleanup(reference, registrations) -> None:
@@ -299,6 +300,7 @@ class PinningBudgetTest(unittest.TestCase):
                 side_effect=lambda path: self.root / str(path).lstrip("/"),
             )
         )
+        self.enterContext(patch.object(cgroup, "_ROOT", str(self.root)))
 
     def _file(self, path: str, contents: str) -> None:
         target = self.root / path.lstrip("/")

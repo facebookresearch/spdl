@@ -13,6 +13,8 @@ from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Iterab
 from contextlib import aclosing
 from typing import cast, Generic, TypeVar
 
+from spdl.pipeline._common._thread_name import _set_os_thread_name
+
 from ._common import _drive_to_completion, _EPOCH_END
 from ._queue import _queue_stage_hook, AsyncQueue
 
@@ -44,6 +46,7 @@ class _SyncSourceThread(Generic[T]):
         )
 
     def _run(self) -> None:
+        _set_os_thread_name()
         try:
             while True:
                 if not self._iterate_once():

@@ -30,8 +30,10 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import Executor, ThreadPoolExecutor
 from dataclasses import replace
+from functools import partial
 from typing import Any
 
+from spdl.pipeline._common._thread_name import _named_initializer
 from spdl.pipeline.defs import (
     MergeConfig,
     PathVariantsConfig,
@@ -84,12 +86,23 @@ class _ExecutorProxy(Executor):
                     # construct a fresh executor instead of raising.
                     raise RuntimeError("cannot schedule new futures after shutdown")
                 if self._executor is None:
-                    self._executor = self._executor_class(**self._kwargs)
+                    self._executor = self._executor_class(**self._named_kwargs())
         return self._executor
 
     def resolve(self) -> Executor:
         """Build the executor if needed, and return it."""
         return self._ensure_executor()
+
+    def _named_kwargs(self) -> dict[str, Any]:
+        # A rebuilt thread pool also names its threads at the OS level, so per-thread
+        # counters can attribute the stage's work on Python < 3.14 too.
+        if self._executor_class is not ThreadPoolExecutor:
+            return self._kwargs
+        return {
+            **self._kwargs,
+            "initializer": partial(_named_initializer, self._kwargs.get("initializer")),
+            "initargs": self._kwargs.get("initargs", ()),
+        }
 
     def submit(  # pyre-ignore[14]
         self, fn: Callable[..., Any], /, *args: Any, **kwargs: Any

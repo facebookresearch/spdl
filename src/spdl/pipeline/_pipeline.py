@@ -24,6 +24,7 @@ from threading import Event as SyncEvent, Thread
 from typing import Any, cast, Generic, NoReturn, TypeVar
 
 from spdl.pipeline._common._misc import create_task
+from spdl.pipeline._common._thread_name import _set_os_thread_name
 from spdl.pipeline._components import (
     _AsyncQueueWithSyncMirror,
     is_epoch_end,
@@ -136,6 +137,10 @@ class _EventLoop:
             self._task_exception = task_exception
         self._task_completed.set()
 
+    def _run_event_loop(self) -> None:
+        _set_os_thread_name()
+        asyncio.run(self._execute_task())
+
     async def _execute_task(self) -> None:
         _LG.debug("The event loop thread coroutine is started.")
         self._loop = asyncio.get_running_loop()
@@ -203,8 +208,7 @@ class _EventLoop:
             )
 
         self._thread = Thread(
-            # Using lambda to delay the creation of coroutine object.
-            target=lambda: asyncio.run(self._execute_task()),
+            target=self._run_event_loop,
             name="spdl_event_loop_thread",
             daemon=daemon,
         )
