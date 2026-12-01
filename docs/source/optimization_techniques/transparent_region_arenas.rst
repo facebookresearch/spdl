@@ -94,7 +94,7 @@ If a custom backend can block indefinitely, the caller must arrange for its
 public cancellation or terminal close to wake the blocked operation before
 joining workers, while preserving live views. Do not unlink while worker
 liveness is uncertain; a stop timeout does not guarantee their exit. See
-:doc:`../../notes/shared_memory_ownership` for more on storage lifetimes.
+:doc:`../notes/shared_memory_ownership` for more on storage lifetimes.
 
 Pin memory at the receiver
 --------------------------

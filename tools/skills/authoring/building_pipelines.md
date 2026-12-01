@@ -70,10 +70,16 @@ for epoch in range(num_epochs):
    .pipe(fetch, concurrency=32)   # CORRECT — coroutine function passed as-is
    ```
 
+   When an async op also does synchronous work (decode, transform), give the stage an executor and offload that work with `spdl.pipeline.run_in_stage_executor`: `.pipe(load, concurrency=16, executor=ThreadPoolExecutor(1))`, then `await run_in_stage_executor(decode, data)` inside `load`. `concurrency` still bounds the items in flight; the executor's `max_workers` bounds the sync calls. Inside `.to()` regions each worker builds its own pool from that executor. Without an executor, the helper uses the pipeline's thread pool.
+
    **Do not** wrap it as `asyncio.run(fetch(x))`: that spins up and tears down a brand-new event loop on every single item — pure per-item overhead — and forces the work onto pipeline worker threads instead of running as cheap cooperative coroutines on SPDL's shared event loop.
 5. **`transfer_tensor_h2d` for GPU.** Use `spdl.io.transfer_tensor_h2d` in a dedicated `ThreadPoolExecutor(max_workers=1)` so it gets its own CUDA stream and overlaps transfer with compute.
 6. **Preserve the batch contract.** Use aggregate/collate semantics appropriate to the workload; retain the original batch membership and partial-batch policy when migrating. Do not add `drop_last=True` as an unchecked architecture optimization.
 7. **Iterate with a timeout.** Prefer `pipeline.get_iterator(timeout=<seconds>)` over `for batch in pipeline` / manual `next()` — it prevents jobs from hanging forever on a stall.
+
+## Diagnose CPU, kernel time, page faults and memory
+
+When stage statistics show which stage is slow but not why, or the loader keeps up but costs too much CPU or memory, add `spdl.pipeline.SystemMonitor` first: `build_pipeline(..., background_tasks=[partial(SystemMonitor, interval=10, output_path=...)])` in the main process covers the main process, the forkserver and every region worker, with per-process and per-thread-name faults, user and kernel CPU, context switches and memory, plus the cgroup's CPU throttling and pressure stall. Read the signals together, per process first: kernel time up with user time flat and faults up points at memory churn, throttling or CPU pressure at a CPU-starved loader, and a split between workers running the same code at per-process state such as the allocator's purge timing. Give important stages their own executor with a `thread_name_prefix` so they show up by name in region workers, and in the main process on Python 3.14+ (whether a dedicated pool also changes performance is a separate, measured question; see the region note below); for stages that share a thread pool, add `getrusage(RUSAGE_THREAD)` deltas around the sync op body and sum totals and item counts across workers before dividing. The signals and how to read them are in {ref}`Monitoring CPU, page faults, memory and pressure of a data loader <thread-resource-usage>`, and a case study is in {ref}`Debugging the kernel time of a cached loader <case-page-faults>`.
 
 ## Initialize independent I/O resources concurrently
 
@@ -88,6 +94,15 @@ threading candidates in Phase 2 after the control is established. There is no
 mandatory winner or required list for every data modality. Keep adjacent region
 processing in-worker, preserve data/order/state semantics, and avoid per-stage
 process executors that add repeated IPC. Use the maintained architecture recipes.
+
+Inside a region, sync stages share the worker's thread pool. A stage can get its
+own pool with `executor=ThreadPoolExecutor(n)`: each worker builds a dedicated pool
+of `n` threads for it, and the stage is left out of the shared pool's size. Do not
+use this by default: try it when synchronous work in an async stage, or a CPU-heavy
+stage, competes with other stages for the shared pool and you have measured that
+this costs time. The executor must be freshly constructed; process
+pools and other executor types are rejected at build time. When this helps and what it
+costs: {ref}`Dedicated thread pools for stages <dedicated-stage-threads>`.
 
 Keep GPU work in the appropriate trainer-side frontend. An outer
 `run_pipeline_in_subprocess()` wrapper around a region is a measured optional

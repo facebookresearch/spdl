@@ -49,7 +49,7 @@ For example, to try a segment pool with an existing pipeline builder:
        backend.get_config(), num_threads=num_threads, arena=arena
    )
 
-See :doc:`../optimization_techniques/memory_and_transport/shared_memory_arenas` for sizing, storage
+See :doc:`../optimization_techniques/shared_memory_arenas` for sizing, storage
 lifetime, and teardown. The sizes above are illustrative; count both queued
 outputs and shared storage still held by the consumer.
 

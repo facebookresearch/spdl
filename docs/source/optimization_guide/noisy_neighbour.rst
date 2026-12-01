@@ -48,4 +48,5 @@ the CPU as much as possible.
 This turned out to be an anti-pattern.
 
 We now recommend keeping CPU utilization at a maximum of 40% for efficient
-training.
+training. To measure the loader's share of it, along with CPU throttling and
+pressure, see :ref:`thread-resource-usage`.

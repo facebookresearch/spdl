@@ -40,6 +40,7 @@ and investigations of specific pipelines are in :ref:`case-studies`.
    setup
    analysis
    stats
+   thread_resource_usage
    fleet_metrics
    straggler
    resolution

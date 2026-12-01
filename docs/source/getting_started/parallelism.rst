@@ -367,7 +367,7 @@ tensor. See the :ref:`shared-memory arena case study <shared-memory-arena>` and
 the :py:mod:`benchmark_arena_transport` example for the measured numbers.
 
 For the public arena constructors and an ordinary CPU subprocess workflow, see
-:doc:`../optimization_techniques/memory_and_transport/shared_memory_arenas`. The same public
+:doc:`../optimization_techniques/shared_memory_arenas`. The same public
 :py:func:`spdl.pipeline.iterate_in_subprocess` boundary supports matched
 ``pin_memory=False/True`` comparisons in :py:mod:`benchmark_pinned_arena`.
 Storage-lifetime obligations are described in
@@ -437,6 +437,35 @@ and gives the worker-pool configuration (worker count, ``mp_context``,
 region is opened by a ``.to(ProcessPoolExecutorConfig(...))`` and closed by
 ``.to(MAIN_PROCESS)``; the region must be closed before
 :py:meth:`~spdl.pipeline.PipelineBuilder.add_sink`.
+
+Inside a region, sync stages run on the worker's shared thread pool, which is
+sized by their ``concurrency``. A stage can instead get a dedicated pool by
+passing a :py:class:`~concurrent.futures.ThreadPoolExecutor` as its ``executor``:
+each worker builds its own pool with the same ``max_workers`` and shuts it down
+when the worker exits, stages given the same executor object share one pool per
+worker, and the stage is left out of the shared pool's size.
+
+.. code-block::
+
+   item_pool = ThreadPoolExecutor(max_workers=4)
+
+   pipeline = (
+       PipelineBuilder()
+       .add_source(...)
+       .to(ProcessPoolExecutorConfig(max_workers=8))
+       .pipe(read, concurrency=4, executor=item_pool)    # dedicated pool per worker
+       .pipe(decode, concurrency=4, executor=item_pool)  # same pool as ``read``
+       .aggregate(batch_size)
+       .to(MAIN_PROCESS)
+       .add_sink(...)
+       .build(num_threads=...)
+   )
+
+An async stage can be given an executor in the same way: the op runs its
+synchronous work there with :py:func:`~spdl.pipeline.run_in_stage_executor`, on
+the pool each worker builds for it. Executors a worker cannot rebuild (for
+example a ``ProcessPoolExecutor``) raise an error when the pipeline is built. For
+when a dedicated pool helps and what it costs, see :ref:`dedicated-stage-threads`.
 
 Inside a region, generator ops and async ops work as usual, a
 :py:meth:`continuous source <spdl.pipeline.PipelineBuilder.add_source>` keeps the

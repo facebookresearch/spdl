@@ -969,4 +969,5 @@ These factors mean that the background data loading pipeline and the foreground 
 are not independent. Resource contention between them can create performance characteristics that differ
 from the idealized simulations. When optimizing real pipelines, consider monitoring system resource utilization
 alongside the queue statistics to identify bottlenecks caused by resource contention rather than
-just computational complexity.
+just computational complexity. :ref:`thread-resource-usage` shows how to monitor CPU, kernel time,
+page faults, memory, CPU throttling and pressure for the pipeline's processes and threads.
