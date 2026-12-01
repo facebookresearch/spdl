@@ -33,43 +33,12 @@ and transfer. The following code snippet and diagram illustrate this.
        .build(num_threads=12)
    )
 
-
-
-.. raw:: html
-
-   <div style="width: 360px">
-
-.. mermaid::
-
-   flowchart TB
-       subgraph Download
-         direction TB
-         t11[Task 1]
-         t12[Task 2]
-         t13[...]
-         t1n[Task 12]
-       end
-       subgraph Preprocessing
-         direction TB
-         t21[Task 1]
-         t22[Task 2]
-         t23[...]
-         t2n[12]
-       end
-
-       Source
-        --> Aggregate1["Aggregate (8)"]
-        --> Download
-        --> Disaggregate
-        --> Preprocessing
-        --> Aggregate2["Aggregate(4)"]
-        --> Collate
-        --> transfer[GPU Transfer]
-        --> Sink
-
-.. raw:: html
-
-   </div>
+.. image:: ../_static/data/queue_analysis_pipeline.png
+   :width: 100%
+   :alt: The pipeline of the example: the source, an aggregation into batches
+         of 8, download with 12 tasks, disaggregation, preprocessing with 12
+         tasks, an aggregation into batches of 4, collation, GPU transfer and
+         the sink.
 
 
 .. _compare-loader-implementations:
@@ -179,49 +148,26 @@ When a pipeline is built, queues are inserted between each stage.
 The outputs from stage functions are put in their corresponding queues.
 The inputs to the stage functions are retrieved from queues upstream to them.
 
-The following figure illustrates this.
+The following animation illustrates this.
 Using queues makes it easy to generalize the architecture of the pipeline,
 as it allows for the independent orchestration of stage functions.
 
-.. raw:: html
+.. image:: ../_static/data/queue_overview.gif
+   :width: 100%
+   :alt: Animation of a pipeline with a source, Stage 1 with three tasks,
+         Stage 2 with two tasks and the foreground loop, connected by
+         queues. Stage 2 is the slowest, so the queue before it stays full
+         and Stage 1 tasks wait to put their results, while the queue after
+         it is empty and the foreground waits to get the next item.
 
-   <div style="width: 420px">
-
-.. mermaid::
-
-   flowchart LR
-        Queue
-        subgraph S1[Stage 1]
-            direction LR
-            T11[Task 1]
-            T12[Task 2]
-            T13[Task 3]
-            T14[Task ...]
-    	end
-        Queue[Queue 1]
-        subgraph S2[Stage 2]
-            direction LR
-            T21[Task 1]
-            T22[Task 2]
-            T23[Task ...]
-        end
-        Queue2[Queue 2]
-
-        T11 -- Put --> Queue
-        T12 -- Put --> Queue
-        T13 -- Put --> Queue
-        T14 -- Put --> Queue
-        Queue ~~~ T21 -- Get --> Queue
-        Queue ~~~ T22 -- Get --> Queue
-        Queue ~~~ T23 -- Get --> Queue
-        T21 -- Put --> Queue2
-        T22 -- Put --> Queue2
-        T23 -- Put --> Queue2
-
-.. raw:: html
-
-   </div>
-
+In this example, Stage 2 is the slowest stage.
+Queues that have the next item available are shown in green, and empty
+queues in red.
+The queue before it stays full, so Stage 1 tasks finish early and wait to put
+their results ("put wait").
+The queue after it is mostly empty, so the foreground waits to get the next item
+("get wait").
+The statistics below measure these conditions.
 
 .. note::
 

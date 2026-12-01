@@ -43,31 +43,11 @@ for cases where the data loading is fast enough and otherwise.
 
 The following diagram illustrates the structure of a single-stage pipeline used in our performance analysis:
 
-.. mermaid::
-
-   graph LR
-       subgraph Pipeline
-           direction LR
-           Source
-           Q0@{ shape: das, label: "Source Queue" }
-
-           subgraph S1[Stage 1]
-               O1[Op 1]
-               Q1@{ shape: das, label: "Queue 1" }
-           end
-           style S1 stroke-width:3px
-
-           Sink
-           QE@{ shape: das, label: "Sink Queue" }
-       end
-
-       Source
-       --> |Put| Q0
-       --> |Get| O1
-       --> |Put| Q1
-       --> |Get| Sink
-       --> |Put| QE
-       --> |Get| Foreground
+.. image:: ../_static/data/queue_single_structure.png
+   :width: 100%
+   :alt: A single-stage pipeline: the source puts items in a queue, the op
+         gets them and puts its results in the next queue, and the foreground
+         gets them from there.
 
 Suppose that we have a foreground job (can be inference, training or anything else) that takes 30 ms to complete.
 If the data loading pipeline can produce one batch within 30 ms, then we can keep the foreground busy.
@@ -160,16 +140,11 @@ Fast to slow
 When a stage is faster than its downstream,
 that stage has to wait for the downstream to consume data from the queue.
 
-.. mermaid::
-
-   graph LR
-
-       s1 e1@==> |Put| q e2@--> |Get| s2
-       s1@{ label: "Fast Op" }
-       s2@{ label: "Slow Op" }
-       q@{ shape: das, label: "Queue" }
-       e1@{ animation: fast }
-       e2@{ animation: slow }
+.. image:: ../_static/data/queue_single_fast.gif
+   :width: 100%
+   :alt: Animation of the single-stage pipeline where the op takes 25 ms and
+         the foreground takes 30 ms. The queues stay full, and the op waits to
+         put its result.
 
 This translates to the observation that the ``put`` operation gets blocked
 more often because the downstream is not consuming the data fast enough
@@ -210,16 +185,11 @@ Slow to fast
 When a stage is slower than its downstream, the downstream consumes all data
 before the stage completes.
 
-.. mermaid::
-
-   graph LR
-
-       s1 e1@--> |Put| q e2@==> |Get| s2
-       s1@{ label: "Slow Op" }
-       s2@{ label: "Fast Op" }
-       q@{ shape: das, label: "Queue" }
-       e1@{ animation: slow }
-       e2@{ animation: fast }
+.. image:: ../_static/data/queue_single_slow.gif
+   :width: 100%
+   :alt: Animation of the single-stage pipeline where the op takes 35 ms and
+         the foreground takes 30 ms. The queue after the op is empty, and the
+         foreground waits to get the next item.
 
 In such cases, we see the queue stats flipped from the fast-to-slow case.
 The ``put`` operation completes quickly because the data put in the queue
@@ -364,46 +334,23 @@ The following code and figure illustrate the 3-stage pipeline.
    for batch in pipeline.get_iterator():
        process(batch)  # Assume this takes 30 ms
 
-.. mermaid::
-
-   graph LR
-       subgraph Pipeline
-           direction LR
-           subgraph S1[Stage1]
-               O1[Op 1]
-               Q1@{ shape: das, label: "Queue 1" }
-           end
-           subgraph S2[Stage2]
-               O2[Op 2]
-               Q2@{ shape: das, label: "Queue 2" }
-           end
-           subgraph S3[Stage3]
-               O3[Op 3]
-               Q3@{ shape: das, label: "Queue 3" }
-           end
-           Source:::invisible
-           --> |Get| O1
-           --> |Put| Q1
-           --> |Get| O2
-           --> |Put| Q2
-           --> |Get| O3
-           --> |Put| Q3
-           --> |Get| Sink:::invisible
-       end
-
-       style S1 stroke-width:3px
-       style S2 stroke-width:3px
-       style S3 stroke-width:3px
-
-       style Source fill-opacity:0, stroke-opacity:0
-       classDef invisible display:none;
-
+.. image:: ../_static/data/queue_multi_structure.png
+   :width: 100%
+   :alt: A 3-stage pipeline: the source, Op 1, Op 2 and Op 3, and the
+         foreground, connected by queues.
 
 Fast to Slow
 ~~~~~~~~~~~~
 
 We assign the task execution time of 10, 25 and 40 ms to each stage.
 The foreground task takes 30 ms to complete.
+
+.. image:: ../_static/data/queue_multi_fast_to_slow.gif
+   :width: 100%
+   :alt: Animation of the 3-stage pipeline with ops of 10, 25 and 40 ms. The
+         queues before Op 3 stay full and Op 1 and Op 2 wait to put their
+         results. The queue after Op 3 is empty and the foreground waits to
+         get the next item.
 
 First, we check the average task execution time and throughput.
 
@@ -480,6 +427,12 @@ Slow to fast
 
 Now we reverse the order of the stages, and run the pipeline again.
 The bottleneck is now at the stage 1.
+
+.. image:: ../_static/data/queue_multi_slow_to_fast.gif
+   :width: 100%
+   :alt: Animation of the 3-stage pipeline with ops of 40, 25 and 10 ms. Only
+         the source queue is full. The queues after Op 1 are empty, and Op 2,
+         Op 3 and the foreground wait to get the next item.
 
 .. raw:: html
 
@@ -561,40 +514,11 @@ and set the concurrency of the slowest stage to 2.
        .build(...)
    )
 
-.. mermaid::
-
-   graph LR
-       subgraph Pipeline
-           direction LR
-           subgraph S1[Stage1]
-               O1[Op 1]
-               Q1@{ shape: das, label: "Queue 1" }
-           end
-           subgraph S2[Stage2]
-               O2[Op 2]
-               Q2@{ shape: das, label: "Queue 2" }
-           end
-           subgraph S3[Stage3]
-               O31[Op 3]
-               O32[Op 3]
-               Q3@{ shape: das, label: "Queue 3" }
-           end
-           Source:::invisible
-           --> |Get| O1
-           --> |Put| Q1
-           --> |Get| O2
-           --> |Put| Q2
-           Q2 --> |Get| O31 --> |Put| Q3
-           Q2 --> |Get| O32 --> |Put| Q3
-           --> |Get| Sink:::invisible
-       end
-
-       style S1 stroke-width:3px
-       style S2 stroke-width:3px
-       style S3 stroke-width:3px
-
-       style Source fill-opacity:0, stroke-opacity:0
-       classDef invisible display:none;
+.. image:: ../_static/data/queue_multi_concurrency.gif
+   :width: 100%
+   :alt: Animation of the 3-stage pipeline with ops of 10, 25 and 40 ms, where
+         Op 3 runs two tasks. The queues stay full up to the foreground, which
+         no longer waits for data.
 
 .. raw:: html
 
@@ -667,6 +591,12 @@ pipeline behavior?
 The following is the queue performance statistics of the same pipeline
 but the concurrency of stage 3 is set to 3.
 
+.. image:: ../_static/data/queue_multi_concurrency3.gif
+   :width: 100%
+   :alt: Animation of the same pipeline where Op 3 runs three tasks. The
+         foreground is the bottleneck, and Op 3 tasks spend more time waiting
+         to put their results.
+
 .. raw:: html
 
     <div id="multi4-2"></div>
@@ -725,31 +655,11 @@ pipeline is faster than the consumer and otherwise.
        .build(...)
    )
 
-.. mermaid::
-
-   graph LR
-       subgraph Pipeline
-           direction LR
-           subgraph S1[Stage1]
-               O1[Op 1]
-               Q1@{ shape: das, label: "Queue 1" }
-           end
-           subgraph S2[Aggregate]
-               O2[[aggregate]]
-               Q2@{ shape: das, label: "Queue 2" }
-           end
-           Source:::invisible
-           --> |Get| O1
-           --> |Put| Q1
-           --> |Get| O2
-           --> |Put| Q2
-           --> |Get| Sink:::invisible
-       end
-
-       style S2 stroke-width:3px
-
-       style Source fill-opacity:0, stroke-opacity:0
-       classDef invisible display:none;
+.. image:: ../_static/data/queue_agg_structure.png
+   :width: 100%
+   :alt: A pipeline with an aggregation: the source, Op 1, and an aggregate
+         stage that collects items into batches, followed by the foreground,
+         connected by queues.
 
 Optimal
 ~~~~~~~
@@ -758,6 +668,14 @@ Let's look at a case where the aggregation is fast enough.
 We set the task average time to 6 ms and the aggregation size to 4.
 So it takes the pipeline 24 ms to create a batch, which is
 faster than the consumer's speed of 30 ms.
+
+.. image:: ../_static/data/queue_agg_optimal.gif
+   :width: 100%
+   :alt: Animation of the pipeline with a 6 ms op and batches of 4. The
+         aggregate stage fills a batch and then waits to put it, because the
+         queue before the foreground is full. While it waits, items collect in
+         the queue before it, which it drains quickly when it starts the next
+         batch, so that queue is empty part of the time.
 
 .. raw:: html
 
@@ -877,6 +795,12 @@ When we increase the batch size to 6, the pipeline no longer produces the data
 at the speed that the foreground consumer needs.
 It takes the pipeline 36 ms to create a batch,
 which is slower than the rate of the consumption. (30 ms)
+
+.. image:: ../_static/data/queue_agg_nonoptimal.gif
+   :width: 100%
+   :alt: Animation of the pipeline with a 6 ms op and batches of 6. The
+         aggregate stage waits for each item, the queues after the source are
+         empty, and the foreground waits for the next batch.
 
 .. raw:: html
 
