@@ -30,6 +30,18 @@ namespace detail {
 class NvDecDecoderCore;
 }
 
+/// Tuning parameters of NVDEC decoder sessions.
+struct NvDecOptions {
+  /// Number of decoded frames that can stay mapped while their copies are in
+  /// flight (`CUVIDDECODECREATEINFO::ulNumOutputSurfaces`). Each one is an
+  /// output surface allocated by the driver.
+  unsigned int num_output_surfaces = 2;
+  /// Number of frames the parser holds before it hands a frame for output
+  /// (`CUVIDPARSERPARAMS::ulMaxDisplayDelay`). Larger values keep more frames
+  /// queued on the decode engine.
+  unsigned int max_display_delay = 2;
+};
+
 /// Generator type for yielding decoded frame batches.
 using CUDABufferGenerator = spdl::core::Generator<CUDABuffer>;
 
@@ -75,7 +87,7 @@ class NvDecDecoder {
 #endif
 
  public:
-  NvDecDecoder();
+  explicit NvDecDecoder(const NvDecOptions& options = {});
   NvDecDecoder(const NvDecDecoder&) = delete;
   NvDecDecoder& operator=(const NvDecDecoder&) = delete;
   // Deleting the move constructor for now.
