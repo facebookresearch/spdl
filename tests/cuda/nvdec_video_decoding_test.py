@@ -886,3 +886,27 @@ class TestNvdecAv1(unittest.TestCase):
             sample.path, (-1, 360, 320), filter_desc="format=pix_fmts=nv12"
         )
         torch.testing.assert_close(hyp, torch.from_numpy(ref), rtol=0, atol=0)
+
+
+class TestNvdecHighBitDepth(unittest.TestCase):
+    def test_hevc_10bit_decodes_to_nv12(self) -> None:
+        """10-bit HEVC is decoded into 8-bit NV12 close to FFmpeg's conversion."""
+        sample = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc,format=yuv420p10le "
+            "-c:v libx265 -t 1 sample.mp4"
+        )
+        packets = spdl.io.demux_video(sample.path)
+        annexb = spdl.io.apply_bsf(packets, "hevc_mp4toannexb")
+        assert annexb is not None and annexb.codec is not None
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        decoder = spdl.io.nvdec_decoder(cuda_config, annexb.codec, use_cache=False)
+
+        hyp = spdl.io.to_torch(decoder.decode_packets(annexb)).cpu()
+
+        ref = torch.from_numpy(
+            load_ref_video(
+                sample.path, (-1, 360, 320), filter_desc="format=pix_fmts=nv12"
+            )
+        )
+        self.assertEqual(hyp.shape, ref.shape)
+        self.assertLess((hyp.float() - ref.float()).abs().mean().item(), 1.0)
