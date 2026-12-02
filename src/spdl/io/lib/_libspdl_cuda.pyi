@@ -74,7 +74,11 @@ class CUDABuffer:
         """
 
     def __dlpack_device__(self) -> tuple[int, int]:
-        """Return the DLPack device type (CUDA) and the device index."""
+        """
+        Return the DLPack device type (CUDA) and the device index.
+
+        .. versionadded:: 0.9.0
+        """
 
     def synchronize(self) -> None:
         """
@@ -140,6 +144,14 @@ class NvDecDecoder:
 
           if codec.name in ("h264", "hevc"):
               packets = spdl.io.apply_bsf(packets, f"{codec.name}_mp4toannexb")
+
+    .. versionchanged:: 0.9.0
+
+       - AV1 videos are decoded on GPUs whose NVDEC supports AV1.
+       - 10-bit and 12-bit 4:2:0 videos (e.g. HEVC Main10) are decoded into
+         8-bit NV12. Previously they failed.
+       - The decoder keeps the underlying decoders of recently used codecs and
+         reconfigures them for new resolutions, instead of re-creating them.
 
     .. seealso::
 

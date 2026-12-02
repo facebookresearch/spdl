@@ -823,7 +823,8 @@ def decode_packets_nvdec(
     """**[Experimental]** Decode packets with NVDEC.
 
     This function allocates a single contiguous buffer upfront based on the
-    packet count, reducing memory allocator overhead for better performance.
+    number of packets in the time window, reducing memory allocator overhead
+    for better performance.
 
     .. warning::
 
@@ -837,6 +838,15 @@ def decode_packets_nvdec(
 
        - ``width`` and ``height`` options were renamed to ``scale_width`` and
          ``scale_height``.
+
+    .. versionchanged:: 0.9.0
+
+       - AV1 videos are decoded on GPUs whose NVDEC supports AV1.
+       - 10-bit and 12-bit 4:2:0 videos (e.g. HEVC Main10) are decoded into
+         8-bit frames. Previously they failed.
+       - RGB/BGR frames are converted directly from the decoder output, without
+         an intermediate NV12 buffer, and the returned buffer is ready when the
+         function returns.
 
     .. note::
 

@@ -290,7 +290,10 @@ Raises:
             return {kDLCUDA, self.device_index};
 #endif
           },
-          "Return the DLPack device type (CUDA) and the device index.")
+          R"(Return the DLPack device type (CUDA) and the device index.
+
+.. versionadded:: 0.9.0
+)")
       .def(
           "synchronize",
           [](CUDABuffer& _(self)) {
