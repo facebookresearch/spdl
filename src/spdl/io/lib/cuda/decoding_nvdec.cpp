@@ -29,7 +29,9 @@ namespace spdl::cuda {
 
 NvDecDecoder::NvDecDecoder(const NvDecOptions&) {}
 NvDecDecoder::~NvDecDecoder() {}
-CUDABuffer NvDecDecoder::decode_packets(spdl::core::VideoPacketsPtr) {
+CUDABuffer NvDecDecoder::decode_packets(
+    spdl::core::VideoPacketsPtr,
+    NvDecOutputFormat) {
   NOT_SUPPORTED_NVCODEC;
 }
 void NvDecDecoder::init_decoder(
@@ -182,7 +184,9 @@ Args:
           nb::arg("scale_height") = -1)
       .def(
           "decode_packets",
-          &NvDecDecoder::decode_packets,
+          [](NvDecDecoder& self, spdl::core::VideoPacketsPtr packets) {
+            return self.decode_packets(std::move(packets));
+          },
           R"(Decode all packets and return NV12 buffer.
 
 This method decodes all packets and flushes the decoder in one operation,
@@ -199,6 +203,18 @@ Returns:
 )",
           nb::call_guard<nb::gil_scoped_release>(),
           nb::arg("packets"))
+      .def(
+          "_decode_packets_planar",
+          [](NvDecDecoder& self,
+             spdl::core::VideoPacketsPtr packets,
+             bool bgr) {
+            return self.decode_packets(
+                std::move(packets),
+                bgr ? NvDecOutputFormat::BGR : NvDecOutputFormat::RGB);
+          },
+          nb::call_guard<nb::gil_scoped_release>(),
+          nb::arg("packets"),
+          nb::arg("bgr"))
       .def(
           "init_buffer",
           &NvDecDecoder::init_buffer,
