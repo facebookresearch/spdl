@@ -11,6 +11,7 @@
 #include <libspdl/core/packets.h>
 #include <libspdl/core/types.h>
 #include <libspdl/cuda/buffer.h>
+#include <libspdl/cuda/nvdec/decoder.h>
 
 #include "libspdl/cuda/nvdec/detail/buffer.h"
 #include "libspdl/cuda/nvdec/detail/wrapper.h"
@@ -54,6 +55,8 @@ class NvDecDecoderCore {
   };
   //---------------------------------------------------------------------------
 
+  NvDecOptions options_;
+
   //---------------------------------------------------------------------------
   // Codec config
   //---------------------------------------------------------------------------
@@ -79,9 +82,13 @@ class NvDecDecoderCore {
   // Core decoder objects
   CUvideoparserPtr parser_{nullptr};
   CUvideodecoderPtr decoder_{nullptr};
+  // Decoded frames still mapped while their copies run. Must be emptied before
+  // `decoder_` is reconfigured or destroyed.
+  MappedFrames mapped_frames_;
 
  private:
   void abandon_device_resources() noexcept;
+  void wait_for_copies() const;
   void release_device_resources() noexcept;
   void release_device_resources_in_context() noexcept;
 
@@ -123,7 +130,7 @@ class NvDecDecoderCore {
   //---------------------------------------------------------------------------
 
  public:
-  NvDecDecoderCore() = default;
+  explicit NvDecDecoderCore(const NvDecOptions& options = {});
   NvDecDecoderCore(const NvDecDecoderCore&) = delete;
   NvDecDecoderCore& operator=(const NvDecDecoderCore&) = delete;
   NvDecDecoderCore(NvDecDecoderCore&&) = delete;

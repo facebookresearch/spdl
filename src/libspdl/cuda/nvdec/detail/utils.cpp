@@ -138,7 +138,8 @@ CUVIDDECODECREATEINFO get_create_info(
     unsigned long max_height,
     const CropArea& crop,
     int target_width,
-    int target_height) {
+    int target_height,
+    unsigned int num_output_surfaces) {
   // LOG(INFO) << fmt::format(
   //    "Output sufrace format: {}", get_surface_format_name(output_fmt));
 
@@ -209,7 +210,7 @@ CUVIDDECODECREATEINFO get_create_info(
           : cudaVideoDeinterlaceMode_Adaptive,
       .ulTargetWidth = tgt_w,
       .ulTargetHeight = tgt_h,
-      .ulNumOutputSurfaces = 2,
+      .ulNumOutputSurfaces = num_output_surfaces,
       .vidLock = lock,
       // note:
       // lock is required when using cudaVideoCreate_PreferCUDA creation flag

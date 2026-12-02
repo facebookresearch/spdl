@@ -64,9 +64,9 @@ void validate_nvdec_params(
 }
 } // namespace
 
-NvDecDecoder::NvDecDecoder()
+NvDecDecoder::NvDecDecoder(const NvDecOptions& _(options))
 #ifdef SPDL_USE_NVCODEC
-    : core_(std::make_unique<detail::NvDecDecoderCore>())
+    : core_(std::make_unique<detail::NvDecDecoderCore>(options))
 #endif
 {
 }
