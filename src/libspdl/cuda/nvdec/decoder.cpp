@@ -122,11 +122,13 @@ void NvDecDecoder::init_buffer(size_t num_frames) {
 #endif
 }
 
-CUDABuffer NvDecDecoder::decode_packets(spdl::core::VideoPacketsPtr packets) {
+CUDABuffer NvDecDecoder::decode_packets(
+    spdl::core::VideoPacketsPtr _(packets),
+    NvDecOutputFormat _(format)) {
 #ifndef SPDL_USE_NVCODEC
   NOT_SUPPORTED_NVCODEC;
 #else
-  return core_->decode_packets(packets.get());
+  return core_->decode_packets(packets.get(), format);
 #endif
 }
 

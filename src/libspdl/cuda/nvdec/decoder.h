@@ -42,6 +42,16 @@ struct NvDecOptions {
   unsigned int max_display_delay = 2;
 };
 
+/// Pixel format of the buffers returned by NVDEC decoding.
+enum class NvDecOutputFormat {
+  /// NV12, shape `[num_frames, height*1.5, width]`.
+  NV12,
+  /// Planar RGB (BT.709), shape `[num_frames, 3, height, width]`.
+  RGB,
+  /// Planar BGR (BT.709), shape `[num_frames, 3, height, width]`.
+  BGR,
+};
+
 /// Generator type for yielding decoded frame batches.
 using CUDABufferGenerator = spdl::core::Generator<CUDABuffer>;
 
@@ -114,10 +124,15 @@ class NvDecDecoder {
   // One-off decoding
   ////////////////////////////////////////////////////////////////////////////
 
-  // Decode all packets and return NV12 buffer.
-  // Allocates the buffer internally based on packet count.
+  // Decode all packets and return one buffer.
+  // Allocates the buffer internally based on the number of packets in the
+  // time window of the packets.
   // The buffer shape's first dimension reflects the actual frame count.
-  _RET_ATTR CUDABuffer decode_packets(spdl::core::VideoPacketsPtr packets);
+  // RGB/BGR frames are converted directly from the decoder's output, without
+  // an intermediate NV12 buffer. The returned buffer is complete on return.
+  _RET_ATTR CUDABuffer decode_packets(
+      spdl::core::VideoPacketsPtr packets,
+      NvDecOutputFormat format = NvDecOutputFormat::NV12);
 
   ////////////////////////////////////////////////////////////////////////////
   // Streaming decoding

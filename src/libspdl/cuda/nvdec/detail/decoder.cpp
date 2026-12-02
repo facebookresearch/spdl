@@ -22,6 +22,7 @@
 
 #include <sys/types.h>
 
+#include <algorithm>
 #include <utility>
 
 #define MAX(x, y) ((x) > (y) ? (x) : (y))
@@ -717,14 +718,17 @@ void NvDecDecoderCore::reset() {
   }
 }
 
-void NvDecDecoderCore::init_buffer(size_t num_frames) {
+void NvDecDecoderCore::init_buffer(
+    size_t num_frames,
+    NvDecOutputFormat format,
+    bool growable) {
   int width =
       target_width_ > 0 ? target_width_ : src_width_ - crop_.left - crop_.right;
   int height = target_height_ > 0 ? target_height_
                                   : src_height_ - crop_.top - crop_.bottom;
 
-  frame_buffer_ =
-      std::make_unique<FrameBuffer>(num_frames, width, height, device_config_);
+  frame_buffer_ = std::make_unique<FrameBuffer>(
+      num_frames, width, height, device_config_, format, growable);
 }
 
 bool NvDecDecoderCore::has_batch_ready() const {
@@ -763,16 +767,34 @@ void NvDecDecoderCore::flush() {
   }
 }
 
-CUDABuffer NvDecDecoderCore::decode_packets(spdl::core::VideoPackets* packets) {
+namespace {
+// The number of frames the parser outputs within the time window, which is
+// the number of packets with a timestamp in the window.
+size_t count_frames(const spdl::core::VideoPackets& packets) {
+  if (!packets.timestamp) {
+    return packets.pkts.size();
+  }
+  size_t ret = 0;
+  auto [start, end] = *packets.timestamp;
+  for (auto pkt : packets.pkts.iter_data()) {
+    if (is_within_window(to_rational(pkt.pts, packets.time_base), start, end)) {
+      ++ret;
+    }
+  }
+  return ret;
+}
+} // namespace
+
+CUDABuffer NvDecDecoderCore::decode_packets(
+    spdl::core::VideoPackets* packets,
+    NvDecOutputFormat format) {
   if (device_config_.device_index < 0) {
     SPDL_FAIL("Decoder is not initialized. Did you call `init_decoder`?");
   }
   TRACE_EVENT("nvdec", "NvDecDecoderCore::decode_packets");
 
-  size_t max_frames = packets->pkts.size();
-
-  // Set up FrameBuffer for batch mode
-  init_buffer(max_frames);
+  // Set up FrameBuffer for batch mode. It grows if the estimate is short.
+  init_buffer(std::max<size_t>(count_frames(*packets), 1), format, true);
   time_window_ = packets->timestamp;
 
   for (auto pkt : packets->pkts.iter_data()) {
@@ -784,7 +806,9 @@ CUDABuffer NvDecDecoderCore::decode_packets(spdl::core::VideoPackets* packets) {
   if (frame_buffer_->empty()) {
     SPDL_FAIL_INTERNAL("No frames were decoded.");
   }
-  // The frame copies are asynchronous. The returned buffer is complete.
+  // `flush` unmapped every frame after the copy or conversion reading it
+  // completed, so no work reads the decoder's surfaces anymore. The returned
+  // buffer is complete too.
   wait_for_copies();
   CUDABufferPtr ret_ptr = frame_buffer_->pop();
 

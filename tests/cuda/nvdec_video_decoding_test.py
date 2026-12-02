@@ -732,3 +732,53 @@ class TestDecodePackets(unittest.TestCase):
         hyp = spdl.io.to_torch(decoder.decode_packets(packets.clone()))
 
         torch.testing.assert_close(hyp, ref)
+
+
+class TestDecodePacketsNvdecOutput(unittest.TestCase):
+    """Tests for the RGB/BGR output of decode_packets_nvdec."""
+
+    @parameterized.expand([("rgb",), ("bgr",)])
+    def test_matches_nv12_conversion(self, pix_fmt: str) -> None:
+        """RGB/BGR output equals the NV12 output converted with nv12_to_rgb/bgr."""
+        h264 = _get_h264_sample()
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        packets = spdl.io.demux_video(h264.path)
+        annexb = spdl.io.apply_bsf(packets.clone(), "h264_mp4toannexb")
+        assert annexb is not None and annexb.codec is not None
+        decoder = spdl.io.nvdec_decoder(cuda_config, annexb.codec, use_cache=False)
+        nv12 = decoder.decode_packets(annexb)
+        convert = spdl.io.nv12_to_rgb if pix_fmt == "rgb" else spdl.io.nv12_to_bgr
+        ref = spdl.io.to_torch(convert(nv12, device_config=cuda_config, sync=True))
+
+        hyp = spdl.io.to_torch(
+            spdl.io.decode_packets_nvdec(
+                packets, device_config=cuda_config, pix_fmt=pix_fmt
+            )
+        )
+        torch.cuda.synchronize()
+
+        torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+
+    @unittest.skipUnless(torch.cuda.is_available(), "CUDA is not available")
+    def test_allocates_frames_in_window_only(self) -> None:
+        """The output is the only allocation, sized for the frames in the window."""
+        h264 = _get_h264_sample()
+        # The packets start from the key frame at 0, before the window.
+        packets = spdl.io.demux_video(h264.path, timestamp=(1.0, 2.0))
+        sizes: list[int] = []
+
+        def allocate(size: int, device: int, stream: int) -> int:
+            sizes.append(size)
+            return torch.cuda.caching_allocator_alloc(size, device, stream)
+
+        cuda_config = spdl.io.cuda_config(
+            device_index=DEFAULT_CUDA,
+            allocator=(allocate, torch.cuda.caching_allocator_delete),
+        )
+
+        tensor = spdl.io.to_torch(
+            spdl.io.decode_packets_nvdec(packets, device_config=cuda_config)
+        )
+
+        self.assertEqual(tensor.shape, (25, 3, 240, 320))
+        self.assertEqual(sizes, [tensor.numel()])

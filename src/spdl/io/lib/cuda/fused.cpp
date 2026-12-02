@@ -127,10 +127,10 @@ struct DecodeOp : fused::ExternalOp {
       decoder->reset();
     }
     decoder->init_decoder(config, codec, crop, width, height);
-    auto nv12 = decoder->decode_packets(std::move(packets));
     auto result = std::make_shared<CUDAValue>(
-        bgr ? nv12_to_planar_bgr(nv12, config, 1, false)
-            : nv12_to_planar_rgb(nv12, config, 1, false));
+        std::make_unique<CUDABuffer>(decoder->decode_packets(
+            std::move(packets),
+            bgr ? NvDecOutputFormat::BGR : NvDecOutputFormat::RGB)));
     cached_decoder = std::move(decoder);
     return result;
   }
