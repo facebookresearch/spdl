@@ -11,6 +11,7 @@
 #include <libspdl/core/rational_utils.h>
 
 #include "libspdl/core/detail/ffmpeg/logging.h"
+#include "libspdl/core/detail/ffmpeg/rational.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 
@@ -90,7 +91,8 @@ Codec<media> DemuxerImpl::get_default_codec() const {
   int i = get_default_stream_index(media);
   AVStream* stream = fmt_ctx_->streams[i];
   auto frame_rate = av_guess_frame_rate(fmt_ctx_, stream, nullptr);
-  return Codec<media>{stream->codecpar, stream->time_base, frame_rate};
+  return Codec<media>{
+      stream->codecpar, from_av(stream->time_base), from_av(frame_rate)};
 }
 
 template Codec<MediaType::Audio>
@@ -159,7 +161,7 @@ int DemuxerImpl::get_default_stream_index(MediaType media) const {
 }
 Generator<AVPacketPtr> DemuxerImpl::demux(
     int stream_index,
-    std::optional<AVRational> seek_time) {
+    std::optional<Rational> seek_time) {
   if (seek_time && stream_index >= 0) {
     auto tb = fmt_ctx_->streams[stream_index]->time_base;
     auto t = av_rescale(seek_time->num, tb.den, seek_time->den * tb.num);
@@ -237,23 +239,23 @@ Generator<AVPacketPtr> DemuxerImpl::demux(
 
 Generator<AVPacketPtr> DemuxerImpl::demux_window(
     AVStream* stream,
-    const AVRational end,
+    const Rational end,
     std::optional<BSFImpl>& filter,
-    std::optional<AVRational> seek_time) {
+    std::optional<Rational> seek_time) {
   for (auto&& packet : this->demux(stream->index, seek_time)) {
     if (packet->stream_index != stream->index) {
       continue;
     }
     if (!filter) {
-      auto pts = to_rational(packet->pts, stream->time_base);
-      if (av_cmp_q(pts, end) >= 0) {
+      auto pts = to_rational(packet->pts, from_av(stream->time_base));
+      if (av_cmp_q(to_av(pts), to_av(end)) >= 0) {
         co_return;
       }
       co_yield std::move(packet);
     } else {
       for (auto&& filtered : filter->filter(packet.get())) {
-        auto pts = to_rational(filtered->pts, stream->time_base);
-        if (av_cmp_q(pts, end) >= 0) {
+        auto pts = to_rational(filtered->pts, from_av(stream->time_base));
+        if (av_cmp_q(to_av(pts), to_av(end)) >= 0) {
           co_return;
         }
         co_yield std::move(filtered);
@@ -272,7 +274,7 @@ PacketsPtr<media> DemuxerImpl::demux_window(
   enable_for_stream(fmt_ctx_, {index});
   auto* stream = fmt_ctx_->streams[index];
 
-  std::optional<AVRational> seek_time = std::nullopt;
+  std::optional<Rational> seek_time = std::nullopt;
   if (window) {
     seek_time = std::get<0>(*window);
   }
@@ -285,18 +287,18 @@ PacketsPtr<media> DemuxerImpl::demux_window(
       stream->index,
       Codec<media>{
           bsf ? filter->get_output_codec_par() : stream->codecpar,
-          bsf ? filter->get_output_time_base() : stream->time_base,
-          av_guess_frame_rate(fmt_ctx_, stream, nullptr)},
+          from_av(bsf ? filter->get_output_time_base() : stream->time_base),
+          from_av(av_guess_frame_rate(fmt_ctx_, stream, nullptr))},
       window);
 
-  AVRational end = {1, 0};
+  Rational end = {1, 0};
   if (window) {
     end = std::get<1>(*window);
     if constexpr (media == MediaType::Video) {
       // Note:
       // Since the video frames can be non-chronological order,
       // we add small margin to the end
-      end = av_add_q(end, {3, 10});
+      end = from_av(av_add_q(to_av(end), {3, 10}));
     }
   }
   for (auto&& packet : this->demux_window(stream, end, filter, seek_time)) {
@@ -322,16 +324,16 @@ AnyPackets
 mk_packets(AVStream* stream, const char* src, std::vector<AVPacketPtr>&& pkts) {
   switch (stream->codecpar->codec_type) {
     case AVMEDIA_TYPE_AUDIO: {
-      auto ret =
-          std::make_unique<AudioPackets>(src, stream->index, stream->time_base);
+      auto ret = std::make_unique<AudioPackets>(
+          src, stream->index, from_av(stream->time_base));
       for (auto& p : pkts) {
         ret->pkts.push(p.release());
       }
       return ret;
     }
     case AVMEDIA_TYPE_VIDEO: {
-      auto ret =
-          std::make_unique<VideoPackets>(src, stream->index, stream->time_base);
+      auto ret = std::make_unique<VideoPackets>(
+          src, stream->index, from_av(stream->time_base));
       for (auto& p : pkts) {
         ret->pkts.push(p.release());
       }
@@ -373,7 +375,8 @@ Generator<std::map<int, AnyPackets>> DemuxerImpl::streaming_demux(
   for (auto&& packet : this->demux()) {
     auto i = packet->stream_index;
     auto* stream = fmt_ctx_->streams[i];
-    double pts = to_double(to_rational(packet->pts, stream->time_base));
+    double pts =
+        to_double(to_rational(packet->pts, from_av(stream->time_base)));
     if (t0 < -99) {
       t0 = pts;
     }

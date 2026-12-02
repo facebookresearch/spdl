@@ -374,6 +374,9 @@ void NvDecDecoderCore::init_decoder(
     lock_ = std::move(next_lock);
     new_device_state_installed = true;
   }
+  if (codec.get_codec_id() == spdl::core::CodecID::Unknown) {
+    SPDL_FAIL(fmt::format("Unsupported codec ID: {}", codec.get_name()));
+  }
   auto cdc = convert_codec_id(codec.get_codec_id());
   if (!parser_ || codec_ != cdc) {
     VLOG(9) << "initializing parser";

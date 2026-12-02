@@ -25,9 +25,9 @@ class DemuxerImpl {
 
   Generator<AVPacketPtr> demux_window(
       AVStream* stream,
-      const AVRational end,
+      const Rational end,
       std::optional<BSFImpl>& bsf,
-      std::optional<AVRational> seek_time = std::nullopt);
+      std::optional<Rational> seek_time = std::nullopt);
 
  public:
   explicit DemuxerImpl(DataInterfacePtr di);
@@ -48,7 +48,7 @@ class DemuxerImpl {
  private:
   Generator<AVPacketPtr> demux(
       int stream_index = -1,
-      std::optional<AVRational> seek_time = std::nullopt);
+      std::optional<Rational> seek_time = std::nullopt);
 
  public:
   template <MediaType media>

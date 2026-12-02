@@ -12,6 +12,7 @@
 #include "libspdl/core/detail/ffmpeg/compat.h"
 #include "libspdl/core/detail/ffmpeg/ctx_utils.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
+#include "libspdl/core/detail/ffmpeg/rational.h"
 #include "libspdl/core/detail/logging.h"
 
 #include <fmt/core.h>
@@ -137,7 +138,8 @@ AVRational get_frame_rate(
               rate.num,
               rate.den));
     }
-    if (!is_frame_rate_supported(rate, supported_framerates)) {
+    if (supported_framerates &&
+        !is_frame_rate_supported(to_av(rate), supported_framerates)) {
       SPDL_FAIL(
           fmt::format(
               "Codec `{}` does not support the frame rate `{}/{}`. "
@@ -147,7 +149,7 @@ AVRational get_frame_rate(
               rate.den,
               fmt::join(to_str(supported_framerates), ", ")));
     }
-    return rate;
+    return to_av(rate);
   }
   if (supported_framerates) {
     return supported_framerates[0];
@@ -629,7 +631,7 @@ Generator<AVPacketPtr> _encode(
 template <MediaType media>
 PacketsPtr<media> EncoderImpl<media>::encode(const FramesPtr<media>&& frames) {
   auto ret = std::make_unique<Packets<media>>(
-      frames->get_id(), stream_index_, codec_ctx_->time_base);
+      frames->get_id(), stream_index_, from_av(codec_ctx_->time_base));
   auto encoding = _encode(codec_ctx_.get(), frames->get_frames(), false);
   while (encoding) {
     ret->pkts.push(encoding().release());
@@ -639,8 +641,8 @@ PacketsPtr<media> EncoderImpl<media>::encode(const FramesPtr<media>&& frames) {
 
 template <MediaType media>
 PacketsPtr<media> EncoderImpl<media>::flush() {
-  auto ret =
-      std::make_unique<Packets<media>>(0, stream_index_, codec_ctx_->time_base);
+  auto ret = std::make_unique<Packets<media>>(
+      0, stream_index_, from_av(codec_ctx_->time_base));
   std::vector<AVFrame*> dummy{};
   auto encoding = _encode(codec_ctx_.get(), dummy, true);
   while (encoding) {
