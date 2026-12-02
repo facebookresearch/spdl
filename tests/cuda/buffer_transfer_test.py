@@ -274,3 +274,40 @@ class TestTransferCpu(unittest.TestCase):
             self.assertEqual(ref.shape, cpu_tensor.shape)
             self.assertEqual(ref.device, cpu_tensor.device)
             torch.testing.assert_close(ref, cpu_tensor)
+
+
+class TestCUDABufferDLPack(unittest.TestCase):
+    def test_from_dlpack(self) -> None:
+        """A CUDABuffer is consumed through DLPack without a copy."""
+        ref = np.arange(2 * 3 * 4, dtype=np.int32).reshape(2, 3, 4)
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        buffer = spdl.io.transfer_buffer(ref, device_config=cuda_config)
+
+        stream = torch.cuda.Stream()
+        with torch.cuda.stream(stream):
+            tensor = torch.from_dlpack(buffer)
+
+        self.assertEqual(buffer.__dlpack_device__(), (2, DEFAULT_CUDA))
+        self.assertEqual(tensor.data_ptr(), buffer.__cuda_array_interface__["data"][0])
+        np.testing.assert_array_equal(tensor.cpu().numpy(), ref)
+
+    def test_dlpack_rejects_copy_and_other_device(self) -> None:
+        """Requests the buffer cannot honor raise BufferError."""
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        buffer = spdl.io.transfer_buffer(
+            np.zeros(16, dtype=np.uint8), device_config=cuda_config
+        )
+
+        with self.assertRaises(BufferError):
+            buffer.__dlpack__(copy=True)
+        with self.assertRaises(BufferError):
+            buffer.__dlpack__(dl_device=(1, 0))
+        buffer.__dlpack__(copy=False, dl_device=(2, DEFAULT_CUDA))
+
+    def test_synchronize(self) -> None:
+        """`synchronize` waits for the work that writes the buffer."""
+        ref = np.arange(16, dtype=np.uint8)
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        buffer = spdl.io.transfer_buffer(ref, device_config=cuda_config)
+        buffer.synchronize()
+        np.testing.assert_array_equal(spdl.io.to_torch(buffer).cpu().numpy(), ref)

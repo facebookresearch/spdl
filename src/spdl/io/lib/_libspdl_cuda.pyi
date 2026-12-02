@@ -43,6 +43,49 @@ class CUDABuffer:
         See https://numba.pydata.org/numba-doc/latest/cuda/cuda_array_interface.html.
         """
 
+    def __dlpack__(self, *, stream: object | None = None, max_version: object | None = None, dl_device: object | None = None, copy: object | None = None) -> object:
+        """
+        Export the buffer through the DLPack protocol.
+
+        Before returning, the consumer's ``stream`` is made to wait (on the device)
+        until the buffer is ready, so no host synchronization is needed.
+
+        Buffers written by worker threads (such as bulk-decoded clips) carry
+        an event that marks them ready, so any thread can consume them. Other buffers
+        are ordered against the stream they were written on, as seen from the calling
+        thread (as with ``__cuda_array_interface__``): a buffer written on the
+        per-thread default stream must be consumed on the thread that wrote it.
+
+        Args:
+            stream: The consumer's CUDA stream. ``None`` means the legacy default
+                stream, ``1`` the legacy default stream, ``2`` the per-thread default
+                stream, and ``-1`` no synchronization.
+            max_version: Ignored. An unversioned DLPack capsule is returned.
+            dl_device: ``None`` or ``(2, device_index)`` (the buffer's CUDA device).
+            copy: ``None`` or ``False``. The memory is never copied.
+
+        Returns:
+            A ``dltensor`` capsule.
+
+        Raises:
+            BufferError: ``copy=True``, or ``dl_device`` is another device.
+
+        .. versionadded:: 0.9.0
+        """
+
+    def __dlpack_device__(self) -> tuple[int, int]:
+        """Return the DLPack device type (CUDA) and the device index."""
+
+    def synchronize(self) -> None:
+        """
+        Block the calling thread until the buffer is ready.
+
+        For a buffer without a ready event, this synchronizes the stream it was
+        written on, as seen from the calling thread.
+
+        .. versionadded:: 0.9.0
+        """
+
     @property
     def device_index(self) -> int:
         """The device index."""

@@ -16,6 +16,9 @@
 #include <vector>
 
 namespace spdl::cuda {
+// Defined in a private header of libspdl_cuda.
+class ReadyEvent;
+
 ////////////////////////////////////////////////////////////////////////////////
 // Buffer
 ////////////////////////////////////////////////////////////////////////////////
@@ -54,6 +57,22 @@ struct CUDABuffer {
   ///
   /// @return CUDA stream handle.
   uintptr_t get_cuda_stream() const;
+
+  /// Optional event recorded after the device work that writes the buffer.
+  /// When set, consumers wait for this event instead of the buffer's stream.
+  std::shared_ptr<ReadyEvent> ready_event{};
+
+  /// Make `stream` wait on the device until the buffer is ready.
+  ///
+  /// If the buffer has a ready event, `stream` waits for it. Otherwise, if
+  /// `stream` differs from the buffer's stream, it waits for the work enqueued
+  /// so far on the buffer's stream.
+  ///
+  /// @param stream CUDA stream handle of the consumer.
+  void wait_ready(uintptr_t stream) const;
+
+  /// Block the calling thread until the buffer is ready.
+  void synchronize() const;
 };
 
 /// Unique pointer to a CUDABuffer.

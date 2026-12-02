@@ -30,6 +30,7 @@ set(srcs
   color_conversion.cpp
   utils.cpp
   detail/color_conversion.cu
+  detail/event.cpp
   detail/utils.cpp
 )
 
