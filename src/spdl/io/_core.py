@@ -939,17 +939,11 @@ def decode_packets_nvdec(
         scale_height=scale_height,
     )
     # Preserve the existing native-boundary handling of a no-output filter result.
-    buffer = decoder.decode_packets(filtered_packets)  # type: ignore[arg-type]
-
-    # Convert NV12 to RGB/BGR using batched function
-    match pix_fmt:
-        case "rgb":
-            return nv12_to_rgb(buffer, device_config=device_config)
-        case "bgr":
-            return nv12_to_bgr(buffer, device_config=device_config)
-
-    # Should not reach here
-    raise AssertionError(f"[SPDL Internal Error] Unexpected {pix_fmt=}")
+    # The frames are converted from the decoder output directly into the RGB/BGR
+    # batch.
+    return decoder._decode_packets_planar(  # type: ignore[attr-defined]
+        filtered_packets, bgr=pix_fmt == "bgr"
+    )
 
 
 def _resolve_src2(obj: object) -> memoryview:

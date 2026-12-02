@@ -158,7 +158,10 @@ class NvDecDecoderCore {
       unsigned long flags = CUVID_PKT_TIMESTAMP | CUVID_PKT_ENDOFPICTURE);
 
   // Initialize frame buffer for streaming decode
-  void init_buffer(size_t num_frames);
+  void init_buffer(
+      size_t num_frames,
+      NvDecOutputFormat format = NvDecOutputFormat::NV12,
+      bool growable = false);
 
   // Check if a batch is ready in the frame buffer
   bool has_batch_ready() const;
@@ -171,10 +174,13 @@ class NvDecDecoderCore {
   void flush();
 
   // Decode all packets into an internally allocated output buffer.
-  // Returns a CUDABuffer with shape [actual_frames, height*1.5, width].
-  // The buffer is allocated based on the packet count estimate.
+  // Returns a CUDABuffer with shape [actual_frames, height*1.5, width] (NV12)
+  // or [actual_frames, 3, height, width] (RGB/BGR).
+  // The buffer is allocated based on the number of packets in the time window.
   // The decoder is always flushed after decoding all packets.
-  CUDABuffer decode_packets(spdl::core::VideoPackets* packets);
+  CUDABuffer decode_packets(
+      spdl::core::VideoPackets* packets,
+      NvDecOutputFormat format = NvDecOutputFormat::NV12);
 
   template <typename Callback>
   int invoke_callback(Callback&& callback, int failure_result) noexcept {
