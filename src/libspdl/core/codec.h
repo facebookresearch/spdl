@@ -10,11 +10,16 @@
 
 #include <libspdl/core/types.h>
 
+#include <cstdint>
 #include <string>
 
 struct AVCodecParameters;
 
 namespace spdl::core {
+namespace detail {
+struct ContainerAccess;
+} // namespace detail
+
 /// Codec information wrapper.
 ///
 /// This class encapsulates codec parameters and provides a media-type-aware
@@ -23,27 +28,39 @@ namespace spdl::core {
 ///
 /// This class is primarily intended to carry information about codecs for
 /// decoding operations, as AVCodecParameters is required when creating
-/// decoders.
+/// decoders. Codec objects are created by the FFmpeg layer (for example by
+/// demuxers), which also manages the underlying codec parameters.
 template <MediaType media>
 class Codec {
-  AVCodecParameters* codecpar_ = nullptr;
+  friend struct detail::ContainerAccess;
 
-  Rational time_base_{};
-  Rational frame_rate_{};
+  struct Properties {
+    Rational time_base{};
+    Rational frame_rate{};
+    // Names point to static strings of FFmpeg.
+    const char* name = "";
+    CodecID codec_id = CodecID::Unknown;
+    int64_t bit_rate = 0;
+    int bits_per_sample = 0;
+    // Audio
+    int sample_rate = 0;
+    int num_channels = 0;
+    const char* sample_fmt = "";
+    std::string channel_layout;
+    // Video / Image
+    int width = 0;
+    int height = 0;
+    const char* pix_fmt = "";
+    Rational sample_aspect_ratio{};
+  };
+
+  // Opaque to the core library. Owned through the FFmpeg layer.
+  AVCodecParameters* codecpar_ = nullptr;
+  Properties props_{};
 
  public:
   /// Default constructor.
   Codec() = default;
-
-  /// Construct codec from decoding/demuxing context.
-  ///
-  /// @param codecpar Codec parameters from FFmpeg.
-  /// @param time_base Time base of the stream.
-  /// @param frame_rate Frame rate of the stream.
-  Codec(
-      const AVCodecParameters* codecpar,
-      Rational time_base,
-      Rational frame_rate);
 
   /// Destructor.
   ~Codec();
@@ -87,11 +104,6 @@ class Codec {
   /// Get the frame rate.
   /// @return Frame rate as a rational number.
   Rational get_frame_rate() const;
-
-  /// Get the underlying codec parameters.
-  /// @return Pointer to AVCodecParameters. The returned pointer must not
-  ///         outlive the Codec object.
-  const AVCodecParameters* get_parameters() const;
 
   ////////////////////////////////////////////////////////////////////////////////
   // Audio-specific getters

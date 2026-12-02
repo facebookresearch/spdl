@@ -10,6 +10,7 @@
 
 #include <libspdl/core/rational_utils.h>
 
+#include "libspdl/core/detail/ffmpeg/containers.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
 #include "libspdl/core/detail/ffmpeg/rational.h"
 #include "libspdl/core/detail/logging.h"
@@ -91,8 +92,8 @@ Codec<media> DemuxerImpl::get_default_codec() const {
   int i = get_default_stream_index(media);
   AVStream* stream = fmt_ctx_->streams[i];
   auto frame_rate = av_guess_frame_rate(fmt_ctx_, stream, nullptr);
-  return Codec<media>{
-      stream->codecpar, from_av(stream->time_base), from_av(frame_rate)};
+  return make_codec<media>(
+      stream->codecpar, from_av(stream->time_base), from_av(frame_rate));
 }
 
 template Codec<MediaType::Audio>
@@ -285,10 +286,10 @@ PacketsPtr<media> DemuxerImpl::demux_window(
   auto ret = std::make_unique<Packets<media>>(
       fmt_ctx_->url,
       stream->index,
-      Codec<media>{
+      make_codec<media>(
           bsf ? filter->get_output_codec_par() : stream->codecpar,
           from_av(bsf ? filter->get_output_time_base() : stream->time_base),
-          from_av(av_guess_frame_rate(fmt_ctx_, stream, nullptr))},
+          from_av(av_guess_frame_rate(fmt_ctx_, stream, nullptr))),
       window);
 
   Rational end = {1, 0};
@@ -302,7 +303,7 @@ PacketsPtr<media> DemuxerImpl::demux_window(
     }
   }
   for (auto&& packet : this->demux_window(stream, end, filter, seek_time)) {
-    ret->pkts.push(packet.release());
+    detail::push_packet(ret->pkts, packet.release());
   }
   return ret;
 }
@@ -327,7 +328,7 @@ mk_packets(AVStream* stream, const char* src, std::vector<AVPacketPtr>&& pkts) {
       auto ret = std::make_unique<AudioPackets>(
           src, stream->index, from_av(stream->time_base));
       for (auto& p : pkts) {
-        ret->pkts.push(p.release());
+        detail::push_packet(ret->pkts, p.release());
       }
       return ret;
     }
@@ -335,7 +336,7 @@ mk_packets(AVStream* stream, const char* src, std::vector<AVPacketPtr>&& pkts) {
       auto ret = std::make_unique<VideoPackets>(
           src, stream->index, from_av(stream->time_base));
       for (auto& p : pkts) {
-        ret->pkts.push(p.release());
+        detail::push_packet(ret->pkts, p.release());
       }
       return ret;
     }
@@ -389,10 +390,11 @@ Generator<std::map<int, AnyPackets>> DemuxerImpl::streaming_demux(
       if (!ret.contains(i)) {
         ret.emplace(i, mk_packets(stream, fmt_ctx_->url, {}));
       }
-      std::visit([&](auto& v) { v->pkts.push(packet.release()); }, ret[i]);
-      int num_pkts = std::visit(
-          [&](auto& v) -> int { return (int)v->pkts.get_packets().size(); },
+      std::visit(
+          [&](auto& v) { detail::push_packet(v->pkts, packet.release()); },
           ret[i]);
+      int num_pkts = std::visit(
+          [&](auto& v) -> int { return (int)v->pkts.size(); }, ret[i]);
       if (num_packets > 0 && num_pkts >= num_packets) {
         YIELD;
       }

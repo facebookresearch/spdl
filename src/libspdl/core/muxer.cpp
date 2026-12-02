@@ -8,6 +8,7 @@
 
 #include <libspdl/core/muxer.h>
 
+#include "libspdl/core/detail/ffmpeg/containers.h"
 #include "libspdl/core/detail/ffmpeg/muxer.h"
 #include "libspdl/core/detail/ffmpeg/rational.h"
 #include "libspdl/core/detail/logging.h"
@@ -83,7 +84,7 @@ void Muxer::write(int i, Packets<media>& packets) {
             to_str(media)));
   }
   pImpl_->write(
-      i, packets.pkts.get_packets(), detail::to_av(packets.time_base));
+      i, detail::get_packets(packets.pkts), detail::to_av(packets.time_base));
 }
 
 template void Muxer::write<MediaType::Audio>(int, Packets<MediaType::Audio>&);

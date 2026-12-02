@@ -11,6 +11,7 @@
 #include <libspdl/core/rational_utils.h>
 #include <libspdl/core/utils.h>
 
+#include "libspdl/core/detail/ffmpeg/containers.h"
 #include "libspdl/core/detail/ffmpeg/ctx_utils.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
 #include "libspdl/core/detail/ffmpeg/rational.h"
@@ -127,7 +128,7 @@ DecoderImpl<media>::DecoderImpl(
         static const std::optional<std::string> default_decoder = std::nullopt;
         static const std::optional<OptionDict> empty_option = std::nullopt;
         return get_decode_codec_ctx_ptr(
-            codec.get_parameters(),
+            detail::get_codecpar(codec),
             codec.get_time_base(),
             cfg ? cfg->decoder : default_decoder,
             cfg ? cfg->decoder_options : empty_option);
@@ -154,7 +155,10 @@ FramesPtr<media> DecoderImpl<media>::decode_packets(
       std::make_unique<Frames<media>>(packets->id, get_output_time_base());
   int num_yielded = 0;
   for (auto&& frame : detail::decode_packets(
-           codec_ctx_, packets->pkts.get_packets(), filter_graph_, true)) {
+           codec_ctx_,
+           detail::get_packets(packets->pkts),
+           filter_graph_,
+           true)) {
     ret->push_back(frame.release());
     num_yielded += 1;
     if (num_frames > 0 && num_yielded >= num_frames) {
@@ -182,7 +186,10 @@ VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
   auto ret = std::make_unique<VideoFrames>(packets->id, tb);
   int num_yielded = 0;
   for (auto&& frame : detail::decode_packets(
-           codec_ctx_, packets->pkts.get_packets(), filter_graph_, true)) {
+           codec_ctx_,
+           detail::get_packets(packets->pkts),
+           filter_graph_,
+           true)) {
     // For video, we manualy apply timestamps.
     auto* raw_frame = frame.release();
     if (packets->timestamp && raw_frame) {
@@ -284,7 +291,7 @@ Generator<FramesPtr<media>> DecoderImpl<media>::streaming_decode_packets(
 {
   auto tb = get_output_time_base();
   auto decoding = detail::decode_packets(
-      codec_ctx_, packets->pkts.get_packets(), filter_graph_, false);
+      codec_ctx_, detail::get_packets(packets->pkts), filter_graph_, false);
 
   if constexpr (media == MediaType::Video) {
     for (auto&& frames : yield_video_frames(

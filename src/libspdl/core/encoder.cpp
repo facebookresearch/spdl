@@ -23,7 +23,7 @@ template <MediaType media>
 std::optional<PacketsPtr<media>> Encoder<media>::encode(
     const FramesPtr<media>&& frames) {
   auto packets = pImpl_->encode(std::move(frames));
-  if (packets->pkts.get_packets().size() == 0) {
+  if (packets->pkts.size() == 0) {
     return std::nullopt;
   }
   return packets;
@@ -32,7 +32,7 @@ std::optional<PacketsPtr<media>> Encoder<media>::encode(
 template <MediaType media>
 std::optional<PacketsPtr<media>> Encoder<media>::flush() {
   auto packets = pImpl_->flush();
-  if (packets->pkts.get_packets().size() == 0) {
+  if (packets->pkts.size() == 0) {
     return std::nullopt;
   }
   return packets;

@@ -8,6 +8,7 @@
 
 #include "register_spdl_core_extensions.h"
 
+#include <libspdl/core/logging.h>
 #include <libspdl/core/types.h>
 #include <libspdl/core/utils.h>
 

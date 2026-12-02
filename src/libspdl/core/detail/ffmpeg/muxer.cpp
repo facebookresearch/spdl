@@ -9,6 +9,7 @@
 #include "libspdl/core/detail/ffmpeg/muxer.h"
 
 #include "libspdl/core/detail/ffmpeg/compat.h"
+#include "libspdl/core/detail/ffmpeg/containers.h"
 #include "libspdl/core/detail/ffmpeg/ctx_utils.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
 #include "libspdl/core/detail/ffmpeg/rational.h"
@@ -155,7 +156,7 @@ void MuxerImpl::add_remux_stream(const Codec<media>& codec) {
   AVStream* s = CHECK_AVALLOCATE(avformat_new_stream(fmt_ctx_.get(), nullptr));
   s->time_base = to_av(codec.get_time_base());
   CHECK_AVERROR(
-      avcodec_parameters_copy(s->codecpar, codec.get_parameters()),
+      avcodec_parameters_copy(s->codecpar, detail::get_codecpar(codec)),
       "Failed to copy codec context.")
 }
 

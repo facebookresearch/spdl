@@ -131,12 +131,22 @@ and bulk deallocates the data when the instance is destructed:
      PacketSeries();
      ~PacketSeries();  // Bulk deallocate all AVPacket*
 
-     void push(AVPacket* packet);
-     const std::vector<AVPacket*>& get_packets() const;
+     size_t size() const;
+     PacketSeries clone_range(size_t start, size_t end) const;
+     Generator<RawPacketData> iter_data() const;
    };
 
 The ``PacketSeries`` class is copyable and movable, properly managing the lifecycle
 of all contained packets.
+
+``PacketSeries`` is part of the FFmpeg-independent core library, so hardware
+decoders can consume packets without linking FFmpeg. The ``AVPacket*`` are
+created by the FFmpeg layer, which adds them with ``detail::push_packet`` and
+reads them with ``detail::get_packets``
+(``libspdl/core/detail/ffmpeg/containers.h``). The FFmpeg layer also registers
+the functions that release, clone and read packets
+(``libspdl/core/detail/container_ops.h``). Releasing a ``PacketSeries`` is one
+call into the FFmpeg layer, which frees all the packets.
 
 Packets Structure
 ~~~~~~~~~~~~~~~~~
@@ -323,6 +333,7 @@ The key implementation files are:
 
 - ``libspdl/core/detail/ffmpeg/wrappers.h``: RAII wrappers for FFmpeg types
 - ``libspdl/core/packets.h``: PacketSeries and Packets structures
+- ``libspdl/core/detail/ffmpeg/containers.h``: FFmpeg layer access to the packets in PacketSeries
 - ``libspdl/core/frames.h``: Frames class template
 - ``spdl/io/lib/core/packets.cpp``: Python bindings for packets
 - ``spdl/io/lib/core/frames.cpp``: Python bindings for frames

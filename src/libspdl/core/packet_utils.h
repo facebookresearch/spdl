@@ -1,0 +1,105 @@
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#pragma once
+
+#include <libspdl/core/packets.h>
+#include <libspdl/core/types.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <tuple>
+#include <vector>
+
+namespace spdl::core {
+
+/// Extract packets at specific indices from video packets.
+///
+/// @param src Source video packets.
+/// @param indices Indices of packets to extract.
+/// @return Vector of tuples containing packets and their original indices.
+std::vector<std::tuple<VideoPacketsPtr, std::vector<size_t>>>
+extract_packets_at_indices(
+    const VideoPacketsPtr& src,
+    std::vector<size_t> indices,
+    bool h264_idr_split = true);
+
+/// Get packet timestamps in seconds.
+///
+/// By default, applies user-specified window filtering and sorts timestamps
+/// for video packets. Setting raw=true disables filtering and sorting,
+/// returning timestamps as-is.
+///
+/// @tparam media Media type (Audio, Video, or Image).
+/// @param packets Packets to extract timestamps from.
+/// @param raw If true, disable filtering and sorting.
+/// @return Vector of timestamps in seconds.
+template <MediaType media>
+std::vector<double> get_timestamps(
+    const Packets<media>& packets,
+    bool raw = false);
+
+////////////////////////////////////////////////////////////////////////////////
+// Serialization
+////////////////////////////////////////////////////////////////////////////////
+
+/// Serialize Packets to a byte vector for IPC (e.g., multiprocessing).
+///
+/// NOTE: This byte format is **internal and process-local**. It is only ever
+/// produced and consumed by the same build (e.g. an `iterate_in_subprocess`
+/// worker and its parent), and is **not** stable for on-disk persistence or
+/// cross-version exchange. The layout may change without a version bump; the
+/// embedded magic/version bytes are an internal sanity check, not a
+/// compatibility contract. Each packet payload is written followed by
+/// `AV_INPUT_BUFFER_PADDING_SIZE` zeroed bytes so it can be restored as a
+/// zero-copy view (see `deserialize_packets_view`).
+///
+/// Throws std::runtime_error if an engaged Codec has null parameters, or if
+/// any non-serializable pointer field (AVPacket::opaque,
+/// AVPacket::opaque_ref) is non-NULL.
+///
+/// @tparam media Media type (Audio, Video, or Image).
+/// @param packets Packets to serialize.
+/// @return Serialized byte vector.
+template <MediaType media>
+std::vector<uint8_t> serialize_packets(const Packets<media>& packets);
+
+/// Deserialize a byte buffer (produced by `serialize_packets`) back to Packets,
+/// copying each payload into a freshly owned AVPacket buffer.
+///
+/// See `serialize_packets` for the note that the format is
+/// internal/process-local.
+///
+/// @tparam media Media type (Audio, Video, or Image).
+/// @param data Serialized byte vector.
+/// @return Deserialized Packets (owning their payloads).
+template <MediaType media>
+std::unique_ptr<Packets<media>> deserialize_packets(
+    const std::vector<uint8_t>& data);
+
+/// Deserialize a byte buffer **without copying payloads**: each AVPacket points
+/// directly into `data` (`AVPacket::buf == NULL`, non-owning). The returned
+/// Packets has `is_view == true`.
+///
+/// The caller MUST keep `data` alive and unmodified for the entire lifetime of
+/// the returned Packets (and of any non-clone references taken from it). The
+/// buffer must have been produced by `serialize_packets` (which writes the
+/// required trailing payload padding). Cloning/re-referencing a view packet
+/// deep-copies (FFmpeg copies when `buf == NULL`), so derived packets are safe.
+///
+/// @tparam media Media type (Audio, Video, or Image).
+/// @param data Pointer to the serialized buffer.
+/// @param size Size of the serialized buffer in bytes.
+/// @return Deserialized Packets viewing `data`.
+template <MediaType media>
+std::unique_ptr<Packets<media>> deserialize_packets_view(
+    const uint8_t* data,
+    size_t size);
+
+} // namespace spdl::core

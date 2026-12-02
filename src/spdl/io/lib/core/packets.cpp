@@ -8,6 +8,7 @@
 
 #include "register_spdl_core_extensions.h"
 
+#include <libspdl/core/packet_utils.h>
 #include <libspdl/core/packets.h>
 #include <libspdl/core/rational_utils.h>
 #include <libspdl/core/types.h>

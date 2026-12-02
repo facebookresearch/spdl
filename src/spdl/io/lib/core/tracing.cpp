@@ -8,7 +8,7 @@
 
 #include "register_spdl_core_extensions.h"
 
-#include <libspdl/core/utils.h>
+#include <libspdl/core/tracing.h>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/string.h>
