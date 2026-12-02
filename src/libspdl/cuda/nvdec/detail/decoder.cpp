@@ -753,11 +753,6 @@ void NvDecDecoderCore::decode_packet(
       // TODO: Test this with MP4 file.
       SPDL_FAIL("NOT IMPLEMENTED.");
     }
-    case spdl::core::CodecID::AV1: {
-      // TODO handle
-      // https://github.com/FFmpeg/FFmpeg/blob/5e2b0862eb1d408625232b37b7a2420403cd498f/libavcodec/cuviddec.c#L1001-L1009
-      SPDL_FAIL("NOT IMPLEMENTED.");
-    }
     default:;
   }
   // TODO: Turn these check into debug-only assertions. because they are only

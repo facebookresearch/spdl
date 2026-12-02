@@ -14,7 +14,7 @@ import spdl.io.utils
 import torch
 from parameterized import parameterized
 
-from ..fixture import FFMPEG_CLI, get_sample
+from ..fixture import FFMPEG_CLI, get_sample, load_ref_video
 
 if not spdl.io.utils.built_with_nvcodec():
     raise unittest.SkipTest(  # pyre-ignore: [29]
@@ -45,9 +45,10 @@ def _get_dummy_sample():
 # ffmpeg lavfi commands to generate a sample for each NVDEC-supported codec.
 # Default `testsrc` is 320x240 @ 25fps; `-t 2` gives the seek-window test
 # room to start at t=0 with a 1-second window and still end before EOF.
-# MPEG4 and AV1 are intentionally absent: NVDEC's CodecID switch maps them
-# but `decode_packet` raises `SPDL_FAIL("NOT IMPLEMENTED.")` for both
-# (see fbcode/libspdl/cuda/nvdec/detail/decoder.cpp).
+# MPEG4 is intentionally absent: NVDEC's CodecID switch maps it but
+# `decode_packet` raises `SPDL_FAIL("NOT IMPLEMENTED.")`
+# (see fbcode/libspdl/cuda/nvdec/detail/decoder.cpp). AV1 is tested in
+# `TestNvdecAv1`, because not every GPU decodes it.
 _CODEC_SAMPLES = {
     "h264": (
         f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc,format=yuv420p "
@@ -860,3 +861,28 @@ class TestNvdecDecoderReuse(unittest.TestCase):
 
         for hyp, ref in zip(hyps, refs, strict=True):
             torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+
+
+class TestNvdecAv1(unittest.TestCase):
+    def test_av1_matches_software_decode(self) -> None:
+        """NVDEC decodes AV1 into the same NV12 frames as FFmpeg's software decoder."""
+        sample = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc,format=yuv420p "
+            "-c:v libaom-av1 -cpu-used 8 -t 1 sample.mp4"
+        )
+        packets = spdl.io.demux_video(sample.path)
+        assert packets.codec is not None
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        decoder = spdl.io.nvdec_decoder(cuda_config, packets.codec, use_cache=False)
+        try:
+            buffer = decoder.decode_packets(packets)
+        except RuntimeError as e:
+            if "not supported on this GPU" in str(e):
+                self.skipTest("This GPU does not decode AV1.")
+            raise
+        hyp = spdl.io.to_torch(buffer).cpu()
+
+        ref = load_ref_video(
+            sample.path, (-1, 360, 320), filter_desc="format=pix_fmts=nv12"
+        )
+        torch.testing.assert_close(hyp, torch.from_numpy(ref), rtol=0, atol=0)
