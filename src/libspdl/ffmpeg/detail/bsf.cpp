@@ -67,10 +67,6 @@ AVCodecParameters* BSFImpl::get_output_codec_par() {
   return bsf_ctx_->par_out;
 }
 
-AVRational BSFImpl::get_output_time_base() {
-  return bsf_ctx_->time_base_out;
-}
-
 Generator<AVPacketPtr> BSFImpl::filter(AVPacket* packet) {
   send_packet(bsf_ctx_.get(), packet);
   int errnum;

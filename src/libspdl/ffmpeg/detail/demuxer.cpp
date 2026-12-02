@@ -288,7 +288,8 @@ PacketsPtr<media> DemuxerImpl::demux_window(
       stream->index,
       make_codec<media>(
           bsf ? filter->get_output_codec_par() : stream->codecpar,
-          from_av(bsf ? filter->get_output_time_base() : stream->time_base),
+          // Bit stream filters keep the timestamps, as in `BSF::get_codec`.
+          from_av(stream->time_base),
           from_av(av_guess_frame_rate(fmt_ctx_, stream, nullptr))),
       window);
 
