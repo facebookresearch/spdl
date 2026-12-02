@@ -122,16 +122,13 @@ class NvDecDecoder:
 
         .. note::
 
-           Creation of underlying decoder object is expensive.
-           Typically, it takes about 300ms or more.
+           Creation and destruction of underlying decoder object is expensive.
+           Typically, they take tens and hundreds of milliseconds respectively.
 
-           To mitigate this the implementation tries to reuse the decoder.
-           This works if the new video uses the same codecs as
-           the previous one, and the difference is limited to the
-           resolution of the video.
-
-           If you are processing videos of different codecs, then the
-           decoder has to be re-created.
+           To mitigate this the implementation reuses the decoder.
+           The decoder object keeps the underlying decoders of the recently
+           used codecs (and bit depths), and reconfigures them when the
+           resolution of the video changes.
 
         Args:
             cuda_config: The device configuration. Specifies the GPU of which

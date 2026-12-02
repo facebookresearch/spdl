@@ -19,6 +19,7 @@
 #include <cuda.h>
 #include <nvcuvid.h>
 
+#include <deque>
 #include <exception>
 #include <memory>
 #include <utility>
@@ -31,15 +32,18 @@ using spdl::core::Rational;
 // This class is designed to be used as thread local.
 // This is because the creation/destruction of NVDEC decoder object
 // (call to `cuvidCreateDecoder`/`cuvidDestroyDecoder`) is very expensive.
-// It takes 300 ms, and voids the benefit of using NVDEC video decoder.
+// Creating one takes tens of milliseconds and destroying one hundreds of
+// milliseconds, which voids the benefit of using NVDEC video decoder.
 //
 // Before the start of each job, `init` method must be called to
 // re-configure the decoder. If the decoder is compatible with the
 // previous job, then the decoder will be retained as-is or
 // reconfigured using `cuvidReconfigureDecoder`.
 //
-// If the previous decoder configuration is not compatible with the new
-// config, then the decoder object is re-created.
+// Decoders and parsers of other codecs, chroma formats and bit depths are
+// kept for reuse (up to `NvDecOptions::max_cached_decoders`). A decoder is
+// re-created only when the stream exceeds its maximum size or the output
+// configuration changes.
 class NvDecDecoderCore {
   friend struct NvDecDecoderCoreTestAccess;
 
@@ -62,6 +66,8 @@ class NvDecDecoderCore {
   //---------------------------------------------------------------------------
   // Codec associated with the parser
   cudaVideoCodec codec_{};
+  // The number of decode surfaces the parser was last told to use.
+  unsigned long parser_num_decode_surfaces_ = 1;
   // Params from previous decoder creation.
   CUVIDDECODECREATEINFO decoder_param_{};
   //---------------------------------------------------------------------------
@@ -86,9 +92,32 @@ class NvDecDecoderCore {
   // `decoder_` is reconfigured or destroyed.
   MappedFrames mapped_frames_;
 
+  // Parsers and decoders of other codecs, chroma formats and bit depths, kept
+  // for reuse. Most recently used first.
+  struct CachedParser {
+    cudaVideoCodec codec;
+    CUvideoparserPtr parser;
+    unsigned long num_decode_surfaces;
+  };
+  struct CachedDecoder {
+    CUvideodecoderPtr decoder;
+    CUVIDDECODECREATEINFO param;
+  };
+  std::deque<CachedParser> cached_parsers_;
+  std::deque<CachedDecoder> cached_decoders_;
+
+  // Make the parser of `codec` active, caching the current one.
+  void switch_parser(cudaVideoCodec codec);
+  // Make the cached decoder compatible with `fmt` active (or none, if there is
+  // no such decoder), caching the current one.
+  void switch_decoder(const CUVIDEOFORMAT& fmt);
+
  private:
   void abandon_device_resources() noexcept;
   void wait_for_copies() const;
+  // Discard the state of the current stream after an error, keeping the
+  // parser and decoder for reuse.
+  void abort_stream() noexcept;
   void release_device_resources() noexcept;
   void release_device_resources_in_context() noexcept;
 
