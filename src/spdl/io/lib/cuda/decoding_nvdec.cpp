@@ -105,6 +105,14 @@ This decoder supports two decoding workflows:
       if codec.name in ("h264", "hevc"):
           packets = spdl.io.apply_bsf(packets, f"{codec.name}_mp4toannexb")
 
+.. versionchanged:: 0.9.0
+
+   - AV1 videos are decoded on GPUs whose NVDEC supports AV1.
+   - 10-bit and 12-bit 4:2:0 videos (e.g. HEVC Main10) are decoded into
+     8-bit NV12. Previously they failed.
+   - The decoder keeps the underlying decoders of recently used codecs and
+     reconfigures them for new resolutions, instead of re-creating them.
+
 .. seealso::
 
    - :py:func:`decode_packets_nvdec`: Decode video packets using NVDEC
