@@ -40,6 +40,17 @@ struct NvDecOptions {
   /// (`CUVIDPARSERPARAMS::ulMaxDisplayDelay`). Larger values keep more frames
   /// queued on the decode engine.
   unsigned int max_display_delay = 2;
+  /// Minimum `ulMaxWidth` / `ulMaxHeight` a decoder is created with. Streams
+  /// up to this size (within the codec's hardware limit) reuse the decoder
+  /// through `cuvidReconfigureDecoder`, which takes microseconds, instead of
+  /// destroying and creating one, which takes hundreds of milliseconds. The
+  /// driver allocates the decode surfaces at this size.
+  unsigned int decoder_max_width = 1920;
+  unsigned int decoder_max_height = 1088;
+  /// Maximum number of decoders (one per codec, chroma format and bit depth)
+  /// and parsers (one per codec) kept alive for reuse. When exceeded, the least
+  /// recently used one is destroyed.
+  unsigned int max_cached_decoders = 4;
 };
 
 /// Pixel format of the buffers returned by NVDEC decoding.
