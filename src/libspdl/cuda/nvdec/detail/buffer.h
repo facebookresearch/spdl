@@ -9,6 +9,7 @@
 #pragma once
 
 #include <libspdl/cuda/buffer.h>
+#include <libspdl/cuda/nvdec/decoder.h>
 #include <libspdl/cuda/types.h>
 
 #include <deque>
@@ -22,8 +23,12 @@ namespace spdl::cuda::detail {
 /// of frames arranged contiguously in device memory. When a buffer fills,
 /// it moves to an internal queue for retrieval.
 ///
-/// The frame data is stored in NV12 format with layout:
-/// [num_frames, height + height/2, width]
+/// The frame data is stored with layout
+/// - NV12: [num_frames, height + height/2, width]
+/// - RGB/BGR (planar): [num_frames, 3, height, width]
+///
+/// RGB/BGR frames are converted directly from the decoder's output surface,
+/// so no intermediate NV12 copy is made.
 ///
 /// This class is non-copyable and non-movable to ensure safe buffer
 /// management.
@@ -34,13 +39,22 @@ class FrameBuffer {
 
   std::vector<size_t> shape_;
   CUDAConfig cfg_;
+  NvDecOutputFormat format_;
+  // When true, a full buffer grows instead of moving to the queue, so that
+  // all the frames end up in one buffer.
+  bool growable_;
+
+  size_t frame_bytes() const;
+  void grow();
 
  public:
   FrameBuffer(
       size_t num_frames,
       size_t width,
       size_t height,
-      const CUDAConfig& cfg);
+      const CUDAConfig& cfg,
+      NvDecOutputFormat format = NvDecOutputFormat::NV12,
+      bool growable = false);
 
   // Disable copy semantics
   FrameBuffer(const FrameBuffer&) = delete;
@@ -57,8 +71,9 @@ class FrameBuffer {
   /// @return true if no completed buffers are available, false otherwise
   bool empty() const;
 
-  /// Enqueues the copy of a decoded frame from device memory into the current
-  /// batch buffer on the stream of the CUDA config. The copy is asynchronous.
+  /// Enqueues the copy (or color conversion) of a decoded frame into the
+  /// current batch buffer on the stream of the CUDA config. The operation is
+  /// asynchronous.
   ///
   /// Frames are accumulated until the batch is full (num_frames reached).
   /// When full, the buffer is moved to the queue for retrieval via pop().

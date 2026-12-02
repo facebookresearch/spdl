@@ -9,6 +9,7 @@
 #include "libspdl/cuda/nvdec/detail/buffer.h"
 
 #include "libspdl/core/detail/tracing.h"
+#include "libspdl/cuda/detail/color_conversion.h"
 #include "libspdl/cuda/detail/utils.h"
 
 #include <cuda.h>
@@ -16,58 +17,122 @@
 #include <fmt/format.h>
 
 namespace spdl::cuda::detail {
+namespace {
+std::vector<size_t> get_shape(
+    size_t num_frames,
+    size_t width,
+    size_t height,
+    NvDecOutputFormat format) {
+  if (format == NvDecOutputFormat::NV12) {
+    return {num_frames, height + height / 2, width};
+  }
+  return {num_frames, 3, height, width};
+}
+
+// Matrix coefficients of the RGB/BGR conversion. (BT.709, the default of
+// `nv12_to_planar_rgb`.)
+constexpr int kMatrixCoefficients = 1;
+} // namespace
 
 FrameBuffer::FrameBuffer(
     size_t num_frames,
     size_t width,
     size_t height,
-    const CUDAConfig& cfg)
-    : shape_({num_frames, height + height / 2, width}), cfg_(cfg) {}
+    const CUDAConfig& cfg,
+    NvDecOutputFormat format,
+    bool growable)
+    : shape_(get_shape(num_frames, width, height, format)),
+      cfg_(cfg),
+      format_(format),
+      growable_(growable) {}
 
 bool FrameBuffer::empty() const {
   return queue_.empty();
+}
+
+size_t FrameBuffer::frame_bytes() const {
+  size_t ret = 1;
+  for (size_t i = 1; i < shape_.size(); ++i) {
+    ret *= shape_[i];
+  }
+  return ret;
+}
+
+void FrameBuffer::grow() {
+  auto shape = shape_;
+  shape[0] *= 2;
+  auto next = cuda_buffer(shape, cfg_);
+  TRACE_EVENT("nvdec", "cuMemcpyDtoDAsync");
+  CHECK_CU(
+      cuMemcpyDtoDAsync(
+          (CUdeviceptr)next->data(),
+          (CUdeviceptr)current_->data(),
+          idx_ * frame_bytes(),
+          (CUstream)cfg_.stream),
+      "Failed to copy frames.");
+  current_ = std::move(next);
+  shape_ = std::move(shape);
 }
 
 void FrameBuffer::push(void* src_ptr, size_t pitch) {
   if (!current_) {
     current_ = cuda_buffer(shape_, cfg_);
     idx_ = 0;
+  } else if (growable_ && idx_ == shape_[0]) {
+    grow();
   }
 
-  // get the next buffer point
-  auto h2 = shape_[1], width = shape_[2];
-  size_t offset = idx_ * h2 * width;
-  auto* dst_ptr = (uint8_t*)current_->data() + offset;
-
-  // Perform copy
-  CUDA_MEMCPY2D cfg{
-      .srcXInBytes = 0,
-      .srcY = 0,
-      .srcMemoryType = CU_MEMORYTYPE_DEVICE,
-      .srcHost = nullptr,
-      .srcDevice = (CUdeviceptr)src_ptr,
-      .srcArray = nullptr,
-      .srcPitch = pitch,
-
-      .dstXInBytes = 0,
-      .dstY = 0,
-      .dstMemoryType = CU_MEMORYTYPE_DEVICE,
-      .dstHost = nullptr,
-      .dstDevice = (CUdeviceptr)dst_ptr,
-      .dstArray = nullptr,
-      .dstPitch = width,
-
-      .WidthInBytes = width,
-      .Height = h2,
-  };
-
-  TRACE_EVENT("nvdec", "cuMemcpy2DAsync");
+  auto* dst_ptr = (uint8_t*)current_->data() + idx_ * frame_bytes();
   auto stream = (CUstream)cfg_.stream;
-  CHECK_CU(cuMemcpy2DAsync(&cfg, stream), "Failed to copy a frame.");
+
+  switch (format_) {
+    case NvDecOutputFormat::NV12: {
+      auto h2 = shape_[1], width = shape_[2];
+      CUDA_MEMCPY2D cfg{
+          .srcXInBytes = 0,
+          .srcY = 0,
+          .srcMemoryType = CU_MEMORYTYPE_DEVICE,
+          .srcHost = nullptr,
+          .srcDevice = (CUdeviceptr)src_ptr,
+          .srcArray = nullptr,
+          .srcPitch = pitch,
+
+          .dstXInBytes = 0,
+          .dstY = 0,
+          .dstMemoryType = CU_MEMORYTYPE_DEVICE,
+          .dstHost = nullptr,
+          .dstDevice = (CUdeviceptr)dst_ptr,
+          .dstArray = nullptr,
+          .dstPitch = width,
+
+          .WidthInBytes = width,
+          .Height = h2,
+      };
+      TRACE_EVENT("nvdec", "cuMemcpy2DAsync");
+      CHECK_CU(cuMemcpy2DAsync(&cfg, stream), "Failed to copy a frame.");
+      break;
+    }
+    case NvDecOutputFormat::RGB:
+    case NvDecOutputFormat::BGR: {
+      auto height = (int)shape_[2], width = (int)shape_[3];
+      auto fn = format_ == NvDecOutputFormat::RGB ? nv12_to_planar_rgb
+                                                  : nv12_to_planar_bgr;
+      fn(stream,
+         (uint8_t*)src_ptr,
+         (int)pitch,
+         dst_ptr,
+         width,
+         width,
+         height,
+         1,
+         kMatrixCoefficients);
+      break;
+    }
+  }
 
   // Move the buffer if full
   ++idx_;
-  if (idx_ == shape_[0]) {
+  if (!growable_ && idx_ == shape_[0]) {
     queue_.emplace_back(current_.release());
   }
 }
