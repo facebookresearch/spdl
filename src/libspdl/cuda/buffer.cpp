@@ -8,6 +8,9 @@
 
 #include <libspdl/cuda/buffer.h>
 
+#include "libspdl/cuda/detail/event.h"
+#include "libspdl/cuda/detail/utils.h"
+
 namespace spdl::cuda {
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -23,6 +26,35 @@ void* CUDABuffer::data() const {
 
 uintptr_t CUDABuffer::get_cuda_stream() const {
   return (uintptr_t)(((CUDAStorage*)(storage.get()))->stream_);
+}
+
+// Without a ready event, the buffer's stream is resolved on the calling
+// thread, as for `__cuda_array_interface__`. The per-thread default stream is
+// thread-relative, so such a buffer must be consumed on the thread that wrote
+// it; buffers written by other threads carry a ready event.
+void CUDABuffer::wait_ready(uintptr_t stream) const {
+  if (!ready_event && stream == get_cuda_stream()) {
+    return;
+  }
+  detail::CUDAContextPushGuard guard{device_index};
+  if (ready_event) {
+    ready_event->wait_on((CUstream)stream);
+    return;
+  }
+  ReadyEvent event{device_index};
+  event.record((CUstream)get_cuda_stream());
+  event.wait_on((CUstream)stream);
+}
+
+void CUDABuffer::synchronize() const {
+  detail::CUDAContextPushGuard guard{device_index};
+  if (ready_event) {
+    ready_event->synchronize();
+    return;
+  }
+  CHECK_CU(
+      cuStreamSynchronize((CUstream)get_cuda_stream()),
+      "Failed to synchronize the stream of the buffer.");
 }
 
 ////////////////////////////////////////////////////////////////////////////////
