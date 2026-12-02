@@ -64,7 +64,6 @@ void FrameBuffer::push(void* src_ptr, size_t pitch) {
   TRACE_EVENT("nvdec", "cuMemcpy2DAsync");
   auto stream = (CUstream)cfg_.stream;
   CHECK_CU(cuMemcpy2DAsync(&cfg, stream), "Failed to copy a frame.");
-  CHECK_CU(cuStreamSynchronize(stream), "Failed to synchronize stream.");
 
   // Move the buffer if full
   ++idx_;

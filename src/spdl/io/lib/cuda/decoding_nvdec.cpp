@@ -27,7 +27,7 @@ namespace spdl::cuda {
 #else
 #define _(var_name)
 
-NvDecDecoder::NvDecDecoder() {}
+NvDecDecoder::NvDecDecoder(const NvDecOptions&) {}
 NvDecDecoder::~NvDecDecoder() {}
 CUDABuffer NvDecDecoder::decode_packets(spdl::core::VideoPacketsPtr) {
   NOT_SUPPORTED_NVCODEC;

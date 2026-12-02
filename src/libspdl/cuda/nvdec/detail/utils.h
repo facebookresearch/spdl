@@ -40,7 +40,8 @@ CUVIDDECODECREATEINFO get_create_info(
     unsigned long max_height,
     const CropArea& crop,
     int target_width,
-    int target_height);
+    int target_height,
+    unsigned int num_output_surfaces);
 
 cudaVideoSurfaceFormat get_output_sufrace_format(
     CUVIDEOFORMAT* video_fmt,

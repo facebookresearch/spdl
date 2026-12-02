@@ -44,27 +44,103 @@ void CUvideoctxlockDeleter::operator()(void* p) const {
       destroy((CUvideoctxlock)p), "Failed to destroy CUvideoctxlock.");
 }
 
-MapGuard::MapGuard(
-    CUvideodecoder dec,
-    CUVIDPROCPARAMS* proc_params,
-    int picture_index)
-    : decoder(dec) {
-  TRACE_EVENT("nvdec", "cuvidMapVideoFrame");
-  CHECK_CU(
-      cuvidMapVideoFrame(decoder, picture_index, &frame, &pitch, proc_params),
-      "Failed to map video frame.");
+////////////////////////////////////////////////////////////////////////////////
+// MappedFrames
+////////////////////////////////////////////////////////////////////////////////
+
+MappedFrames::~MappedFrames() {
+  release();
 }
 
-MapGuard::~MapGuard() {
-  TRACE_EVENT("nvdec", "cuvidUnmapVideoFrame");
-  auto status = cuvidUnmapVideoFrame(decoder, frame);
-
-  if (status != CUDA_SUCCESS) {
-    LOG(ERROR) << fmt::format(
-        "Failed to unmap video frame ({}: {})",
-        get_error_name(status),
-        get_error_desc(status));
+void MappedFrames::release() noexcept {
+  // Best effort: a failure on one frame must not leak the others.
+  for (auto [frame, event] : mapped_) {
+    WARN_IF_NOT_SUCCESS(
+        cuEventSynchronize(event), "Failed to wait for the frame copy.");
+    WARN_IF_NOT_SUCCESS(
+        cuvidUnmapVideoFrame(decoder_, frame), "Failed to unmap video frame.");
+    WARN_IF_NOT_SUCCESS(cuEventDestroy(event), "Failed to destroy CUevent.");
   }
+  mapped_.clear();
+  for (auto event : idle_events_) {
+    WARN_IF_NOT_SUCCESS(cuEventDestroy(event), "Failed to destroy CUevent.");
+  }
+  idle_events_.clear();
+  decoder_ = nullptr;
+}
+
+void MappedFrames::unmap_oldest() {
+  auto [frame, event] = mapped_.front();
+  {
+    TRACE_EVENT("nvdec", "cuEventSynchronize");
+    // On failure the frame stays in the list, so `release` retries it.
+    CHECK_CU(cuEventSynchronize(event), "Failed to wait for the frame copy.");
+  }
+  mapped_.pop_front();
+  idle_events_.push_back(event);
+  TRACE_EVENT("nvdec", "cuvidUnmapVideoFrame");
+  CHECK_CU(
+      cuvidUnmapVideoFrame(decoder_, frame), "Failed to unmap video frame.");
+}
+
+CUdeviceptr MappedFrames::map(
+    CUvideodecoder decoder,
+    int picture_index,
+    CUVIDPROCPARAMS* proc_params,
+    unsigned int* pitch,
+    size_t capacity) {
+  if (decoder != decoder_) {
+    unmap_all();
+    decoder_ = decoder;
+  }
+  while (!mapped_.empty() && mapped_.size() >= capacity) {
+    unmap_oldest();
+  }
+  CUdeviceptr frame = 0;
+  TRACE_EVENT("nvdec", "cuvidMapVideoFrame");
+  CHECK_CU(
+      cuvidMapVideoFrame(decoder, picture_index, &frame, pitch, proc_params),
+      "Failed to map video frame.");
+  return frame;
+}
+
+void MappedFrames::release_after(CUdeviceptr frame, CUstream stream) {
+  CUevent event = nullptr;
+  if (idle_events_.empty()) {
+    if (auto status = cuEventCreate(&event, CU_EVENT_DISABLE_TIMING);
+        status != CUDA_SUCCESS) {
+      unmap_now(frame, stream);
+      CHECK_CU(status, "Failed to create CUevent.");
+    }
+  } else {
+    event = idle_events_.back();
+    idle_events_.pop_back();
+  }
+  if (auto status = cuEventRecord(event, stream); status != CUDA_SUCCESS) {
+    idle_events_.push_back(event);
+    unmap_now(frame, stream);
+    CHECK_CU(status, "Failed to record CUevent.");
+  }
+  mapped_.push_back({frame, event});
+}
+
+void MappedFrames::unmap_now(CUdeviceptr frame, CUstream stream) noexcept {
+  WARN_IF_NOT_SUCCESS(
+      cuStreamSynchronize(stream), "Failed to synchronize the stream.");
+  WARN_IF_NOT_SUCCESS(
+      cuvidUnmapVideoFrame(decoder_, frame), "Failed to unmap video frame.");
+}
+
+void MappedFrames::unmap_all() {
+  while (!mapped_.empty()) {
+    unmap_oldest();
+  }
+}
+
+void MappedFrames::abandon() noexcept {
+  mapped_.clear();
+  idle_events_.clear();
+  decoder_ = nullptr;
 }
 
 } // namespace spdl::cuda::detail

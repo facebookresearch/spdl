@@ -120,8 +120,8 @@ int CUDAAPI sei_message_callback(void* p, CUVIDSEIMESSAGEINFO* data) noexcept {
 CUvideoparserPtr get_parser(
     NvDecDecoderCore* decoder,
     cudaVideoCodec codec_id,
+    unsigned int max_display_delay,
     unsigned int max_num_decode_surfaces = 1,
-    unsigned int max_display_delay = 2,
     bool extract_sei_message = true // temp
 ) {
   CUVIDPARSERPARAMS parser_params{
@@ -224,6 +224,13 @@ inline void warn_if_error(CUvideodecoder decoder, int picture_index) {
 // NvDecDecoderCore
 ////////////////////////////////////////////////////////////////////////////////
 
+NvDecDecoderCore::NvDecDecoderCore(const NvDecOptions& options)
+    : options_{options} {
+  if (options_.num_output_surfaces == 0) {
+    SPDL_FAIL("num_output_surfaces must be positive.");
+  }
+}
+
 NvDecDecoderCore::~NvDecDecoderCore() noexcept {
   release_device_resources_in_context();
 }
@@ -257,6 +264,7 @@ void NvDecDecoderCore::release_device_resources_in_context() noexcept {
 }
 
 void NvDecDecoderCore::abandon_device_resources() noexcept {
+  mapped_frames_.abandon();
   (void)frame_buffer_.release();
   (void)parser_.release();
   (void)decoder_.release();
@@ -265,6 +273,7 @@ void NvDecDecoderCore::abandon_device_resources() noexcept {
 }
 
 void NvDecDecoderCore::release_device_resources() noexcept {
+  mapped_frames_.release();
   frame_buffer_.reset();
   parser_.reset();
   decoder_.reset();
@@ -381,7 +390,8 @@ void NvDecDecoderCore::init_decoder(
   if (!parser_ || codec_ != cdc) {
     VLOG(9) << "initializing parser";
     codec_ = cdc;
-    parser_ = get_parser(this, codec_);
+    mapped_frames_.unmap_all();
+    parser_ = get_parser(this, codec_, options_.max_display_delay);
     decoder_ = nullptr;
     decoder_param_.ulMaxHeight = 720;
     decoder_param_.ulMaxWidth = 1280;
@@ -469,7 +479,8 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
       max_height,
       crop_,
       target_width_,
-      target_height_);
+      target_height_,
+      options_.num_output_surfaces);
 
   VLOG(5) << print(&new_decoder_param);
 
@@ -483,9 +494,11 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
       case RETAIN:
         break;
       case RECONFIGURE:
+        mapped_frames_.unmap_all();
         reconfigure_decoder(decoder_.get(), new_decoder_param);
         break;
       case RECREATE:
+        mapped_frames_.unmap_all();
         decoder_.reset(get_decoder(&new_decoder_param));
         break;
     }
@@ -576,20 +589,35 @@ int NvDecDecoderCore::handle_display_picture(CUVIDPARSERDISPINFO* disp_info) {
             get_surface_format_name(decoder_param_.OutputFormat)));
   }
 
-  warn_if_error(decoder_.get(), disp_info->picture_index);
+  if (VLOG_IS_ON(9)) {
+    warn_if_error(decoder_.get(), disp_info->picture_index);
+  }
 
+  auto stream = (CUstream)device_config_.stream;
   CUVIDPROCPARAMS proc_params{
       .progressive_frame = disp_info->progressive_frame,
       .second_field = disp_info->repeat_first_field + 1,
       .top_field_first = disp_info->top_field_first,
       .unpaired_field = disp_info->repeat_first_field < 0,
-      .output_stream = (CUstream)device_config_.stream};
+      .output_stream = stream};
 
   // Make the decoded frame available to output surface
-  MapGuard mapping(decoder_.get(), &proc_params, disp_info->picture_index);
+  unsigned int pitch = 0;
+  const CUdeviceptr frame = mapped_frames_.map(
+      decoder_.get(),
+      disp_info->picture_index,
+      &proc_params,
+      &pitch,
+      options_.num_output_surfaces);
 
-  // Push frame to FrameBuffer
-  frame_buffer_->push((void*)mapping.frame, mapping.pitch);
+  // Enqueue the copy to FrameBuffer. The frame stays mapped until it is done.
+  try {
+    frame_buffer_->push((void*)frame, pitch);
+  } catch (...) {
+    mapped_frames_.unmap_now(frame, stream);
+    throw;
+  }
+  mapped_frames_.release_after(frame, stream);
 
   return 1;
 }
@@ -703,10 +731,19 @@ bool NvDecDecoderCore::has_batch_ready() const {
   return frame_buffer_ && !frame_buffer_->empty();
 }
 
+void NvDecDecoderCore::wait_for_copies() const {
+  TRACE_EVENT("nvdec", "cuStreamSynchronize");
+  CHECK_CU(
+      cuStreamSynchronize((CUstream)device_config_.stream),
+      "Failed to synchronize stream.");
+}
+
 CUDABuffer NvDecDecoderCore::pop_batch() {
   if (!frame_buffer_ || frame_buffer_->empty()) {
     SPDL_FAIL_INTERNAL("No batch ready to pop");
   }
+  // The frame copies are asynchronous. Returned batches are complete.
+  wait_for_copies();
   return std::move(*frame_buffer_->pop());
 }
 
@@ -719,6 +756,7 @@ void NvDecDecoderCore::flush() {
   // Flush decoder by sending empty packet with ENDOFSTREAM flag
   unsigned char data{};
   decode_packet({&data, 0, 0}, CUVID_PKT_ENDOFSTREAM);
+  mapped_frames_.unmap_all();
 
   if (frame_buffer_) {
     frame_buffer_->flush();
@@ -746,6 +784,8 @@ CUDABuffer NvDecDecoderCore::decode_packets(spdl::core::VideoPackets* packets) {
   if (frame_buffer_->empty()) {
     SPDL_FAIL_INTERNAL("No frames were decoded.");
   }
+  // The frame copies are asynchronous. The returned buffer is complete.
+  wait_for_copies();
   CUDABufferPtr ret_ptr = frame_buffer_->pop();
 
   // Reset batch mode state

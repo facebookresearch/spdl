@@ -8,8 +8,12 @@
 
 #pragma once
 
+#include <cstddef>
+#include <deque>
 #include <memory>
+#include <vector>
 
+#include <cuda.h>
 #include <nvcuvid.h>
 
 namespace spdl::cuda::detail {
@@ -47,23 +51,67 @@ struct CUvideoctxlockDeleter {
 using CUvideoctxlockPtr =
     std::unique_ptr</* *CUvideoctxlock */ void, CUvideoctxlockDeleter>;
 
-// Perform cuvidMapVideoFrame/cuvidUnmapVideoFrame in RAII manner
-struct MapGuard {
-  CUvideodecoder decoder;
+// Frames mapped with `cuvidMapVideoFrame` whose reads are still in flight on a
+// CUDA stream.
+//
+// The reads of a mapped frame (copy or color conversion) are enqueued
+// asynchronously. `cuvidUnmapVideoFrame` returns the output surface to the
+// decoder, which may then write the next frame into it, so a frame is unmapped
+// only after the event recorded behind its reads has completed. Keeping up to
+// `CUVIDDECODECREATEINFO::ulNumOutputSurfaces` frames mapped lets the host move
+// on to the next frame without waiting for the reads.
+//
+// Events and mappings belong to the CUDA context of the decoder, so the
+// methods must be called with that context current.
+class MappedFrames {
+  struct Entry {
+    CUdeviceptr frame;
+    CUevent event;
+  };
+  CUvideodecoder decoder_ = nullptr;
+  std::deque<Entry> mapped_;
+  std::vector<CUevent> idle_events_;
 
-  CUdeviceptr frame = 0;
-  unsigned int pitch = 0;
+  void unmap_oldest();
 
-  MapGuard(
+ public:
+  MappedFrames() = default;
+  MappedFrames(const MappedFrames&) = delete;
+  MappedFrames& operator=(const MappedFrames&) = delete;
+  MappedFrames(MappedFrames&&) = delete;
+  MappedFrames& operator=(MappedFrames&&) = delete;
+  ~MappedFrames();
+
+  // Map a decoded picture. Before mapping, waits for the reads of the oldest
+  // mapped frames until fewer than `capacity` frames remain mapped.
+  //
+  // The returned frame must be passed to either `release_after` or `unmap_now`.
+  CUdeviceptr map(
       CUvideodecoder decoder,
+      int picture_index,
       CUVIDPROCPARAMS* proc_params,
-      int picture_index);
-  ~MapGuard();
+      unsigned int* pitch,
+      size_t capacity);
 
-  MapGuard(const MapGuard&) = delete;
-  MapGuard& operator=(const MapGuard&) = delete;
-  MapGuard(MapGuard&&) noexcept = delete;
-  MapGuard& operator=(MapGuard&&) noexcept = delete;
+  // Keep `frame` mapped until the work enqueued so far on `stream` completes.
+  void release_after(CUdeviceptr frame, CUstream stream);
+
+  // Unmap `frame` immediately, after waiting for `stream`. Used on error paths.
+  void unmap_now(CUdeviceptr frame, CUstream stream) noexcept;
+
+  // Wait for all the pending reads and unmap every frame.
+  void unmap_all();
+
+  // Unmap every frame and destroy the events. Errors are logged.
+  void release() noexcept;
+
+  // Forget the mappings and events without calling the driver. Used when the
+  // owning context cannot be made current.
+  void abandon() noexcept;
+
+  bool empty() const {
+    return mapped_.empty();
+  }
 };
 
 } // namespace spdl::cuda::detail
