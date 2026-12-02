@@ -731,7 +731,7 @@ CUDABuffer NvDecDecoderCore::decode_packets(spdl::core::VideoPackets* packets) {
   }
   TRACE_EVENT("nvdec", "NvDecDecoderCore::decode_packets");
 
-  size_t max_frames = packets->pkts.get_packets().size();
+  size_t max_frames = packets->pkts.size();
 
   // Set up FrameBuffer for batch mode
   init_buffer(max_frames);

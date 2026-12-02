@@ -20,6 +20,8 @@ endif()
 set(defs GLOG_NEWER_THAN_FIVE)
 set(deps fmt::fmt glog::glog)
 set(srcs
+  detail/container_ops.cpp
+  detail/ffmpeg/containers.cpp
   detail/ffmpeg/conversion.cpp
   detail/ffmpeg/ctx_utils.cpp
   detail/ffmpeg/bsf.cpp
@@ -42,7 +44,10 @@ set(srcs
   demuxing.cpp
   codec.cpp
   muxer.cpp
+  logging.cpp
   packets.cpp
+  packet_utils.cpp
+  tracing.cpp
   utils.cpp
   rational_utils.cpp
   )

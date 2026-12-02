@@ -6,7 +6,10 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#include <libspdl/core/packet_utils.h>
 #include <libspdl/core/packets.h>
+
+#include "libspdl/core/detail/ffmpeg/containers.h"
 
 #include <gtest/gtest.h>
 
@@ -93,7 +96,7 @@ TEST(PacketsTest, ExtractionPreservesDecodeMetadata) {
       Rational{1, 90'000},
       TimeWindow{Rational{1, 10}, Rational{2, 10}});
   source->id = 42;
-  source->pkts.push(make_key_packet(9'000));
+  detail::push_packet(source->pkts, make_key_packet(9'000));
 
   auto extracted = extract_packets_at_indices(source, {0});
 
@@ -127,7 +130,8 @@ TEST(PacketsTest, H264ExtractionStartsOnlyAtIdrPackets) {
     auto source = std::make_unique<VideoPackets>(
         "memory://h264",
         0,
-        VideoCodec(parameters, Rational{1, 10}, Rational{10, 1}));
+        detail::make_codec<MediaType::Video>(
+            parameters, Rational{1, 10}, Rational{10, 1}));
     avcodec_parameters_free(&parameters);
     for (int i = 0; i < 4; ++i) {
       std::vector<uint8_t> bytes(length_size ? length_size : 3, 0);
@@ -139,13 +143,13 @@ TEST(PacketsTest, H264ExtractionStartsOnlyAtIdrPackets) {
       std::memcpy(packet->data, bytes.data(), bytes.size());
       packet->pts = packet->dts = i;
       packet->flags = AV_PKT_FLAG_KEY;
-      source->pkts.push(packet);
+      detail::push_packet(source->pkts, packet);
     }
     auto splits = extract_packets_at_indices(source, {2, 3});
     ASSERT_EQ(splits.size(), 2);
-    EXPECT_EQ(std::get<0>(splits[0])->pkts.get_packets().size(), 3);
+    EXPECT_EQ(std::get<0>(splits[0])->pkts.size(), 3);
     EXPECT_EQ(std::get<1>(splits[0]), (std::vector<size_t>{2}));
-    EXPECT_EQ(std::get<0>(splits[1])->pkts.get_packets().size(), 1);
+    EXPECT_EQ(std::get<0>(splits[1])->pkts.size(), 1);
     EXPECT_EQ(std::get<1>(splits[1]), (std::vector<size_t>{0}));
   }
 }
@@ -182,7 +186,8 @@ TEST(PacketsTest, UnrecognizedH264PacketsKeepDependencies) {
       auto source = std::make_unique<VideoPackets>(
           "memory://h264",
           0,
-          VideoCodec(parameters, Rational{1, 10}, Rational{10, 1}));
+          detail::make_codec<MediaType::Video>(
+              parameters, Rational{1, 10}, Rational{10, 1}));
       avcodec_parameters_free(&parameters);
       for (int i = 0; i < 3; ++i) {
         auto* packet = make_key_packet(i);
@@ -192,11 +197,11 @@ TEST(PacketsTest, UnrecognizedH264PacketsKeepDependencies) {
         }
         packet->pts = packet->dts = i;
         packet->flags = AV_PKT_FLAG_KEY;
-        source->pkts.push(packet);
+        detail::push_packet(source->pkts, packet);
       }
       auto splits = extract_packets_at_indices(source, {2});
       ASSERT_EQ(splits.size(), 1);
-      EXPECT_EQ(std::get<0>(splits[0])->pkts.get_packets().size(), 3);
+      EXPECT_EQ(std::get<0>(splits[0])->pkts.size(), 3);
       EXPECT_EQ(std::get<1>(splits[0]), (std::vector<size_t>{2}));
     }
   }
@@ -217,7 +222,8 @@ TEST(PacketsTest, H264ConfigurationChangesKeepFollowingIdrsInTheGroup) {
     auto source = std::make_unique<VideoPackets>(
         "memory://h264",
         0,
-        VideoCodec(parameters, Rational{1, 10}, Rational{10, 1}));
+        detail::make_codec<MediaType::Video>(
+            parameters, Rational{1, 10}, Rational{10, 1}));
     avcodec_parameters_free(&parameters);
     for (int i = 0; i < 3; ++i) {
       auto* packet = make_key_packet(i);
@@ -238,11 +244,11 @@ TEST(PacketsTest, H264ConfigurationChangesKeepFollowingIdrsInTheGroup) {
         std::memset(extra, 0, 5);
         extra[0] = 1;
       }
-      source->pkts.push(packet);
+      detail::push_packet(source->pkts, packet);
     }
     auto splits = extract_packets_at_indices(source, {2});
     ASSERT_EQ(splits.size(), 1);
-    EXPECT_EQ(std::get<0>(splits[0])->pkts.get_packets().size(), 3);
+    EXPECT_EQ(std::get<0>(splits[0])->pkts.size(), 3);
     EXPECT_EQ(std::get<1>(splits[0]), (std::vector<size_t>{2}));
   }
 }
@@ -252,8 +258,8 @@ TEST(PacketsTest, CopyFailureReleasesPreviouslyClonedPackets) {
   PacketSeries source;
   AVPacket* first = make_owned_packet();
   AVBufferRef* first_buffer = first->buf;
-  source.push(first);
-  source.push(make_unclonable_packet(invalid_data));
+  detail::push_packet(source, first);
+  detail::push_packet(source, make_unclonable_packet(invalid_data));
   ASSERT_EQ(av_buffer_get_ref_count(first_buffer), 1);
 
   EXPECT_THROW((void)PacketSeries{source}, std::runtime_error);

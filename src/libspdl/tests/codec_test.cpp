@@ -8,6 +8,8 @@
 
 #include <libspdl/core/codec.h>
 
+#include "libspdl/core/detail/ffmpeg/containers.h"
+
 #include <gtest/gtest.h>
 
 extern "C" {
@@ -15,17 +17,10 @@ extern "C" {
 }
 
 #include <new>
-#include <type_traits>
 #include <utility>
 
 namespace spdl::core {
 namespace {
-
-static_assert(!std::is_nothrow_constructible_v<
-              VideoCodec,
-              const AVCodecParameters*,
-              Rational,
-              Rational>);
 
 void expect_rational_eq(Rational actual, Rational expected) {
   const std::pair actual_value{actual.num, actual.den};
@@ -41,29 +36,41 @@ VideoCodec make_codec(int width, Rational time_base, Rational frame_rate) {
   parameters->codec_id = AV_CODEC_ID_H264;
   parameters->width = width;
   parameters->height = 360;
-  VideoCodec codec(parameters, time_base, frame_rate);
+  VideoCodec codec =
+      detail::make_codec<MediaType::Video>(parameters, time_base, frame_rate);
   avcodec_parameters_free(&parameters);
   return codec;
 }
 
+TEST(CodecTest, PropertiesAreReadFromParameters) {
+  const VideoCodec codec =
+      make_codec(640, Rational{1, 90'000}, Rational{30, 1});
+
+  EXPECT_EQ(codec.get_name(), "h264");
+  EXPECT_EQ(codec.get_codec_id(), CodecID::H264);
+  EXPECT_EQ(codec.get_width(), 640);
+  EXPECT_EQ(codec.get_height(), 360);
+}
+
 TEST(CodecTest, DefaultAndMovedFromCodecsCanBeCopiedSafely) {
   VideoCodec empty;
-  EXPECT_EQ(empty.get_parameters(), nullptr);
+  EXPECT_EQ(detail::get_codecpar(empty), nullptr);
   expect_rational_eq(empty.get_time_base(), Rational{});
   expect_rational_eq(empty.get_frame_rate(), Rational{});
 
   // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
   VideoCodec empty_copy(empty);
-  EXPECT_EQ(empty_copy.get_parameters(), nullptr);
+  EXPECT_EQ(detail::get_codecpar(empty_copy), nullptr);
 
   VideoCodec populated = make_codec(640, Rational{1, 90'000}, Rational{30, 1});
   VideoCodec moved(std::move(populated));
-  ASSERT_NE(moved.get_parameters(), nullptr);
-  EXPECT_EQ(
-      populated.get_parameters(), nullptr); // NOLINT(bugprone-use-after-move)
+  ASSERT_NE(detail::get_codecpar(moved), nullptr);
+  // NOLINTNEXTLINE(bugprone-use-after-move)
+  const auto* moved_from_parameters = detail::get_codecpar(populated);
+  EXPECT_EQ(moved_from_parameters, nullptr);
 
   VideoCodec moved_from_copy(populated); // NOLINT(bugprone-use-after-move)
-  EXPECT_EQ(moved_from_copy.get_parameters(), nullptr);
+  EXPECT_EQ(detail::get_codecpar(moved_from_copy), nullptr);
 }
 
 TEST(CodecTest, CopyAssignmentReplacesParametersAndPreservesMetadata) {
@@ -72,15 +79,16 @@ TEST(CodecTest, CopyAssignmentReplacesParametersAndPreservesMetadata) {
 
   destination = source;
 
-  ASSERT_NE(destination.get_parameters(), nullptr);
-  EXPECT_NE(destination.get_parameters(), source.get_parameters());
-  EXPECT_EQ(destination.get_parameters()->width, 640);
+  ASSERT_NE(detail::get_codecpar(destination), nullptr);
+  EXPECT_NE(detail::get_codecpar(destination), detail::get_codecpar(source));
+  EXPECT_EQ(detail::get_codecpar(destination)->width, 640);
+  EXPECT_EQ(destination.get_width(), 640);
   expect_rational_eq(destination.get_time_base(), Rational{1, 90'000});
   expect_rational_eq(destination.get_frame_rate(), Rational{30, 1});
 
   VideoCodec* const destination_alias = &destination;
   destination = *destination_alias;
-  EXPECT_EQ(destination.get_parameters()->width, 640);
+  EXPECT_EQ(detail::get_codecpar(destination)->width, 640);
 }
 
 } // namespace

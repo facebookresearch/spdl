@@ -7,6 +7,8 @@
  */
 
 #include "libspdl/core/detail/ffmpeg/bsf.h"
+
+#include "libspdl/core/detail/ffmpeg/containers.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
 
 #include "libspdl/core/detail/logging.h"
@@ -92,14 +94,14 @@ void BSFImpl::filter(
     bool flush) {
   for (auto* packet : stream_packets(packets, flush)) {
     for (auto&& filtered : this->filter(packet)) {
-      out.push(filtered.release());
+      push_packet(out, filtered.release());
     }
   }
 }
 
 void BSFImpl::flush(PacketSeries& out) {
   for (auto&& filtered : this->filter(nullptr)) {
-    out.push(filtered.release());
+    push_packet(out, filtered.release());
   }
 }
 

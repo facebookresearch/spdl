@@ -6,7 +6,10 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#include <libspdl/core/packet_utils.h>
 #include <libspdl/core/packets.h>
+
+#include "libspdl/core/detail/ffmpeg/containers.h"
 
 #include <gtest/gtest.h>
 
@@ -77,18 +80,22 @@ TEST(PacketsSerializationTest, RoundTripPreservesMetadataAndPayload) {
   packets.time_base = Rational{1, 1000};
   packets.timestamp = TimeWindow{Rational{1, 10}, Rational{5, 10}};
 
-  packets.pkts.push(make_packet(
-      {1, 2, 3, 4, 5},
-      /*pts=*/100,
-      /*dts=*/90,
-      AV_PKT_FLAG_KEY,
-      /*duration=*/10));
-  packets.pkts.push(make_packet(
-      {9, 8, 7},
-      /*pts=*/110,
-      /*dts=*/100,
-      /*flags=*/0,
-      /*duration=*/10));
+  detail::push_packet(
+      packets.pkts,
+      make_packet(
+          {1, 2, 3, 4, 5},
+          /*pts=*/100,
+          /*dts=*/90,
+          AV_PKT_FLAG_KEY,
+          /*duration=*/10));
+  detail::push_packet(
+      packets.pkts,
+      make_packet(
+          {9, 8, 7},
+          /*pts=*/110,
+          /*dts=*/100,
+          /*flags=*/0,
+          /*duration=*/10));
 
   auto data = serialize_packets(packets);
   auto restored = deserialize_packets<MediaType::Video>(data);
@@ -106,8 +113,8 @@ TEST(PacketsSerializationTest, RoundTripPreservesMetadataAndPayload) {
   EXPECT_EQ(end.num, 5);
   EXPECT_EQ(end.den, 10);
 
-  const auto& orig = packets.pkts.get_packets();
-  const auto& got = restored->pkts.get_packets();
+  const auto& orig = detail::get_packets(packets.pkts);
+  const auto& got = detail::get_packets(restored->pkts);
   ASSERT_EQ(got.size(), orig.size());
   for (size_t i = 0; i < orig.size(); ++i) {
     expect_packet_eq(orig[i], got[i]);
@@ -129,13 +136,13 @@ TEST(PacketsSerializationTest, RoundTripPreservesSideData) {
       av_packet_new_side_data(pkt, AV_PKT_DATA_SKIP_SAMPLES, sd.size());
   ASSERT_NE(dst, nullptr);
   std::memcpy(dst, sd.data(), sd.size());
-  packets.pkts.push(pkt);
+  detail::push_packet(packets.pkts, pkt);
 
   auto data = serialize_packets(packets);
   auto restored = deserialize_packets<MediaType::Audio>(data);
 
   ASSERT_NE(restored, nullptr);
-  const auto& got = restored->pkts.get_packets();
+  const auto& got = detail::get_packets(restored->pkts);
   ASSERT_EQ(got.size(), 1u);
   expect_packet_eq(pkt, got[0]);
   ASSERT_EQ(got[0]->side_data_elems, 1);
@@ -154,7 +161,7 @@ TEST(PacketsSerializationTest, RoundTripEmpty) {
   ASSERT_NE(restored, nullptr);
   EXPECT_EQ(restored->src, "test://empty");
   EXPECT_EQ(restored->stream_index, 1);
-  EXPECT_EQ(restored->pkts.get_packets().size(), 0u);
+  EXPECT_EQ(restored->pkts.size(), 0u);
   EXPECT_FALSE(restored->timestamp.has_value());
 }
 
@@ -187,18 +194,22 @@ TEST(PacketsSerializationTest, ViewAliasesBufferWithPadding) {
   packets.src = "test://view";
   packets.stream_index = 0;
   packets.time_base = Rational{1, 44100};
-  packets.pkts.push(make_packet(
-      {1, 2, 3, 4, 5, 6, 7, 8},
-      /*pts=*/10,
-      /*dts=*/8,
-      AV_PKT_FLAG_KEY,
-      /*duration=*/2));
-  packets.pkts.push(make_packet(
-      {100, 101, 102},
-      /*pts=*/20,
-      /*dts=*/18,
-      /*flags=*/0,
-      /*duration=*/2));
+  detail::push_packet(
+      packets.pkts,
+      make_packet(
+          {1, 2, 3, 4, 5, 6, 7, 8},
+          /*pts=*/10,
+          /*dts=*/8,
+          AV_PKT_FLAG_KEY,
+          /*duration=*/2));
+  detail::push_packet(
+      packets.pkts,
+      make_packet(
+          {100, 101, 102},
+          /*pts=*/20,
+          /*dts=*/18,
+          /*flags=*/0,
+          /*duration=*/2));
 
   auto buf = serialize_packets(packets);
   auto restored =
@@ -207,8 +218,8 @@ TEST(PacketsSerializationTest, ViewAliasesBufferWithPadding) {
   ASSERT_NE(restored, nullptr);
   EXPECT_TRUE(restored->is_view);
 
-  const auto& orig = packets.pkts.get_packets();
-  const auto& got = restored->pkts.get_packets();
+  const auto& orig = detail::get_packets(packets.pkts);
+  const auto& got = detail::get_packets(restored->pkts);
   ASSERT_EQ(got.size(), orig.size());
 
   const uint8_t* lo = buf.data();
@@ -241,7 +252,8 @@ TEST(PacketsSerializationTest, ViewCloneDeepCopiesAndOutlivesBuffer) {
   packets.src = "test://view-clone";
   packets.time_base = Rational{1, 1000};
   const std::vector<uint8_t> payload = {9, 8, 7, 6, 5};
-  packets.pkts.push(
+  detail::push_packet(
+      packets.pkts,
       make_packet(payload, /*pts=*/1, /*dts=*/1, /*flags=*/0, /*duration=*/1));
 
   auto buf = serialize_packets(packets);
@@ -250,8 +262,8 @@ TEST(PacketsSerializationTest, ViewCloneDeepCopiesAndOutlivesBuffer) {
   {
     auto view =
         deserialize_packets_view<MediaType::Audio>(buf.data(), buf.size());
-    ASSERT_EQ(view->pkts.get_packets().size(), 1u);
-    AVPacket* vp = view->pkts.get_packets()[0];
+    ASSERT_EQ(view->pkts.size(), 1u);
+    AVPacket* vp = detail::get_packets(view->pkts)[0];
     EXPECT_EQ(vp->buf, nullptr); // non-owning view
 
     // Cloning a buf==NULL packet must deep-copy.

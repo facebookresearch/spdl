@@ -8,41 +8,19 @@
 
 #include <libspdl/core/codec.h>
 
-#include "libspdl/core/detail/ffmpeg/compat.h"
-#include "libspdl/core/detail/ffmpeg/logging.h"
-#include "libspdl/core/detail/ffmpeg/rational.h"
-#include "libspdl/core/detail/logging.h"
+#include "libspdl/core/detail/container_ops.h"
 
-#include <fmt/core.h>
-#include <fmt/format.h>
-
-extern "C" {
-#include <libavcodec/avcodec.h>
-#include <libavutil/pixdesc.h>
-}
+#include <utility>
 
 namespace spdl::core {
-namespace {
-inline AVCodecParameters* copy(const AVCodecParameters& src) {
-  auto dst = CHECK_AVALLOCATE(avcodec_parameters_alloc());
-  const int ret = avcodec_parameters_copy(dst, &src);
-  if (ret < 0) {
-    avcodec_parameters_free(&dst);
-    CHECK_AVERROR(ret, "Failed to copy codec parameters.")
-  }
-  return dst;
-}
-} // namespace
-
-template <MediaType media>
-Codec<media>::Codec(const AVCodecParameters* p, Rational tb, Rational fr)
-    : codecpar_(p ? copy(*p) : nullptr), time_base_(tb), frame_rate_(fr) {}
 
 template <MediaType media>
 Codec<media>::Codec(const Codec<media>& other)
-    : codecpar_(other.codecpar_ ? copy(*other.codecpar_) : nullptr),
-      time_base_(other.time_base_),
-      frame_rate_(other.frame_rate_) {}
+    : codecpar_(
+          other.codecpar_ ? detail::get_container_ops().copy_codec_parameters(
+                                other.codecpar_)
+                          : nullptr),
+      props_(other.props_) {}
 
 template <MediaType media>
 Codec<media>& Codec<media>::operator=(const Codec<media>& other) {
@@ -60,135 +38,101 @@ template <MediaType media>
 Codec<media>& Codec<media>::operator=(Codec<media>&& other) noexcept {
   using std::swap;
   swap(codecpar_, other.codecpar_);
-  swap(time_base_, other.time_base_);
-  swap(frame_rate_, other.frame_rate_);
+  swap(props_, other.props_);
   return *this;
 }
 
 template <MediaType media>
 Codec<media>::~Codec() {
-  avcodec_parameters_free(&codecpar_);
+  if (codecpar_) {
+    detail::get_container_ops().free_codec_parameters(codecpar_);
+  }
 }
 
 template <MediaType media>
 std::string Codec<media>::get_name() const {
-  return std::string(avcodec_get_name(codecpar_->codec_id));
+  return props_.name;
 }
 
 template <MediaType media>
 int64_t Codec<media>::get_bit_rate() const {
-  return codecpar_->bit_rate;
+  return props_.bit_rate;
 }
 
 template <MediaType media>
 int Codec<media>::get_bits_per_sample() const {
-  return codecpar_->bits_per_raw_sample;
+  return props_.bits_per_sample;
 }
 
 template <MediaType media>
 int Codec<media>::get_width() const
   requires(media == MediaType::Video || media == MediaType::Image)
 {
-  return codecpar_->width;
+  return props_.width;
 }
 
 template <MediaType media>
 int Codec<media>::get_height() const
   requires(media == MediaType::Video || media == MediaType::Image)
 {
-  return codecpar_->height;
+  return props_.height;
 }
 
 template <MediaType media>
 int Codec<media>::get_sample_rate() const
   requires(media == MediaType::Audio)
 {
-  return codecpar_->sample_rate;
+  return props_.sample_rate;
 }
 
 template <MediaType media>
 int Codec<media>::get_num_channels() const
   requires(media == MediaType::Audio)
 {
-  return GET_NUM_CHANNELS(codecpar_);
+  return props_.num_channels;
 }
 
 template <MediaType media>
 std::string Codec<media>::get_channel_layout() const
   requires(media == MediaType::Audio)
 {
-  return GET_CHANNEL_LAYOUT_STRING(codecpar_);
+  return props_.channel_layout;
 }
 
 template <MediaType media>
 std::string Codec<media>::get_sample_fmt() const
   requires(media == MediaType::Audio)
 {
-  const char* p = av_get_sample_fmt_name((AVSampleFormat)(codecpar_->format));
-  if (p) {
-    return std::string(p);
-  }
-  return "none";
+  return props_.sample_fmt;
 }
 
 template <MediaType media>
 CodecID Codec<media>::get_codec_id() const {
-  switch (codecpar_->codec_id) {
-    case AV_CODEC_ID_MPEG1VIDEO:
-      return CodecID::MPEG1VIDEO;
-    case AV_CODEC_ID_MPEG2VIDEO:
-      return CodecID::MPEG2VIDEO;
-    case AV_CODEC_ID_MPEG4:
-      return CodecID::MPEG4;
-
-    case AV_CODEC_ID_WMV3:
-      return CodecID::WMV3;
-    case AV_CODEC_ID_VC1:
-      return CodecID::VC1;
-    case AV_CODEC_ID_H264:
-      return CodecID::H264;
-    case AV_CODEC_ID_HEVC:
-      return CodecID::HEVC;
-    case AV_CODEC_ID_VP8:
-      return CodecID::VP8;
-    case AV_CODEC_ID_VP9:
-      return CodecID::VP9;
-    case AV_CODEC_ID_MJPEG:
-      return CodecID::MJPEG;
-    case AV_CODEC_ID_AV1:
-      return CodecID::AV1;
-    default:
-      return CodecID::Unknown;
-  }
+  return props_.codec_id;
 }
 
 template <MediaType media>
 std::string Codec<media>::get_pix_fmt() const
   requires(media == MediaType::Video || media == MediaType::Image)
 {
-  return av_get_pix_fmt_name((AVPixelFormat)(codecpar_->format));
+  return props_.pix_fmt;
 }
 
 template <MediaType media>
 Rational Codec<media>::get_sample_aspect_ratio() const
   requires(media == MediaType::Video || media == MediaType::Image)
 {
-  return detail::from_av(codecpar_->sample_aspect_ratio);
-}
-
-template <MediaType media>
-const AVCodecParameters* Codec<media>::get_parameters() const {
-  return codecpar_;
+  return props_.sample_aspect_ratio;
 }
 
 template <MediaType media>
 Rational Codec<media>::get_time_base() const {
-  return time_base_;
+  return props_.time_base;
 }
 
 template <MediaType media>
 Rational Codec<media>::get_frame_rate() const {
-  return frame_rate_;
+  return props_.frame_rate;
 }
 
 template class Codec<MediaType::Audio>;

@@ -10,6 +10,7 @@
 #include <libspdl/core/decoder.h>
 #include <libspdl/core/demuxing.h>
 #include <libspdl/core/frames.h>
+#include <libspdl/core/packet_utils.h>
 #include <libspdl/core/packets.h>
 #include <libspdl/core/types.h>
 #include <libspdl/core/utils.h>
@@ -46,7 +47,7 @@ TEST(SmokeTest, DecodeAudio) {
   auto codec = demuxer->get_default_codec<MediaType::Audio>();
   auto packets = demuxer->demux_window<MediaType::Audio>();
   ASSERT_NE(packets, nullptr);
-  EXPECT_GT(packets->pkts.get_packets().size(), 0);
+  EXPECT_GT(packets->pkts.size(), 0);
 
   Decoder<MediaType::Audio> decoder(codec, std::nullopt, std::nullopt);
   auto frames = decoder.decode_packets(std::move(packets));
@@ -68,7 +69,7 @@ TEST(SmokeTest, DecodeImage) {
   auto codec = demuxer->get_default_codec<MediaType::Image>();
   auto packets = demuxer->demux_window<MediaType::Image>();
   ASSERT_NE(packets, nullptr);
-  EXPECT_GT(packets->pkts.get_packets().size(), 0);
+  EXPECT_GT(packets->pkts.size(), 0);
 
   Decoder<MediaType::Image> decoder(codec, std::nullopt, std::nullopt);
   auto frames = decoder.decode_packets(std::move(packets));
@@ -90,7 +91,7 @@ TEST(SmokeTest, DecodeVideo) {
   auto codec = demuxer->get_default_codec<MediaType::Video>();
   auto packets = demuxer->demux_window<MediaType::Video>();
   ASSERT_NE(packets, nullptr);
-  EXPECT_GT(packets->pkts.get_packets().size(), 0);
+  EXPECT_GT(packets->pkts.size(), 0);
 
   Decoder<MediaType::Video> decoder(codec, std::nullopt, std::nullopt);
   auto frames = decoder.decode_packets(std::move(packets));
@@ -113,7 +114,7 @@ TEST(SmokeTest, DecodeAudioWithFormatFilter) {
   auto codec = demuxer->get_default_codec<MediaType::Audio>();
   auto packets = demuxer->demux_window<MediaType::Audio>();
   ASSERT_NE(packets, nullptr);
-  EXPECT_GT(packets->pkts.get_packets().size(), 0);
+  EXPECT_GT(packets->pkts.size(), 0);
 
   // Construct proper filter graph with abuffer source and abuffersink
   std::string abuffer = fmt::format(
@@ -146,7 +147,7 @@ TEST(SmokeTest, DecodeVideoWithFormatFilter) {
   auto codec = demuxer->get_default_codec<MediaType::Video>();
   auto packets = demuxer->demux_window<MediaType::Video>();
   ASSERT_NE(packets, nullptr);
-  EXPECT_GT(packets->pkts.get_packets().size(), 0);
+  EXPECT_GT(packets->pkts.size(), 0);
 
   // Construct proper filter graph with buffer source and buffersink
   auto sar = codec.get_sample_aspect_ratio();
@@ -182,7 +183,7 @@ TEST(SmokeTest, DecodeImageWithFormatFilter) {
   auto codec = demuxer->get_default_codec<MediaType::Image>();
   auto packets = demuxer->demux_window<MediaType::Image>();
   ASSERT_NE(packets, nullptr);
-  EXPECT_GT(packets->pkts.get_packets().size(), 0);
+  EXPECT_GT(packets->pkts.size(), 0);
 
   // Construct proper filter graph with buffer source and buffersink
   auto sar = codec.get_sample_aspect_ratio();
@@ -218,7 +219,7 @@ TEST(SmokeTest, DecodeVideoWithChainedFilters) {
   auto codec = demuxer->get_default_codec<MediaType::Video>();
   auto packets = demuxer->demux_window<MediaType::Video>();
   ASSERT_NE(packets, nullptr);
-  EXPECT_GT(packets->pkts.get_packets().size(), 0);
+  EXPECT_GT(packets->pkts.size(), 0);
 
   // Construct proper filter graph with buffer source, chained filters, and
   // buffersink
@@ -254,7 +255,7 @@ TEST(SmokeTest, DecodeVideoFromSerializedView) {
   auto codec = demuxer->get_default_codec<MediaType::Video>();
   auto packets = demuxer->demux_window<MediaType::Video>();
   ASSERT_NE(packets, nullptr);
-  EXPECT_GT(packets->pkts.get_packets().size(), 0);
+  EXPECT_GT(packets->pkts.size(), 0);
 
   // Serialize, then decode (a) the original packets and (b) packets restored as
   // a zero-copy view into the serialized buffer. Both must decode identically.

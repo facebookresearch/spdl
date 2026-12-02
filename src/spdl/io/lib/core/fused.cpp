@@ -12,6 +12,7 @@
 #include <libspdl/core/conversion.h>
 #include <libspdl/core/decoder.h>
 #include <libspdl/core/demuxing.h>
+#include <libspdl/core/packet_utils.h>
 #include <libspdl/core/rational_utils.h>
 
 #include <fmt/format.h>

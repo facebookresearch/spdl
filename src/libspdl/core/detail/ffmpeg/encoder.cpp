@@ -10,6 +10,7 @@
 
 #include <libspdl/core/generator.h>
 #include "libspdl/core/detail/ffmpeg/compat.h"
+#include "libspdl/core/detail/ffmpeg/containers.h"
 #include "libspdl/core/detail/ffmpeg/ctx_utils.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
 #include "libspdl/core/detail/ffmpeg/rational.h"
@@ -634,7 +635,7 @@ PacketsPtr<media> EncoderImpl<media>::encode(const FramesPtr<media>&& frames) {
       frames->get_id(), stream_index_, from_av(codec_ctx_->time_base));
   auto encoding = _encode(codec_ctx_.get(), frames->get_frames(), false);
   while (encoding) {
-    ret->pkts.push(encoding().release());
+    detail::push_packet(ret->pkts, encoding().release());
   }
   return ret;
 }
@@ -646,7 +647,7 @@ PacketsPtr<media> EncoderImpl<media>::flush() {
   std::vector<AVFrame*> dummy{};
   auto encoding = _encode(codec_ctx_.get(), dummy, true);
   while (encoding) {
-    ret->pkts.push(encoding().release());
+    detail::push_packet(ret->pkts, encoding().release());
   }
   return ret;
 }
