@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <utility>
 
-#define MAX(x, y) ((x) > (y) ? (x) : (y))
 #define CLOCKRATE 1
 
 using spdl::core::is_within_window;
@@ -147,6 +146,13 @@ CUvideoparserPtr get_parser(
   return CUvideoparserPtr{parser};
 }
 
+// Decoders are not reconfigurable across codecs, chroma formats and bit depths.
+bool is_same_kind(const CUVIDDECODECREATEINFO& info, const CUVIDEOFORMAT& fmt) {
+  return info.CodecType == fmt.codec &&
+      info.ChromaFormat == fmt.chroma_format &&
+      info.bitDepthMinus8 == fmt.bit_depth_luma_minus8;
+}
+
 enum RECON { RETAIN, RECONFIGURE, RECREATE };
 
 inline RECON update_type(
@@ -266,6 +272,14 @@ void NvDecDecoderCore::release_device_resources_in_context() noexcept {
 
 void NvDecDecoderCore::abandon_device_resources() noexcept {
   mapped_frames_.abandon();
+  for (auto& c : cached_parsers_) {
+    (void)c.parser.release();
+  }
+  for (auto& c : cached_decoders_) {
+    (void)c.decoder.release();
+  }
+  cached_parsers_.clear();
+  cached_decoders_.clear();
   (void)frame_buffer_.release();
   (void)parser_.release();
   (void)decoder_.release();
@@ -275,6 +289,8 @@ void NvDecDecoderCore::abandon_device_resources() noexcept {
 
 void NvDecDecoderCore::release_device_resources() noexcept {
   mapped_frames_.release();
+  cached_parsers_.clear();
+  cached_decoders_.clear();
   frame_buffer_.reset();
   parser_.reset();
   decoder_.reset();
@@ -389,13 +405,8 @@ void NvDecDecoderCore::init_decoder(
   }
   auto cdc = convert_codec_id(codec.get_codec_id());
   if (!parser_ || codec_ != cdc) {
-    VLOG(9) << "initializing parser";
-    codec_ = cdc;
     mapped_frames_.unmap_all();
-    parser_ = get_parser(this, codec_, options_.max_display_delay);
-    decoder_ = nullptr;
-    decoder_param_.ulMaxHeight = 720;
-    decoder_param_.ulMaxWidth = 1280;
+    switch_parser(cdc);
   }
 
   src_width_ = codec.get_width();
@@ -466,10 +477,21 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
             get_surface_format_name(output_fmt)));
   }
 
-  unsigned long max_width =
-      MAX(video_fmt->coded_width, decoder_param_.ulMaxWidth);
-  unsigned long max_height =
-      MAX(video_fmt->coded_height, decoder_param_.ulMaxHeight);
+  if (!decoder_ || !is_same_kind(decoder_param_, *video_fmt)) {
+    mapped_frames_.unmap_all();
+    switch_decoder(*video_fmt);
+  }
+
+  // A new decoder is created large enough for the streams of typical sizes,
+  // so that later size changes are reconfigurations.
+  unsigned long max_width = std::max<unsigned long>(
+      video_fmt->coded_width,
+      decoder_ ? decoder_param_.ulMaxWidth
+               : std::min(options_.decoder_max_width, caps.nMaxWidth));
+  unsigned long max_height = std::max<unsigned long>(
+      video_fmt->coded_height,
+      decoder_ ? decoder_param_.ulMaxHeight
+               : std::min(options_.decoder_max_height, caps.nMaxHeight));
 
   // Get parameters for creating decoder.
   auto new_decoder_param = get_create_info(
@@ -486,10 +508,10 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
   VLOG(5) << print(&new_decoder_param);
 
   // Update decoder
-  auto ret = [&]() -> unsigned long {
+  [&]() {
     if (!decoder_) {
       decoder_.reset(get_decoder(&new_decoder_param));
-      return new_decoder_param.ulNumDecodeSurfaces;
+      return;
     }
     switch (update_type(decoder_param_, new_decoder_param)) {
       case RETAIN:
@@ -503,14 +525,74 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
         decoder_.reset(get_decoder(&new_decoder_param));
         break;
     }
-    auto prev_num_surfs = decoder_param_.ulNumDecodeSurfaces;
-    return prev_num_surfs == new_decoder_param.ulNumDecodeSurfaces
-        ? 1
-        : new_decoder_param.ulNumDecodeSurfaces;
   }();
   decoder_param_ = new_decoder_param;
 
-  return (int)ret;
+  // Tell the parser the number of decode surfaces only when it changes.
+  if (parser_num_decode_surfaces_ == new_decoder_param.ulNumDecodeSurfaces) {
+    return 1;
+  }
+  parser_num_decode_surfaces_ = new_decoder_param.ulNumDecodeSurfaces;
+  return (int)parser_num_decode_surfaces_;
+}
+
+void NvDecDecoderCore::switch_parser(cudaVideoCodec codec) {
+  auto it = std::find_if(
+      cached_parsers_.begin(), cached_parsers_.end(), [&](const auto& c) {
+        return c.codec == codec;
+      });
+  CachedParser next{codec, nullptr, 1};
+  if (it != cached_parsers_.end()) {
+    next = std::move(*it);
+    cached_parsers_.erase(it);
+  }
+  if (parser_) {
+    // Drop the frames of an unfinished stream, so that they do not come out
+    // when the parser is reused.
+    {
+      const bool callbacks_were_disabled = std::exchange(cb_disabled_, true);
+      const BoolRestorer restore_callbacks{
+          cb_disabled_, callbacks_were_disabled};
+      CUVIDSOURCEDATAPACKET eos{.flags = CUVID_PKT_ENDOFSTREAM};
+      CHECK_CU(
+          cuvidParseVideoData(parser_.get(), &eos),
+          "Failed to flush the parser.");
+    }
+    cached_parsers_.push_front(
+        {codec_, std::move(parser_), parser_num_decode_surfaces_});
+    while (cached_parsers_.size() >=
+           std::max(options_.max_cached_decoders, 1u)) {
+      cached_parsers_.pop_back();
+    }
+  }
+  codec_ = codec;
+  if (!next.parser) {
+    VLOG(9) << "initializing parser";
+    next.parser = get_parser(this, codec, options_.max_display_delay);
+  }
+  parser_ = std::move(next.parser);
+  parser_num_decode_surfaces_ = next.num_decode_surfaces;
+}
+
+void NvDecDecoderCore::switch_decoder(const CUVIDEOFORMAT& fmt) {
+  auto it = std::find_if(
+      cached_decoders_.begin(), cached_decoders_.end(), [&](const auto& c) {
+        return is_same_kind(c.param, fmt);
+      });
+  CachedDecoder next{nullptr, {}};
+  if (it != cached_decoders_.end()) {
+    next = std::move(*it);
+    cached_decoders_.erase(it);
+  }
+  if (decoder_) {
+    cached_decoders_.push_front({std::move(decoder_), decoder_param_});
+    while (cached_decoders_.size() >=
+           std::max(options_.max_cached_decoders, 1u)) {
+      cached_decoders_.pop_back();
+    }
+  }
+  decoder_ = std::move(next.decoder);
+  decoder_param_ = next.param;
 }
 
 int NvDecDecoderCore::handle_decode_picture(CUVIDPICPARAMS* pic_params) {
@@ -707,6 +789,26 @@ void NvDecDecoderCore::rethrow_callback_error() {
   }
 }
 
+void NvDecDecoderCore::abort_stream() noexcept {
+  frame_buffer_.reset();
+  time_window_ = std::nullopt;
+  try {
+    reset();
+    mapped_frames_.unmap_all();
+    return;
+  } catch (const std::exception& e) {
+    LOG(WARNING) << "Failed to reset the NVDEC decoder after an error. "
+                 << "Discarding its parser and decoder: " << e.what();
+  }
+  // The state of the parser and decoder is unknown. Destroy them, so that the
+  // next stream creates new ones. Cached ones of other formats are kept.
+  mapped_frames_.release();
+  parser_.reset();
+  parser_num_decode_surfaces_ = 1;
+  decoder_.reset();
+  decoder_param_ = {};
+}
+
 void NvDecDecoderCore::reset() {
   if (initialization_failed_) {
     return;
@@ -797,10 +899,16 @@ CUDABuffer NvDecDecoderCore::decode_packets(
   init_buffer(std::max<size_t>(count_frames(*packets), 1), format, true);
   time_window_ = packets->timestamp;
 
-  for (auto pkt : packets->pkts.iter_data()) {
-    decode_packet(pkt);
+  try {
+    for (auto pkt : packets->pkts.iter_data()) {
+      decode_packet(pkt);
+    }
+    flush();
+  } catch (...) {
+    // Leave the parser and decoder reusable for the next stream.
+    abort_stream();
+    throw;
   }
-  flush();
 
   // Retrieve the buffer from FrameBuffer
   if (frame_buffer_->empty()) {
