@@ -151,7 +151,7 @@ Generator<RawPacketData> PacketSeries::iter_data() const {
     co_return;
   }
   const auto get_packet_data = detail::get_container_ops().get_packet_data;
-  // Fetch the data in chunks, so that the call into the FFmpeg layer is
+  // Fetch the data in chunks, so that the call into libspdl_ffmpeg is
   // amortized without allocating a buffer for all the packets.
   std::array<RawPacketData, 32> chunk{};
   for (size_t i = 0; i < container_.size(); i += chunk.size()) {

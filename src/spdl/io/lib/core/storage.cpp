@@ -16,6 +16,7 @@
 namespace nb = nanobind;
 
 namespace spdl::core {
+namespace ext {
 void register_storage(nb::module_& m) {
   nb::class_<CPUStorage>(
       m,
@@ -30,4 +31,5 @@ void register_storage(nb::module_& m) {
       nb::arg("size"));
 }
 
+} // namespace ext
 } // namespace spdl::core

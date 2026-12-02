@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#include <libspdl/core/frames.h>
+#include <libspdl/ffmpeg/frames.h>
 
 #include <gtest/gtest.h>
 

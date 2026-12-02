@@ -8,12 +8,12 @@
 
 #include "register_spdl_core_extensions.h"
 
-#include <libspdl/core/packet_utils.h>
+#include "memoryview_utils.h"
+#include "spdl/io/lib/core/ffmpeg_hooks.h"
+
 #include <libspdl/core/packets.h>
 #include <libspdl/core/rational_utils.h>
 #include <libspdl/core/types.h>
-
-#include "memoryview_utils.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -25,11 +25,81 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
+#include <atomic>
+#include <stdexcept>
+#include <string>
+
 namespace nb = nanobind;
 
-namespace spdl::core {
+namespace spdl::core::ext {
 
 namespace {
+struct FFmpegExtension {
+  std::atomic<const FFmpegHooks*> hooks{nullptr};
+  // The package whose loader imports `_spdl_ffmpeg`.
+  std::string loader_module;
+};
+
+FFmpegExtension& ffmpeg_extension() {
+  static FFmpegExtension ext;
+  return ext;
+}
+
+// Packets can exist without `_spdl_ffmpeg` being loaded in this process,
+// for example when they are restored from pickled bytes. Load the extension,
+// which registers the hooks.
+const FFmpegHooks& get_ffmpeg_hooks() {
+  auto& ext = ffmpeg_extension();
+  if (const auto* hooks = ext.hooks.load(std::memory_order_acquire)) {
+    return *hooks;
+  }
+  {
+    nb::gil_scoped_acquire g;
+    if (!ext.loader_module.empty()) {
+      nb::module_::import_(ext.loader_module.c_str()).attr("_import_libspdl")();
+    }
+  }
+  const auto* hooks = ext.hooks.load(std::memory_order_acquire);
+  if (!hooks) {
+    throw std::runtime_error("_spdl_ffmpeg is not loaded.");
+  }
+  return *hooks;
+}
+
+template <MediaType media>
+const PacketsHooks<media>& hooks() {
+  const auto& h = get_ffmpeg_hooks();
+  if constexpr (media == MediaType::Audio) {
+    return h.audio;
+  } else if constexpr (media == MediaType::Video) {
+    return h.video;
+  } else {
+    return h.image;
+  }
+}
+
+template <MediaType media>
+std::vector<double> get_timestamps(
+    const Packets<media>& packets,
+    bool raw = false) {
+  return hooks<media>().get_timestamps(packets, raw);
+}
+
+template <MediaType media>
+std::vector<uint8_t> serialize_packets(const Packets<media>& packets) {
+  return hooks<media>().serialize(packets);
+}
+
+template <MediaType media>
+PacketsPtr<media> deserialize_packets(const std::vector<uint8_t>& data) {
+  return hooks<media>().deserialize(data);
+}
+
+template <MediaType media>
+PacketsPtr<media> deserialize_packets_view(const uint8_t* data, size_t size) {
+  return hooks<media>().deserialize_view(data, size);
+}
+
 template <MediaType media>
 std::string get_summary(const Codec<media>& c) {
   std::vector<std::string> p;
@@ -76,6 +146,20 @@ size_t num_packets(const Packets<media>& packets) {
 } // namespace
 
 void register_packets(nb::module_& m) {
+  // `_spdl_ffmpeg` in the same package registers the hooks.
+  auto name = nb::cast<std::string>(m.attr("__name__"));
+  if (auto pos = name.rfind('.'); pos != std::string::npos) {
+    ffmpeg_extension().loader_module = name.substr(0, pos);
+  }
+  m.def(
+      "_set_ffmpeg_hooks",
+      [](const nb::capsule& capsule) {
+        ffmpeg_extension().hooks.store(
+            static_cast<const FFmpegHooks*>(capsule.data(kFFmpegHooksCapsule)),
+            std::memory_order_release);
+      },
+      nb::arg("hooks"));
+
   nb::class_<AudioPackets>(
       m,
       "AudioPackets",
@@ -365,14 +449,6 @@ void register_packets(nb::module_& m) {
           "Returns:\n"
           "    A clone of the packets.");
 
-  m.def(
-      "_extract_packets_at_indices",
-      &extract_packets_at_indices,
-      nb::call_guard<nb::gil_scoped_release>(),
-      nb::arg("packets"),
-      nb::arg("indices"),
-      nb::arg("h264_idr_split") = true);
-
   nb::class_<ImagePackets>(
       m,
       "ImagePackets",
@@ -477,4 +553,4 @@ void register_packets(nb::module_& m) {
           "Returns:\n"
           "    A clone of the packets.");
 }
-} // namespace spdl::core
+} // namespace spdl::core::ext

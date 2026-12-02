@@ -55,6 +55,7 @@ nb::dict get_array_interface(CPUBuffer& b) {
 }
 } // namespace
 
+namespace ext {
 void register_buffers(nb::module_& m) {
   nb::class_<CPUBuffer>(
       m,
@@ -67,4 +68,5 @@ void register_buffers(nb::module_& m) {
           [](CPUBuffer& self) { return get_array_interface(self); },
           "See https://numpy.org/doc/stable/reference/arrays.interface.html.");
 }
+} // namespace ext
 } // namespace spdl::core

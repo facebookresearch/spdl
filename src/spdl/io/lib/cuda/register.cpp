@@ -13,9 +13,26 @@
 #include "register_spdl_cuda_extensions.h"
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/string.h>
+
+#include <string>
+
+namespace nb = nanobind;
 
 namespace {
+// The types shared with `_spdl_ffmpeg`, such as buffers and packets,
+// are registered by the sibling `_spdl_core` extension.
+void import_core_types(nb::module_& m) {
+  auto name = nb::cast<std::string>(m.attr("__name__"));
+  auto pos = name.rfind('.');
+  nb::module_::import_((pos == std::string::npos
+                            ? std::string{"_spdl_core"}
+                            : name.substr(0, pos) + "._spdl_core")
+                           .c_str());
+}
+
 NB_MODULE(SPDL_CUDA_EXT_NAME, m) {
+  import_core_types(m);
   spdl::cuda::register_types(m);
   spdl::cuda::register_buffers(m);
   spdl::cuda::register_decoding_nvdec(m);

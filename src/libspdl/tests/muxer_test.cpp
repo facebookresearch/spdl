@@ -6,9 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#include "libspdl/core/detail/ffmpeg/compat.h"
-#include "libspdl/core/detail/ffmpeg/ctx_utils.h"
-#include "libspdl/core/detail/ffmpeg/wrappers.h"
+#include "libspdl/ffmpeg/detail/compat.h"
+#include "libspdl/ffmpeg/detail/ctx_utils.h"
+#include "libspdl/ffmpeg/detail/wrappers.h"
 
 #include <glog/logging.h>
 #include <gtest/gtest.h>

@@ -23,14 +23,14 @@ void set_container_ops(const ContainerOps* ops) {
           expected, ops, std::memory_order_acq_rel) &&
       expected != ops) {
     SPDL_FAIL_INTERNAL(
-        "The containers are already bound to a different FFmpeg layer.");
+        "The containers are already bound to a different libspdl_ffmpeg.");
   }
 }
 
 const ContainerOps& get_container_ops() {
   const auto* ops = container_ops.load(std::memory_order_acquire);
   if (!ops) {
-    SPDL_FAIL_INTERNAL("The FFmpeg layer has not been loaded.");
+    SPDL_FAIL_INTERNAL("libspdl_ffmpeg has not been loaded.");
   }
   return *ops;
 }

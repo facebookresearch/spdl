@@ -8,7 +8,7 @@
 
 #include <libspdl/core/codec.h>
 
-#include "libspdl/core/detail/ffmpeg/containers.h"
+#include "libspdl/ffmpeg/detail/containers.h"
 
 #include <gtest/gtest.h>
 

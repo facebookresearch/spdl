@@ -17,6 +17,7 @@ Usage:
 """
 
 import argparse
+import importlib
 import re
 from pathlib import Path
 from types import ModuleType
@@ -99,6 +100,7 @@ def run(output_dir: Path) -> None:
     modules = [
         (core.module, "_libspdl"),
         (cuda.module, "_libspdl_cuda"),
+        (importlib.import_module("spdl.io.lib._spdl_core"), "_spdl_core"),
         (_archive, "_archive"),
         (_wav, "_wav"),
     ]

@@ -28,7 +28,7 @@ struct ContainerAccess;
 ///
 /// This class is primarily intended to carry information about codecs for
 /// decoding operations, as AVCodecParameters is required when creating
-/// decoders. Codec objects are created by the FFmpeg layer (for example by
+/// decoders. Codec objects are created by libspdl_ffmpeg (for example by
 /// demuxers), which also manages the underlying codec parameters.
 template <MediaType media>
 class Codec {
@@ -54,7 +54,7 @@ class Codec {
     Rational sample_aspect_ratio{};
   };
 
-  // Opaque to the core library. Owned through the FFmpeg layer.
+  // Opaque to libspdl_core. Owned through libspdl_ffmpeg.
   AVCodecParameters* codecpar_ = nullptr;
   Properties props_{};
 

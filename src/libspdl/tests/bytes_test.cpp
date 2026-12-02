@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#include "libspdl/core/detail/bytes.h"
+#include "libspdl/ffmpeg/detail/bytes.h"
 
 #include <gtest/gtest.h>
 

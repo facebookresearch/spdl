@@ -20,10 +20,10 @@ namespace spdl::core::detail {
 
 // Operations on the FFmpeg objects held by `PacketSeries` and `Codec`.
 //
-// This library does not link FFmpeg. The FFmpeg layer registers the
+// libspdl_core does not link FFmpeg. libspdl_ffmpeg registers the
 // implementations before it creates the first container holding FFmpeg
 // objects, so they are available whenever a container has something to
-// operate on. One process uses one FFmpeg layer.
+// operate on. One process uses one libspdl_ffmpeg.
 struct ContainerOps {
   // Release `num_packets` packets. Called once per series.
   void (*free_packets)(AVPacket* const* packets, size_t num_packets) noexcept;

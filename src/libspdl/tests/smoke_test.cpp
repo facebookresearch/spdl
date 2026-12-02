@@ -6,14 +6,14 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#include <libspdl/core/conversion.h>
-#include <libspdl/core/decoder.h>
-#include <libspdl/core/demuxing.h>
-#include <libspdl/core/frames.h>
-#include <libspdl/core/packet_utils.h>
 #include <libspdl/core/packets.h>
 #include <libspdl/core/types.h>
-#include <libspdl/core/utils.h>
+#include <libspdl/ffmpeg/conversion.h>
+#include <libspdl/ffmpeg/decoder.h>
+#include <libspdl/ffmpeg/demuxing.h>
+#include <libspdl/ffmpeg/frames.h>
+#include <libspdl/ffmpeg/packet_utils.h>
+#include <libspdl/ffmpeg/utils.h>
 
 #include <gtest/gtest.h>
 

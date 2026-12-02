@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#include "libspdl/core/detail/ffmpeg/encoder.h"
+#include "libspdl/ffmpeg/detail/encoder.h"
 
 #include <gtest/gtest.h>
 

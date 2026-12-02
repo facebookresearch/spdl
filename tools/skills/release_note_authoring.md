@@ -110,7 +110,7 @@ For every PR NOT already tagged `[BC-Breaking]`, examine the diff to check for B
 - Removing symbols from `__all__`
 
 **C++ (`src/libspdl/`):**
-- Functions and classes declared in non-`detail` headers (e.g., `src/libspdl/core/decoder.h`)
+- Functions and classes declared in non-`detail` headers (e.g., `src/libspdl/ffmpeg/decoder.h`)
 - Changes to function signatures, removed functions, changed return types
 
 #### What is NOT BC-breaking

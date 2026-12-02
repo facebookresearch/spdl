@@ -1,0 +1,56 @@
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#include "register_spdl_ffmpeg_extensions.h"
+
+#include "spdl/io/lib/core/ffmpeg_hooks.h"
+
+#include <libspdl/core/packets.h>
+#include <libspdl/ffmpeg/packet_utils.h>
+
+#include <nanobind/nanobind.h>
+#include <nanobind/stl/tuple.h>
+#include <nanobind/stl/unique_ptr.h>
+#include <nanobind/stl/vector.h>
+
+namespace nb = nanobind;
+
+namespace spdl::core {
+namespace {
+template <MediaType media>
+constexpr ext::PacketsHooks<media> packets_hooks() {
+  return {
+      .serialize = &serialize_packets<media>,
+      .deserialize = &deserialize_packets<media>,
+      .deserialize_view = &deserialize_packets_view<media>,
+      .get_timestamps = &get_timestamps<media>,
+  };
+}
+
+constexpr ext::FFmpegHooks ffmpeg_hooks{
+    .audio = packets_hooks<MediaType::Audio>(),
+    .video = packets_hooks<MediaType::Video>(),
+    .image = packets_hooks<MediaType::Image>(),
+};
+} // namespace
+
+void register_packets(nb::module_& m, nb::module_& core) {
+  // The packets classes are registered by `_spdl_core`.
+  // Provide the operations that need FFmpeg to it.
+  core.attr("_set_ffmpeg_hooks")(
+      nb::capsule(&ffmpeg_hooks, ext::kFFmpegHooksCapsule));
+
+  m.def(
+      "_extract_packets_at_indices",
+      &extract_packets_at_indices,
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("packets"),
+      nb::arg("indices"),
+      nb::arg("h264_idr_split") = true);
+}
+} // namespace spdl::core

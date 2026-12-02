@@ -28,14 +28,14 @@ for transcoding workflows.
 
 | Stage | Header | Description |
 |-------|--------|-------------|
-| Adaptor | `core/adaptor.h` | Pluggable data sources (file, memory, custom) |
-| Demuxer | `core/demuxing.h` | Extracts compressed packets from containers |
+| Adaptor | `ffmpeg/adaptor.h` | Pluggable data sources (file, memory, custom) |
+| Demuxer | `ffmpeg/demuxing.h` | Extracts compressed packets from containers |
 | Packets | `core/packets.h` | Type-safe compressed packet containers |
-| Decoder | `core/decoder.h` | Converts packets to raw frames (CPU or NVDEC) |
-| Frames | `core/frames.h` | Decoded frame containers with media-specific accessors |
-| FilterGraph | `core/filter_graph.h` | FFmpeg filter chain processing |
-| Encoder | `core/encoder.h` | Compresses frames back to packets |
-| Muxer | `core/muxer.h` | Writes packets to output containers |
+| Decoder | `ffmpeg/decoder.h` | Converts packets to raw frames (CPU or NVDEC) |
+| Frames | `ffmpeg/frames.h` | Decoded frame containers with media-specific accessors |
+| FilterGraph | `ffmpeg/filter_graph.h` | FFmpeg filter chain processing |
+| Encoder | `ffmpeg/encoder.h` | Compresses frames back to packets |
+| Muxer | `ffmpeg/muxer.h` | Writes packets to output containers |
 | Buffer | `core/buffer.h`, `cuda/buffer.h` | Contiguous N-D arrays (CPU or GPU) |
 
 ### Streaming support
@@ -48,11 +48,14 @@ without buffering entire files in memory.
 
 ```
 libspdl/
-  core/            CPU-side functionality, FFmpeg abstraction
+  core/            libspdl_core: FFmpeg-independent types (packets, codecs,
+                   buffers) and utilities, shared by all the libraries below.
     detail/        Internal implementation (not part of the public API)
-      ffmpeg/      RAII wrappers around FFmpeg C structs
+  ffmpeg/          libspdl_ffmpeg: demuxing, decoding, filtering, encoding and
+                   muxing with FFmpeg. Built once per FFmpeg version.
+    detail/        RAII wrappers around FFmpeg C structs and other internals
     adaptor/       Data source abstraction
-  cuda/            GPU acceleration (CUDA, NVDEC, NVJPEG)
+  cuda/            libspdl_cuda: GPU acceleration (CUDA, NVDEC, NVJPEG)
     detail/        Internal CUDA implementation
     nvjpeg/        NVIDIA JPEG decoder
   tests/           Tests and test data generation
@@ -111,9 +114,9 @@ before inserting, preventing duplicate entries.
 ## Quick start
 
 ```cpp
-#include <libspdl/core/demuxing.h>
-#include <libspdl/core/decoder.h>
-#include <libspdl/core/conversion.h>
+#include <libspdl/ffmpeg/demuxing.h>
+#include <libspdl/ffmpeg/decoder.h>
+#include <libspdl/ffmpeg/conversion.h>
 
 using namespace spdl::core;
 
