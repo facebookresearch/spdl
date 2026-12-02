@@ -280,7 +280,8 @@ PacketsPtr<media> DemuxerImpl::demux_window(
     seek_time = std::get<0>(*window);
   }
 
-  auto filter = bsf ? std::optional<BSFImpl>{BSFImpl{*bsf, stream->codecpar}}
+  auto filter = bsf ? std::optional<BSFImpl>{BSFImpl{
+                          *bsf, stream->codecpar, stream->time_base}}
                     : std::nullopt;
 
   auto ret = std::make_unique<Packets<media>>(

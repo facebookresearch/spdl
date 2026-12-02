@@ -12,13 +12,17 @@
 
 #include "libspdl/ffmpeg/detail/bsf.h"
 #include "libspdl/ffmpeg/detail/containers.h"
+#include "libspdl/ffmpeg/detail/rational.h"
 
 namespace spdl::core {
 
 template <MediaType media>
 BSF<media>::BSF(const Codec<media>& codec, const std::string& bsf)
     : pImpl_(
-          std::make_unique<detail::BSFImpl>(bsf, detail::get_codecpar(codec))),
+          std::make_unique<detail::BSFImpl>(
+              bsf,
+              detail::get_codecpar(codec),
+              detail::to_av(codec.get_time_base()))),
       time_base_(codec.get_time_base()),
       frame_rate_(codec.get_frame_rate()) {}
 

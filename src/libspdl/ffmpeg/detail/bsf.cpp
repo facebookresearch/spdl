@@ -18,7 +18,8 @@ namespace spdl::core::detail {
 namespace {
 AVBSFContextPtr init_bsf(
     const std::string& name,
-    const AVCodecParameters* codec_par) {
+    const AVCodecParameters* codec_par,
+    AVRational time_base) {
   TRACE_EVENT("demuxing", "init_bsf");
   AVBSFContext* p = nullptr;
   CHECK_AVERROR(
@@ -27,6 +28,9 @@ AVBSFContextPtr init_bsf(
   CHECK_AVERROR(
       avcodec_parameters_copy(p->par_in, codec_par),
       "Failed to copy codec parameter.")
+  // Without it, the output time base (and so that of the filtered packets)
+  // is 0/0.
+  p->time_base_in = time_base;
   CHECK_AVERROR(av_bsf_init(p), "Failed to initialize AVBSFContext..")
   return bsf_ctx;
 }
@@ -60,8 +64,11 @@ Generator<AVPacket*> stream_packets(
 
 } // namespace
 
-BSFImpl::BSFImpl(const std::string& name, const AVCodecParameters* codec_par)
-    : bsf_ctx_(init_bsf(name, codec_par)) {}
+BSFImpl::BSFImpl(
+    const std::string& name,
+    const AVCodecParameters* codec_par,
+    AVRational time_base)
+    : bsf_ctx_(init_bsf(name, codec_par, time_base)) {}
 
 AVCodecParameters* BSFImpl::get_output_codec_par() {
   return bsf_ctx_->par_out;
