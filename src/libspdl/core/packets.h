@@ -74,11 +74,11 @@ struct RawPacketData {
 ///
 /// PacketSeries manages the lifetime of FFmpeg AVPacket pointers,
 /// providing safe access to compressed media data. The packets are created
-/// and released by the FFmpeg layer.
+/// and released by libspdl_ffmpeg.
 class PacketSeries {
   friend struct detail::ContainerAccess;
 
-  // Opaque to the core library. Owned through the FFmpeg layer.
+  // Opaque to libspdl_core. Owned through libspdl_ffmpeg.
   std::vector<AVPacket*> container_ = {};
 
  public:

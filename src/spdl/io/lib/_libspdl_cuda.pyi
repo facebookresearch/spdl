@@ -17,7 +17,7 @@ from typing import Annotated, overload
 
 from numpy.typing import NDArray
 
-import spdl.io.lib._libspdl
+import spdl.io.lib._spdl_core
 
 
 class CUDAConfig:
@@ -105,7 +105,7 @@ class NvDecDecoder:
        - :py:mod:`streaming_nvdec_decoding`: Tutorial for streaming video decode
     """
 
-    def init_decoder(self, device_config: CUDAConfig, codec: spdl.io.lib._libspdl.VideoCodec, *, crop_left: int = 0, crop_top: int = 0, crop_right: int = 0, crop_bottom: int = 0, scale_width: int = -1, scale_height: int = -1) -> None:
+    def init_decoder(self, device_config: CUDAConfig, codec: spdl.io.lib._spdl_core.VideoCodec, *, crop_left: int = 0, crop_top: int = 0, crop_right: int = 0, crop_bottom: int = 0, scale_width: int = -1, scale_height: int = -1) -> None:
         """
         Initialize the decoder.
 
@@ -147,7 +147,7 @@ class NvDecDecoder:
                 Resizing is applied after cropping.
         """
 
-    def decode_packets(self, packets: spdl.io.lib._libspdl.VideoPackets) -> CUDABuffer:
+    def decode_packets(self, packets: spdl.io.lib._spdl_core.VideoPackets) -> CUDABuffer:
         """
         Decode all packets and return NV12 buffer.
 
@@ -185,7 +185,7 @@ class NvDecDecoder:
             Iterator that yields remaining CUDABuffer batches in NV12 format.
         """
 
-    def streaming_decode_packets(self, packets: spdl.io.lib._libspdl.VideoPackets) -> CUDABufferIterator:
+    def streaming_decode_packets(self, packets: spdl.io.lib._spdl_core.VideoPackets) -> CUDABufferIterator:
         """
         Streaming decode packets and yield batches.
 
@@ -212,15 +212,15 @@ def decode_image_nvjpeg(data: memoryview, *, device_config: CUDAConfig, scale_wi
 @overload
 def decode_image_nvjpeg(data: Sequence[memoryview], *, device_config: CUDAConfig, scale_width: int, scale_height: int, pix_fmt: str = 'rgb', sync: bool = True) -> CUDABuffer: ...
 
-def cpu_storage(size: int) -> spdl.io.lib._libspdl.CPUStorage: ...
+def cpu_storage(size: int) -> spdl.io.lib._spdl_core.CPUStorage: ...
 
 @overload
-def transfer_buffer(buffer: spdl.io.lib._libspdl.CPUBuffer, *, device_config: CUDAConfig) -> CUDABuffer: ...
+def transfer_buffer(buffer: spdl.io.lib._spdl_core.CPUBuffer, *, device_config: CUDAConfig) -> CUDABuffer: ...
 
 @overload
 def transfer_buffer(buffer: Annotated[NDArray, dict(order='C', device='cpu')], *, device_config: CUDAConfig) -> CUDABuffer: ...
 
-def transfer_buffer_cpu(buffer: Annotated[NDArray, dict(order='C', device='cuda')]) -> spdl.io.lib._libspdl.CPUBuffer: ...
+def transfer_buffer_cpu(buffer: Annotated[NDArray, dict(order='C', device='cuda')]) -> spdl.io.lib._spdl_core.CPUBuffer: ...
 
 def init() -> None: ...
 

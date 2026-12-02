@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-#include "libspdl/core/detail/ffmpeg/wrappers.h"
+#include "libspdl/ffmpeg/detail/wrappers.h"
 
 #include <gtest/gtest.h>
 

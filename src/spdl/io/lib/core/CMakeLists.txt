@@ -17,20 +17,13 @@ message(STATUS "########################################")
 
 set(src
   register.cpp
-  bsf.cpp
   buffer.cpp
-  conversion.cpp
-  decoding.cpp
-  demuxing.cpp
-  encoding.cpp
-  frames.cpp
-  filtering.cpp
-  fused.cpp
+  codec.cpp
+  logging.cpp
   packets.cpp
   storage.cpp
   tracing.cpp
   types.cpp
-  utils.cpp
 )
 
 set(nb_options
@@ -44,35 +37,14 @@ if (NOT SPDL_IS_GIL_ENABLED)
   list(APPEND nb_options FREE_THREADED)
 endif()
 
-function(add_spdl_extension ffmpeg_version)
-  set(name "_spdl_ffmpeg${ffmpeg_version}")
-  message(STATUS "Building ${name}")
+set(name _spdl_core)
+nanobind_add_module(${name} ${nb_options} ${src})
+target_link_libraries(${name} PRIVATE fmt::fmt glog::glog spdl_core spdl_fused_external)
+target_include_directories(${name} PRIVATE "${Python_INCLUDE_DIR}")
+target_compile_options(${name} PRIVATE "${SPDL_CXX_CPU_COMPILE_FLAGS}")
 
-  set(defs "-DSPDL_FFMPEG_EXT_NAME=${name}")
-  set(deps fmt::fmt glog::glog "spdl_ffmpeg${ffmpeg_version}" spdl_fused_external)
-
-  nanobind_add_module(${name} ${nb_options} ${src})
-  target_compile_definitions(${name} PRIVATE "${defs}")
-  target_link_libraries(${name} PRIVATE "${deps}")
-  target_include_directories(${name} PRIVATE "${Python_INCLUDE_DIR}")
-  target_compile_options(${name} PRIVATE "${SPDL_CXX_CPU_COMPILE_FLAGS}")
-
-  install(
-    TARGETS ${name}
-    LIBRARY DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
-    RUNTIME DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
-  )
-
-endfunction()
-
-set(ffmpeg_versions 9 8 7 6 5 4)
-if (SPDL_USE_FFMPEG_VERSION IN_LIST ffmpeg_versions)
-  add_spdl_extension("${SPDL_USE_FFMPEG_VERSION}")
-else()
-  add_spdl_extension(9)
-  add_spdl_extension(8)
-  add_spdl_extension(7)
-  add_spdl_extension(6)
-  add_spdl_extension(5)
-  add_spdl_extension(4)
-endif()
+install(
+  TARGETS ${name}
+  LIBRARY DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
+  RUNTIME DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
+)

@@ -18,278 +18,32 @@ from typing import Annotated, overload
 import numpy
 from numpy.typing import NDArray
 
+import spdl.io.lib._spdl_core
+from spdl.io.lib._spdl_core import (
+    AudioCodec as AudioCodec,
+    AudioEncodeConfig as AudioEncodeConfig,
+    AudioPackets as AudioPackets,
+    CPUBuffer as CPUBuffer,
+    CPUStorage as CPUStorage,
+    DecodeConfig as DecodeConfig,
+    DemuxConfig as DemuxConfig,
+    ImageCodec as ImageCodec,
+    ImagePackets as ImagePackets,
+    InternalError as InternalError,
+    TracingSession as TracingSession,
+    VideoCodec as VideoCodec,
+    VideoEncodeConfig as VideoEncodeConfig,
+    VideoPackets as VideoPackets,
+    audio_encode_config as audio_encode_config,
+    cpu_storage as cpu_storage,
+    init_glog as init_glog,
+    init_tracing as init_tracing,
+    trace_counter as trace_counter,
+    trace_event_begin as trace_event_begin,
+    trace_event_end as trace_event_end,
+    video_encode_config as video_encode_config
+)
 
-class DemuxConfig:
-    """
-    Demux configuration.
-
-    See the factory function :py:func:`~spdl.io.demux_config`.
-    """
-
-    def __init__(self, format: str | None = None, format_options: Mapping[str, str] | None = None, buffer_size: int = 8096) -> None: ...
-
-class DecodeConfig:
-    """
-    Decode configuration.
-
-    See the factory function :py:func:`~spdl.io.decode_config`.
-    """
-
-    def __init__(self, decoder: str | None = None, decoder_options: Mapping[str, str] | None = None) -> None: ...
-
-class InternalError(AssertionError):
-    pass
-
-class AudioPackets:
-    """
-    Packets object containing audio samples.
-
-    See :doc:`../io/packets_frames_concepts` for information about the Packets base concept.
-    """
-
-    def __getstate__(self) -> bytes: ...
-
-    @staticmethod
-    def deserialize(data: bytes) -> AudioPackets:
-        """
-        Reconstruct packets from the bytes returned by ``__getstate__``.
-
-        Args:
-            data: The serialized packets.
-
-        Returns:
-            The reconstructed packets.
-
-        .. versionadded:: 0.5.0
-        """
-
-    @staticmethod
-    def deserialize_view(data: memoryview) -> AudioPackets:
-        """
-        Reconstruct packets as a zero-copy view into ``data``.
-
-        The bytes are not copied: the packets point directly into ``data``,
-        which is kept alive for their lifetime. ``data`` must come from
-        ``__getstate__`` and must not be modified while the packets (or
-        non-clone references to them) are alive.
-
-        Args:
-            data: A memoryview over the serialized packets.
-
-        Returns:
-            The packets viewing ``data``.
-
-        .. versionadded:: 0.5.0
-        """
-
-    def __repr__(self) -> str: ...
-
-    def __len__(self) -> int: ...
-
-    @property
-    def timestamp(self) -> tuple[float, float] | None:
-        """
-        The window this packets covers, denoted by start and end time in second.
-
-        This is the value specified by user when demuxing the stream.
-        """
-
-    @property
-    def sample_rate(self) -> int:
-        """The sample rate of the audio."""
-
-    @property
-    def num_channels(self) -> int:
-        """The number of channels."""
-
-    @property
-    def codec(self) -> AudioCodec | None:
-        """The codec."""
-
-    def clone(self) -> AudioPackets:
-        """
-        Clone the packets, so that data can be decoded multiple times.
-
-        Returns:
-            A clone of the packets.
-        """
-
-class VideoPackets:
-    """
-    Packets object containing video frames.
-
-    See :doc:`../io/packets_frames_concepts` for information about the Packets base concept.
-    """
-
-    def __getstate__(self) -> bytes: ...
-
-    @staticmethod
-    def deserialize(data: bytes) -> VideoPackets:
-        """
-        Reconstruct packets from the bytes returned by ``__getstate__``.
-
-        Args:
-            data: The serialized packets.
-
-        Returns:
-            The reconstructed packets.
-
-        .. versionadded:: 0.5.0
-        """
-
-    @staticmethod
-    def deserialize_view(data: memoryview) -> VideoPackets:
-        """
-        Reconstruct packets as a zero-copy view into ``data``.
-
-        The bytes are not copied: the packets point directly into ``data``,
-        which is kept alive for their lifetime. ``data`` must come from
-        ``__getstate__`` and must not be modified while the packets (or
-        non-clone references to them) are alive.
-
-        Args:
-            data: A memoryview over the serialized packets.
-
-        Returns:
-            The packets viewing ``data``.
-
-        .. versionadded:: 0.5.0
-        """
-
-    def get_timestamps(self, *, raw: bool = False) -> list[float]:
-        """
-        Get the timestamp of packets.
-
-        By default, the returned timestamps are sorted by display time,
-        and if user specified a time window when demuxing, the timestamps
-        outside of the window is discatded.
-
-        Args:
-            raw: If ``True``, the order of timestamps correspond to the
-                order of packets, which is not necessarily ordered by
-                display time.
-                Also the user-specified window is not applied, so timestamps
-                for all the packets are returned.
-
-                This option is mainly for debugging.
-        """
-
-    @property
-    def timestamp(self) -> tuple[float, float] | None:
-        """
-        The window this packets covers, denoted by start and end time in second.
-
-        This is the value specified by user when demuxing the stream.
-        """
-
-    @property
-    def pix_fmt(self) -> str:
-        """The name of the pixel format, such as ``"yuv420p"``."""
-
-    @property
-    def width(self) -> int:
-        """The width of video."""
-
-    @property
-    def height(self) -> int:
-        """The height of video."""
-
-    @property
-    def frame_rate(self) -> tuple[int, int]:
-        """
-        The frame rate of the video in the form of ``(numerator, denominator)``.
-        """
-
-    @property
-    def codec(self) -> VideoCodec | None:
-        """The codec."""
-
-    def __len__(self) -> int:
-        """
-        Returns the number of packets.
-
-        .. note::
-
-           Each packet typically contains one compressed frame, but it is not guaranteed.
-        """
-
-    def __repr__(self) -> str: ...
-
-    def clone(self) -> VideoPackets:
-        """
-        Clone the packets, so that data can be decoded multiple times.
-
-        Returns:
-            A clone of the packets.
-        """
-
-class ImagePackets:
-    """
-    Packets object contain an image frame.
-
-    See :doc:`../io/packets_frames_concepts` for information about the Packets base concept.
-    """
-
-    def __getstate__(self) -> bytes: ...
-
-    @staticmethod
-    def deserialize(data: bytes) -> ImagePackets:
-        """
-        Reconstruct packets from the bytes returned by ``__getstate__``.
-
-        Args:
-            data: The serialized packets.
-
-        Returns:
-            The reconstructed packets.
-
-        .. versionadded:: 0.5.0
-        """
-
-    @staticmethod
-    def deserialize_view(data: memoryview) -> ImagePackets:
-        """
-        Reconstruct packets as a zero-copy view into ``data``.
-
-        The bytes are not copied: the packets point directly into ``data``,
-        which is kept alive for their lifetime. ``data`` must come from
-        ``__getstate__`` and must not be modified while the packets (or
-        non-clone references to them) are alive.
-
-        Args:
-            data: A memoryview over the serialized packets.
-
-        Returns:
-            The packets viewing ``data``.
-
-        .. versionadded:: 0.5.0
-        """
-
-    @property
-    def pix_fmt(self) -> str:
-        """The name of the pixel format, such as ``"yuv420p"``."""
-
-    @property
-    def width(self) -> int:
-        """The width of image."""
-
-    @property
-    def height(self) -> int:
-        """The height of image."""
-
-    @property
-    def codec(self) -> ImageCodec | None:
-        """The codec."""
-
-    def __repr__(self) -> str: ...
-
-    def clone(self) -> ImagePackets:
-        """
-        Clone the packets, so that data can be decoded multiple times.
-
-        Returns:
-            A clone of the packets.
-        """
 
 class AudioFrames:
     """
@@ -490,48 +244,6 @@ class ImageFrames:
         :py:class:`~spdl.io.VideoFrames` object.
         """
 
-class CPUStorage:
-    """
-    Allocate a block of CPU memory.
-
-    See the factory function :py:func:`~spdl.io.cpu_storage`.
-    """
-
-def cpu_storage(size: int) -> CPUStorage: ...
-
-class CPUBuffer:
-    """
-    Buffer implements array interface.
-
-    To be passed to casting functions like :py:func:`~spdl.io.to_numpy`,
-    :py:func:`~spdl.io.to_torch` and :py:func:`~spdl.io.to_numba`.
-    """
-
-    @property
-    def __array_interface__(self) -> dict:
-        """See https://numpy.org/doc/stable/reference/arrays.interface.html."""
-
-class TracingSession:
-    def init(self) -> None: ...
-
-    def config(self, arg: str, /) -> None: ...
-
-    def start(self, arg0: int, arg1: int, /) -> None: ...
-
-    def stop(self) -> None: ...
-
-def init_tracing() -> TracingSession: ...
-
-@overload
-def trace_counter(arg0: int, arg1: int, /) -> None: ...
-
-@overload
-def trace_counter(arg0: int, arg1: float, /) -> None: ...
-
-def trace_event_begin(arg: str, /) -> None: ...
-
-def trace_event_end() -> None: ...
-
 def get_ffmpeg_log_level() -> int: ...
 
 def set_ffmpeg_log_level(arg: int, /) -> None: ...
@@ -542,133 +254,17 @@ def get_ffmpeg_filters() -> list[str]: ...
 
 def get_ffmpeg_versions() -> dict[str, tuple[int, int, int]]: ...
 
-def init_glog(arg: str, /) -> None: ...
-
 class PacketsIterator:
     def __iter__(self) -> PacketsIterator: ...
 
-    def __next__(self) -> dict[int, AudioPackets | VideoPackets | ImagePackets]: ...
-
-class AudioCodec:
-    """Codec metadata"""
-
-    @property
-    def name(self) -> str:
-        """The name of the codec"""
-
-    @property
-    def sample_rate(self) -> int:
-        """The sample rate of the audio stream"""
-
-    @property
-    def num_channels(self) -> int:
-        """The number of channels in the audio stream"""
-
-    @property
-    def sample_fmt(self) -> str:
-        """The sample format of the audio."""
-
-    @property
-    def time_base(self) -> tuple[int, int]:
-        """
-        The internal unit of time used for timestamp.
-
-        The value is expressed as a fraction. ``(numerator, denominator)``.
-        """
-
-    @property
-    def channel_layout(self) -> str:
-        """The channel layout of the audio"""
-
-    def __repr__(self) -> str: ...
-
-class VideoCodec:
-    """Codec metadata"""
-
-    @property
-    def name(self) -> str:
-        """The name of the codec"""
-
-    @property
-    def width(self) -> int:
-        """The width of the video."""
-
-    @property
-    def height(self) -> int:
-        """The height of the video."""
-
-    @property
-    def pix_fmt(self) -> str:
-        """The pixel format of the video."""
-
-    @property
-    def frame_rate(self) -> tuple[int, int]:
-        """
-        The frame rate of the video.
-
-        The value is expressed as a fraction. ``(numerator, denominator)``.
-        """
-
-    @property
-    def time_base(self) -> tuple[int, int]:
-        """
-        The internal unit of time used for timestamp.
-
-        The value is expressed as a fraction. ``(numerator, denominator)``.
-        """
-
-    @property
-    def sample_aspect_ratio(self) -> tuple[int, int]:
-        """
-        The aspect ratio of a single pixel.
-
-        The value is expressed as a fraction. ``(width, height)``.
-        """
-
-class ImageCodec:
-    """Codec metadata"""
-
-    @property
-    def name(self) -> str:
-        """The name of the codec"""
-
-    @property
-    def width(self) -> int:
-        """The width of the image."""
-
-    @property
-    def height(self) -> int:
-        """The height of the image."""
-
-    @property
-    def pix_fmt(self) -> str:
-        """The pixel format of the image."""
-
-    @property
-    def time_base(self) -> tuple[int, int]:
-        """
-        The internal unit of time used for timestamp.
-
-        For image, the actual value should be irrelevant.
-        This API is just for compatibility.
-
-        The value is expressed as a fraction. ``(numerator, denominator)``.
-        """
-
-    @property
-    def sample_aspect_ratio(self) -> tuple[int, int]:
-        """
-        The aspect ratio of a single pixel.
-
-        The value is expressed as a fraction. ``(width, height)``.
-        """
+    def __next__(self) -> dict[int, spdl.io.lib._spdl_core.AudioPackets | spdl.io.lib._spdl_core.VideoPackets | spdl.io.lib._spdl_core.ImagePackets]: ...
 
 class Demuxer:
-    def demux_audio(self, window: tuple[tuple[int, int], tuple[int, int]] | None = None, bsf: str | None = None) -> AudioPackets: ...
+    def demux_audio(self, window: tuple[tuple[int, int], tuple[int, int]] | None = None, bsf: str | None = None) -> spdl.io.lib._spdl_core.AudioPackets: ...
 
-    def demux_video(self, window: tuple[tuple[int, int], tuple[int, int]] | None = None, bsf: str | None = None) -> VideoPackets: ...
+    def demux_video(self, window: tuple[tuple[int, int], tuple[int, int]] | None = None, bsf: str | None = None) -> spdl.io.lib._spdl_core.VideoPackets: ...
 
-    def demux_image(self, bsf: str | None = None) -> ImagePackets: ...
+    def demux_image(self, bsf: str | None = None) -> spdl.io.lib._spdl_core.ImagePackets: ...
 
     def has_audio(self) -> bool: ...
 
@@ -679,28 +275,28 @@ class Demuxer:
     def video_stream_index(self) -> int: ...
 
     @property
-    def audio_codec(self) -> AudioCodec: ...
+    def audio_codec(self) -> spdl.io.lib._spdl_core.AudioCodec: ...
 
     @property
-    def video_codec(self) -> VideoCodec: ...
+    def video_codec(self) -> spdl.io.lib._spdl_core.VideoCodec: ...
 
     @property
-    def image_codec(self) -> ImageCodec: ...
+    def image_codec(self) -> spdl.io.lib._spdl_core.ImageCodec: ...
 
     def streaming_demux(self, indices: Set[int], *, num_packets: int, duration: float) -> PacketsIterator: ...
 
 @overload
-def make_demuxer(src: str, *, demux_config: DemuxConfig | None = None, _adaptor: "spdl::core::SourceAdaptor" | None = None, name: str | None = None) -> Demuxer: ...  # type: ignore[valid-type]
+def make_demuxer(src: str, *, demux_config: spdl.io.lib._spdl_core.DemuxConfig | None = None, _adaptor: "spdl::core::SourceAdaptor" | None = None, name: str | None = None) -> Demuxer: ...  # type: ignore[valid-type]
 
 @overload
-def make_demuxer(src: memoryview, *, demux_config: DemuxConfig | None = None, name: str | None = None) -> Demuxer: ...
+def make_demuxer(src: memoryview, *, demux_config: spdl.io.lib._spdl_core.DemuxConfig | None = None, name: str | None = None) -> Demuxer: ...
 
 class AudioDecoder:
     """
     Decode stream of audio packets. See :py:class:`Decoder` for the detail.
     """
 
-    def streaming_decode_packets(self, packets: AudioPackets) -> AudioFramesIterator:
+    def streaming_decode_packets(self, packets: spdl.io.lib._spdl_core.AudioPackets) -> AudioFramesIterator:
         """Streaming decode packets and yield frames"""
 
     def flush(self) -> AudioFramesIterator:
@@ -716,20 +312,20 @@ class VideoDecoder:
         Set the buffer size for streaming decoding. Providing 0 will disable the fixed-frame streaming, and the number of frames yielded can vary.
         """
 
-    def streaming_decode_packets(self, packets: VideoPackets) -> VideoFramesIterator:
+    def streaming_decode_packets(self, packets: spdl.io.lib._spdl_core.VideoPackets) -> VideoFramesIterator:
         """Streaming decode packets and yield frames"""
 
     def flush(self) -> VideoFramesIterator:
         """Flush the decoder and yield remaining frames"""
 
 @overload
-def make_decoder(codec: AudioCodec, *, decode_config: DecodeConfig | None = None, filter_desc: str | None = None) -> AudioDecoder: ...
+def make_decoder(codec: spdl.io.lib._spdl_core.AudioCodec, *, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, filter_desc: str | None = None) -> AudioDecoder: ...
 
 @overload
-def make_decoder(codec: VideoCodec, *, decode_config: DecodeConfig | None = None, filter_desc: str | None = None) -> VideoDecoder: ...
+def make_decoder(codec: spdl.io.lib._spdl_core.VideoCodec, *, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, filter_desc: str | None = None) -> VideoDecoder: ...
 
 @overload
-def make_decoder(codec: ImageCodec, *, decode_config: DecodeConfig | None = None, filter_desc: str | None = None) -> "spdl::core::Decoder<(spdl::core::MediaType)2>": ...  # type: ignore[valid-type]
+def make_decoder(codec: spdl.io.lib._spdl_core.ImageCodec, *, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, filter_desc: str | None = None) -> "spdl::core::Decoder<(spdl::core::MediaType)2>": ...  # type: ignore[valid-type]
 
 class AudioFramesIterator:
     def __iter__(self) -> AudioFramesIterator: ...
@@ -747,33 +343,33 @@ class ImageFramesIterator:
     def __next__(self) -> ImageFrames: ...
 
 @overload
-def decode_packets(packets: AudioPackets, *, decode_config: DecodeConfig | None = None, filter_desc: str | None = None, num_frames: int = -1) -> AudioFrames: ...
+def decode_packets(packets: spdl.io.lib._spdl_core.AudioPackets, *, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, filter_desc: str | None = None, num_frames: int = -1) -> AudioFrames: ...
 
 @overload
-def decode_packets(packets: VideoPackets, *, decode_config: DecodeConfig | None = None, filter_desc: str | None = None, num_frames: int = -1) -> VideoFrames: ...
+def decode_packets(packets: spdl.io.lib._spdl_core.VideoPackets, *, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, filter_desc: str | None = None, num_frames: int = -1) -> VideoFrames: ...
 
 @overload
-def decode_packets(packets: ImagePackets, *, decode_config: DecodeConfig | None = None, filter_desc: str | None = None, num_frames: int = -1) -> ImageFrames: ...
+def decode_packets(packets: spdl.io.lib._spdl_core.ImagePackets, *, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, filter_desc: str | None = None, num_frames: int = -1) -> ImageFrames: ...
 
 @overload
-def convert_frames(frames: AudioFrames, storage: CPUStorage | None = None) -> CPUBuffer: ...
+def convert_frames(frames: AudioFrames, storage: spdl.io.lib._spdl_core.CPUStorage | None = None) -> spdl.io.lib._spdl_core.CPUBuffer: ...
 
 @overload
-def convert_frames(frames: VideoFrames, storage: CPUStorage | None = None) -> CPUBuffer: ...
+def convert_frames(frames: VideoFrames, storage: spdl.io.lib._spdl_core.CPUStorage | None = None) -> spdl.io.lib._spdl_core.CPUBuffer: ...
 
 @overload
-def convert_frames(frames: ImageFrames, storage: CPUStorage | None = None) -> CPUBuffer: ...
+def convert_frames(frames: ImageFrames, storage: spdl.io.lib._spdl_core.CPUStorage | None = None) -> spdl.io.lib._spdl_core.CPUBuffer: ...
 
 @overload
-def convert_frames(frames: Sequence[AudioFrames], storage: CPUStorage | None = None) -> CPUBuffer: ...
+def convert_frames(frames: Sequence[AudioFrames], storage: spdl.io.lib._spdl_core.CPUStorage | None = None) -> spdl.io.lib._spdl_core.CPUBuffer: ...
 
 @overload
-def convert_frames(frames: Sequence[VideoFrames], storage: CPUStorage | None = None) -> CPUBuffer: ...
+def convert_frames(frames: Sequence[VideoFrames], storage: spdl.io.lib._spdl_core.CPUStorage | None = None) -> spdl.io.lib._spdl_core.CPUBuffer: ...
 
 @overload
-def convert_frames(frames: Sequence[ImageFrames], storage: CPUStorage | None = None) -> CPUBuffer: ...
+def convert_frames(frames: Sequence[ImageFrames], storage: spdl.io.lib._spdl_core.CPUStorage | None = None) -> spdl.io.lib._spdl_core.CPUBuffer: ...
 
-def convert_array(vals: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu')], storage: CPUStorage | None = None) -> CPUBuffer: ...
+def convert_array(vals: Annotated[NDArray[numpy.int64], dict(order='C', device='cpu')], storage: spdl.io.lib._spdl_core.CPUStorage | None = None) -> spdl.io.lib._spdl_core.CPUBuffer: ...
 
 def create_reference_audio_frame(array: Annotated[NDArray, dict(shape=(None, None), device='cpu')], *, sample_fmt: str, sample_rate: int, pts: int) -> AudioFrames: ...
 
@@ -783,46 +379,28 @@ class Muxer:
     def open(self, muxer_config: Mapping[str, str] | None = None) -> None: ...
 
     @overload
-    def add_encode_stream(self, config: AudioEncodeConfig, encoder: str | None = None, encoder_config: Mapping[str, str] | None = None) -> AudioEncoder: ...
+    def add_encode_stream(self, config: spdl.io.lib._spdl_core.AudioEncodeConfig, encoder: str | None = None, encoder_config: Mapping[str, str] | None = None) -> AudioEncoder: ...
 
     @overload
-    def add_encode_stream(self, config: VideoEncodeConfig, encoder: str | None = None, encoder_config: Mapping[str, str] | None = None) -> VideoEncoder: ...
+    def add_encode_stream(self, config: spdl.io.lib._spdl_core.VideoEncodeConfig, encoder: str | None = None, encoder_config: Mapping[str, str] | None = None) -> VideoEncoder: ...
 
     @overload
-    def add_remux_stream(self, codec: AudioCodec) -> None: ...
+    def add_remux_stream(self, codec: spdl.io.lib._spdl_core.AudioCodec) -> None: ...
 
     @overload
-    def add_remux_stream(self, codec: VideoCodec) -> None: ...
+    def add_remux_stream(self, codec: spdl.io.lib._spdl_core.VideoCodec) -> None: ...
 
     @overload
-    def write(self, arg0: int, arg1: AudioPackets, /) -> None: ...
+    def write(self, arg0: int, arg1: spdl.io.lib._spdl_core.AudioPackets, /) -> None: ...
 
     @overload
-    def write(self, arg0: int, arg1: VideoPackets, /) -> None: ...
+    def write(self, arg0: int, arg1: spdl.io.lib._spdl_core.VideoPackets, /) -> None: ...
 
     def flush(self) -> None: ...
 
     def close(self) -> None: ...
 
 def muxer(arg0: str, *, format: str | None = None) -> Muxer: ...
-
-class AudioEncodeConfig:
-    """
-    Configuration for encoding audio.
-
-    See the factory function :py:func:`~spdl.io.audio_encode_config`.
-    """
-
-def audio_encode_config(*, num_channels: int, sample_fmt: str | None = None, sample_rate: int | None = None, bit_rate: int = -1, compression_level: int = -1, qscale: int = -1) -> AudioEncodeConfig: ...
-
-class VideoEncodeConfig:
-    """
-    Configuration for encoding video.
-
-    See the factory function :py:func:`~spdl.io.video_encode_config`.
-    """
-
-def video_encode_config(*, height: int, width: int, frame_rate: tuple[int, int] | None = None, pix_fmt: str | None = None, bit_rate: int = -1, compression_level: int = -1, qscale: int = -1, gop_size: int = -1, max_b_frames: int = -1, colorspace: str | None = None, color_primaries: str | None = None, color_trc: str | None = None) -> VideoEncodeConfig: ...
 
 class VideoEncoder:
     """
@@ -831,7 +409,7 @@ class VideoEncoder:
     Returned by :py:meth:`Muxer.add_encode_stream`.
     """
 
-    def encode(self, arg: VideoFrames, /) -> VideoPackets | None:
+    def encode(self, arg: VideoFrames, /) -> spdl.io.lib._spdl_core.VideoPackets | None:
         """
         Encode video frames.
 
@@ -843,7 +421,7 @@ class VideoEncoder:
             Packets objects if encoder generates one.
         """
 
-    def flush(self) -> VideoPackets | None:
+    def flush(self) -> spdl.io.lib._spdl_core.VideoPackets | None:
         """
         Notify the encoder of the end of the stream and fetch the buffered packets.
         """
@@ -855,7 +433,7 @@ class AudioEncoder:
     Returned by :py:meth:`Muxer.add_encode_stream`.
     """
 
-    def encode(self, arg: AudioFrames, /) -> AudioPackets | None:
+    def encode(self, arg: AudioFrames, /) -> spdl.io.lib._spdl_core.AudioPackets | None:
         """
         Encode audio frames.
 
@@ -867,7 +445,7 @@ class AudioEncoder:
             Packets objects if encoder generates one.
         """
 
-    def flush(self) -> AudioPackets | None:
+    def flush(self) -> spdl.io.lib._spdl_core.AudioPackets | None:
         """
         Notify the encoder of the end of the stream and fetch the buffered packets.
         """
@@ -1090,44 +668,44 @@ class FilterGraph:
 def make_filter_graph(filter_desc: str) -> FilterGraph: ...
 
 class VideoBSF:
-    def filter(self, packets: VideoPackets, *, flush: bool = False) -> VideoPackets | None: ...
+    def filter(self, packets: spdl.io.lib._spdl_core.VideoPackets, *, flush: bool = False) -> spdl.io.lib._spdl_core.VideoPackets | None: ...
 
-    def flush(self) -> VideoPackets | None: ...
+    def flush(self) -> spdl.io.lib._spdl_core.VideoPackets | None: ...
 
 class AudioBSF:
-    def filter(self, packets: AudioPackets, *, flush: bool = False) -> AudioPackets | None: ...
+    def filter(self, packets: spdl.io.lib._spdl_core.AudioPackets, *, flush: bool = False) -> spdl.io.lib._spdl_core.AudioPackets | None: ...
 
-    def flush(self) -> AudioPackets | None: ...
+    def flush(self) -> spdl.io.lib._spdl_core.AudioPackets | None: ...
 
 class ImageBSF:
-    def filter(self, packets: ImagePackets, *, flush: bool = False) -> ImagePackets | None: ...
+    def filter(self, packets: spdl.io.lib._spdl_core.ImagePackets, *, flush: bool = False) -> spdl.io.lib._spdl_core.ImagePackets | None: ...
 
-    def flush(self) -> ImagePackets | None: ...
-
-@overload
-def make_bsf(arg0: VideoCodec, arg1: str, /) -> VideoBSF: ...
+    def flush(self) -> spdl.io.lib._spdl_core.ImagePackets | None: ...
 
 @overload
-def make_bsf(arg0: AudioCodec, arg1: str, /) -> AudioBSF: ...
+def make_bsf(arg0: spdl.io.lib._spdl_core.VideoCodec, arg1: str, /) -> VideoBSF: ...
 
 @overload
-def make_bsf(arg0: ImageCodec, arg1: str, /) -> ImageBSF: ...
+def make_bsf(arg0: spdl.io.lib._spdl_core.AudioCodec, arg1: str, /) -> AudioBSF: ...
 
-def apply_bsf(packets: VideoPackets, bsf: str) -> VideoPackets | None: ...
+@overload
+def make_bsf(arg0: spdl.io.lib._spdl_core.ImageCodec, arg1: str, /) -> ImageBSF: ...
+
+def apply_bsf(packets: spdl.io.lib._spdl_core.VideoPackets, bsf: str) -> spdl.io.lib._spdl_core.VideoPackets | None: ...
 
 class StreamingAudioLoader:
-    def __init__(self, src: object, num_frames: int, *, demux_config: DemuxConfig | None = None, decode_config: DecodeConfig | None = None, filter_desc: str | None = None, storage: CPUStorage | None = None, name: str | None = None) -> None: ...
+    def __init__(self, src: object, num_frames: int, *, demux_config: spdl.io.lib._spdl_core.DemuxConfig | None = None, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, filter_desc: str | None = None, storage: spdl.io.lib._spdl_core.CPUStorage | None = None, name: str | None = None) -> None: ...
 
     def __iter__(self) -> StreamingAudioLoader: ...
 
-    def __next__(self) -> CPUBuffer: ...
+    def __next__(self) -> spdl.io.lib._spdl_core.CPUBuffer: ...
 
 class StreamingVideoLoader:
-    def __init__(self, src: object, num_frames: int, *, demux_config: DemuxConfig | None = None, decode_config: DecodeConfig | None = None, filter_desc: str | None = None, storage: CPUStorage | None = None, name: str | None = None) -> None: ...
+    def __init__(self, src: object, num_frames: int, *, demux_config: spdl.io.lib._spdl_core.DemuxConfig | None = None, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, filter_desc: str | None = None, storage: spdl.io.lib._spdl_core.CPUStorage | None = None, name: str | None = None) -> None: ...
 
     def __iter__(self) -> StreamingVideoLoader: ...
 
-    def __next__(self) -> CPUBuffer: ...
+    def __next__(self) -> spdl.io.lib._spdl_core.CPUBuffer: ...
 
 class FusedState:
     def __init__(self) -> None: ...
@@ -1142,7 +720,7 @@ class FusedState:
 class FusedPlan:
     def __init__(self, num_registers: int, inputs: Sequence[int], outputs: Sequence[int]) -> None: ...
 
-    def add_open(self, src: int, out: int, *, demux_config: DemuxConfig | None = None, name: str | None = None) -> None: ...
+    def add_open(self, src: int, out: int, *, demux_config: spdl.io.lib._spdl_core.DemuxConfig | None = None, name: str | None = None) -> None: ...
 
     def add_demux(self, media: str, src: int, out: int, *, window: tuple[tuple[int, int], tuple[int, int]] | None = None, bsf: str | None = None) -> None: ...
 
@@ -1150,11 +728,11 @@ class FusedPlan:
 
     def add_bsf(self, media: str, src: int, out: int, *, bsf: str) -> None: ...
 
-    def add_decode(self, media: str, src: int, out: int, *, filter_desc: str | None = None, decode_config: DecodeConfig | None = None, num_frames: int = -1) -> None: ...
+    def add_decode(self, media: str, src: int, out: int, *, filter_desc: str | None = None, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, num_frames: int = -1) -> None: ...
 
-    def add_sample_decode(self, src: int, outs: Sequence[int], *, indices: Sequence[int], filter_desc: str | None = None, decode_config: DecodeConfig | None = None, optimized: bool = True) -> None: ...
+    def add_sample_decode(self, src: int, outs: Sequence[int], *, indices: Sequence[int], filter_desc: str | None = None, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, optimized: bool = True) -> None: ...
 
-    def add_convert(self, media: str, srcs: Sequence[int], out: int, *, batch: bool, storage: CPUStorage | None = None) -> None: ...
+    def add_convert(self, media: str, srcs: Sequence[int], out: int, *, batch: bool, storage: spdl.io.lib._spdl_core.CPUStorage | None = None) -> None: ...
 
     def add_external(self, op: object, srcs: Sequence[int], out: int) -> None: ...
 
@@ -1179,18 +757,18 @@ class FusedPlan:
 
     @overload
     @staticmethod
-    def filter_graph(codec: AudioCodec, filter_desc: str | None) -> str | None:
+    def filter_graph(codec: spdl.io.lib._spdl_core.AudioCodec, filter_desc: str | None) -> str | None:
         """
         The filter graph that decoding builds for the codec and the filter body.
         """
 
     @overload
     @staticmethod
-    def filter_graph(codec: VideoCodec, filter_desc: str | None) -> str | None: ...
+    def filter_graph(codec: spdl.io.lib._spdl_core.VideoCodec, filter_desc: str | None) -> str | None: ...
 
     @overload
     @staticmethod
-    def filter_graph(codec: ImageCodec, filter_desc: str | None) -> str | None: ...
+    def filter_graph(codec: spdl.io.lib._spdl_core.ImageCodec, filter_desc: str | None) -> str | None: ...
 
     def run(self, srcs: list) -> list: ...
 

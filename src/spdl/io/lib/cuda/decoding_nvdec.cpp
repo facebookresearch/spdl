@@ -9,8 +9,8 @@
 #include "crop_area.h"
 #include "register_spdl_cuda_extensions.h"
 
-#include <libspdl/core/demuxing.h>
 #include <libspdl/cuda/nvdec/decoder.h>
+#include <libspdl/ffmpeg/demuxing.h>
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/unique_ptr.h>

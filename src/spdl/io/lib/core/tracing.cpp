@@ -16,7 +16,7 @@
 
 namespace nb = nanobind;
 
-namespace spdl::core {
+namespace spdl::core::ext {
 
 void register_tracing(nb::module_& m) {
   nb::class_<TracingSession>(m, "TracingSession")
@@ -32,4 +32,4 @@ void register_tracing(nb::module_& m) {
   m.def("trace_event_end", &trace_event_end);
 }
 
-} // namespace spdl::core
+} // namespace spdl::core::ext

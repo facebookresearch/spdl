@@ -1,0 +1,322 @@
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#include "libspdl/ffmpeg/detail/decoder.h"
+
+#include <libspdl/core/rational_utils.h>
+#include <libspdl/ffmpeg/utils.h>
+
+#include "libspdl/core/detail/tracing.h"
+#include "libspdl/ffmpeg/detail/containers.h"
+#include "libspdl/ffmpeg/detail/ctx_utils.h"
+#include "libspdl/ffmpeg/detail/logging.h"
+#include "libspdl/ffmpeg/detail/rational.h"
+
+#include <glog/logging.h>
+
+namespace spdl::core::detail {
+namespace {
+Generator<AVPacket*> _stream_packet(
+    const std::vector<AVPacket*>& packets,
+    bool flush) {
+  for (auto& packet : packets) {
+    co_yield packet;
+  }
+  if (flush) {
+    co_yield nullptr;
+  }
+}
+
+#define TS(OBJ, BASE) (static_cast<double>(OBJ->pts) * BASE.num / BASE.den)
+
+Generator<AVFramePtr> _decode_packet(
+    AVCodecContextPtr& codec_ctx,
+    AVPacket* packet,
+    bool flush_null) {
+  VLOG(9)
+      << ((!packet) ? fmt::format(" -- flush decoder")
+                    : fmt::format(
+                          "{:21s} {:.3f} ({})",
+                          " -- packet:",
+                          TS(packet, codec_ctx->pkt_timebase),
+                          packet->pts));
+
+  int errnum;
+
+  {
+    TRACE_EVENT("decoding", "avcodec_send_packet");
+    errnum = avcodec_send_packet(codec_ctx.get(), packet);
+  }
+  if (errnum < 0) {
+    LOG(WARNING) << av_error(errnum, "Failed to pass a frame to decoder.");
+    co_return;
+  }
+
+  while (errnum >= 0) {
+    auto frame = AVFramePtr{CHECK_AVALLOCATE(av_frame_alloc())};
+
+    {
+      TRACE_EVENT("decoding", "avcodec_receive_frame");
+      errnum = avcodec_receive_frame(codec_ctx.get(), frame.get());
+    }
+
+    switch (errnum) {
+      case AVERROR(EAGAIN):
+        co_return;
+      case AVERROR_EOF: {
+        if (flush_null) {
+          co_yield nullptr;
+        }
+        co_return;
+      }
+      default: {
+        if (errnum < 0) {
+          LOG(WARNING) << av_error(errnum, "Failed to decode a packet.");
+          co_return;
+        }
+
+        VLOG(9) << fmt::format(
+            "{:21s} {:.3f} ({})",
+            " --- raw frame:",
+            TS(frame, codec_ctx->pkt_timebase),
+            frame->pts);
+
+        co_yield std::move(frame);
+      }
+    }
+  }
+}
+
+#undef TS
+
+Generator<AVFramePtr> decode_packets(
+    AVCodecContextPtr& codec_ctx,
+    const std::vector<AVPacket*>& packets,
+    std::optional<FilterGraphImpl>& filter,
+    bool flush) {
+  for (auto* packet : _stream_packet(packets, flush)) {
+    if (!filter) {
+      for (auto&& frame : _decode_packet(codec_ctx, packet, false)) {
+        co_yield std::move(frame);
+      }
+    } else {
+      for (auto&& frame : _decode_packet(codec_ctx, packet, !packet)) {
+        for (auto&& filtered : filter->filter(frame.get())) {
+          co_yield std::move(filtered);
+        }
+      }
+    }
+  }
+}
+} // namespace
+
+////////////////////////////////////////////////////////////////////////////////
+// DecoderImpl
+////////////////////////////////////////////////////////////////////////////////
+
+template <MediaType media>
+DecoderImpl<media>::DecoderImpl(
+    const Codec<media>& codec,
+    const std::optional<DecodeConfig>& cfg,
+    const std::optional<std::string>& filter_desc)
+    : codec_ctx_([&codec, &cfg]() {
+        static const std::optional<std::string> default_decoder = std::nullopt;
+        static const std::optional<OptionDict> empty_option = std::nullopt;
+        return get_decode_codec_ctx_ptr(
+            detail::get_codecpar(codec),
+            codec.get_time_base(),
+            cfg ? cfg->decoder : default_decoder,
+            cfg ? cfg->decoder_options : empty_option);
+      }()),
+      filter_graph_(filter_desc) {}
+
+template <MediaType media>
+Rational DecoderImpl<media>::get_output_time_base() const {
+  if (filter_graph_) {
+    return filter_graph_->get_sink_time_base();
+  }
+  return from_av(codec_ctx_->time_base);
+}
+
+// For audio and image.
+// Note: when decoding audio with timestamp, we rely on `atrim` filter
+// for handling timestamp.
+// This is handled through high-level Python interface.
+template <MediaType media>
+FramesPtr<media> DecoderImpl<media>::decode_packets(
+    PacketsPtr<media> packets,
+    int num_frames) {
+  auto ret =
+      std::make_unique<Frames<media>>(packets->id, get_output_time_base());
+  int num_yielded = 0;
+  for (auto&& frame : detail::decode_packets(
+           codec_ctx_,
+           detail::get_packets(packets->pkts),
+           filter_graph_,
+           true)) {
+    ret->push_back(frame.release());
+    num_yielded += 1;
+    if (num_frames > 0 && num_yielded >= num_frames) {
+      break;
+    }
+  }
+  return ret;
+}
+
+// Specialization for video.
+// For video we want to ensure the half-open range.
+// Originally we used `trim` filter like how audio is processed above,
+// but this was not properly handling the half-open range, so we have
+// specialization for video.
+template <>
+VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
+    VideoPacketsPtr packets,
+    int num_frames) {
+  auto tb = get_output_time_base();
+  Rational s{}, e{};
+  if (packets->timestamp) {
+    std::tie(s, e) = *(packets->timestamp);
+  }
+
+  auto ret = std::make_unique<VideoFrames>(packets->id, tb);
+  int num_yielded = 0;
+  for (auto&& frame : detail::decode_packets(
+           codec_ctx_,
+           detail::get_packets(packets->pkts),
+           filter_graph_,
+           true)) {
+    // For video, we manualy apply timestamps.
+    auto* raw_frame = frame.release();
+    if (packets->timestamp && raw_frame) {
+      if (!is_within_window(to_rational(raw_frame->pts, tb), s, e)) {
+        av_frame_free(&raw_frame);
+        continue;
+      }
+    }
+    ret->push_back(raw_frame);
+    num_yielded += 1;
+    if (num_frames > 0 && num_yielded >= num_frames) {
+      break;
+    }
+  }
+  return ret;
+}
+
+template <MediaType media>
+void DecoderImpl<media>::set_buffer_size(size_t buffer_size)
+  requires(media == MediaType::Video)
+{
+  buffer_size_ = buffer_size;
+}
+
+namespace {
+Generator<VideoFramesPtr> yield_video_frames(
+    Generator<AVFramePtr> decoding,
+    uintptr_t id,
+    Rational tb,
+    std::optional<TimeWindow> timestamp,
+    size_t buffer_size) {
+  auto ret = std::make_unique<VideoFrames>(id, tb);
+  for (auto&& frame : decoding) {
+    if (timestamp && frame) {
+      auto [s, e] = *timestamp;
+      if (!is_within_window(to_rational(frame->pts, tb), s, e)) {
+        auto* raw_frame = frame.release();
+        av_frame_free(&raw_frame);
+        continue;
+      }
+    }
+
+    ret->push_back(frame.release());
+    if (buffer_size > 0 && ret->get_frames().size() >= buffer_size) {
+      co_yield std::move(ret);
+      ret = std::make_unique<VideoFrames>(id, tb);
+    }
+  }
+  if (ret->get_frames().size() > 0) {
+    co_yield std::move(ret);
+  }
+}
+
+Generator<AudioFramesPtr>
+yield_audio_frames(Generator<AVFramePtr> decoding, uintptr_t id, Rational tb) {
+  auto ret = std::make_unique<AudioFrames>(id, tb);
+  for (auto&& frame : decoding) {
+    ret->push_back(frame.release());
+  }
+  if (ret->get_frames().size() > 0) {
+    co_yield std::move(ret);
+  }
+}
+} // namespace
+
+template <MediaType media>
+Generator<FramesPtr<media>> DecoderImpl<media>::flush()
+  requires(media == MediaType::Video || media == MediaType::Audio)
+{
+  std::vector<AVPacket*> dummy{};
+  auto decoding =
+      detail::decode_packets(codec_ctx_, dummy, filter_graph_, true);
+
+  if constexpr (media == MediaType::Video) {
+    for (auto&& frames : yield_video_frames(
+             std::move(decoding),
+             reinterpret_cast<uintptr_t>(this),
+             get_output_time_base(),
+             std::nullopt,
+             buffer_size_)) {
+      co_yield std::move(frames);
+    }
+  }
+
+  if constexpr (media == MediaType::Audio) {
+    for (auto&& frames : yield_audio_frames(
+             std::move(decoding),
+             reinterpret_cast<uintptr_t>(this),
+             get_output_time_base())) {
+      co_yield std::move(frames);
+    }
+  }
+}
+
+template <MediaType media>
+Generator<FramesPtr<media>> DecoderImpl<media>::streaming_decode_packets(
+    PacketsPtr<media> packets)
+  requires(media == MediaType::Video || media == MediaType::Audio)
+{
+  auto tb = get_output_time_base();
+  auto decoding = detail::decode_packets(
+      codec_ctx_, detail::get_packets(packets->pkts), filter_graph_, false);
+
+  if constexpr (media == MediaType::Video) {
+    for (auto&& frames : yield_video_frames(
+             std::move(decoding),
+             packets->id,
+             tb,
+             packets->timestamp,
+             buffer_size_)) {
+      co_yield std::move(frames);
+    }
+  }
+
+  // For audio.
+  // Note: when decoding audio with timestamp, we rely on `atrim` filter
+  // for handling timestamp.
+  // This is handled through high-level Python interface.
+  if constexpr (media == MediaType::Audio) {
+    for (auto&& frames :
+         yield_audio_frames(std::move(decoding), packets->id, tb)) {
+      co_yield std::move(frames);
+    }
+  }
+}
+
+template class DecoderImpl<MediaType::Audio>;
+template class DecoderImpl<MediaType::Video>;
+template class DecoderImpl<MediaType::Image>;
+} // namespace spdl::core::detail

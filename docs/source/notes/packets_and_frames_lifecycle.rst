@@ -106,7 +106,7 @@ and pass raw pointers:
        auto codec_name = get_codec_name(packet.get());
    }
 
-These RAII wrappers are defined in ``libspdl/core/detail/ffmpeg/wrappers.h``.
+These RAII wrappers are defined in ``libspdl/ffmpeg/detail/wrappers.h``.
 
 Handling a Series of Packets/Frames
 ------------------------------------
@@ -139,14 +139,14 @@ and bulk deallocates the data when the instance is destructed:
 The ``PacketSeries`` class is copyable and movable, properly managing the lifecycle
 of all contained packets.
 
-``PacketSeries`` is part of the FFmpeg-independent core library, so hardware
-decoders can consume packets without linking FFmpeg. The ``AVPacket*`` are
-created by the FFmpeg layer, which adds them with ``detail::push_packet`` and
-reads them with ``detail::get_packets``
-(``libspdl/core/detail/ffmpeg/containers.h``). The FFmpeg layer also registers
-the functions that release, clone and read packets
+``PacketSeries`` is part of libspdl_core, which does not depend on FFmpeg, so
+hardware decoders can consume packets without linking FFmpeg. The
+``AVPacket*`` are created by libspdl_ffmpeg, which adds them with
+``detail::push_packet`` and reads them with ``detail::get_packets``
+(``libspdl/ffmpeg/detail/containers.h``). libspdl_ffmpeg also registers the
+functions that release, clone and read packets
 (``libspdl/core/detail/container_ops.h``). Releasing a ``PacketSeries`` is one
-call into the FFmpeg layer, which frees all the packets.
+call into libspdl_ffmpeg, which frees all the packets.
 
 Packets Structure
 ~~~~~~~~~~~~~~~~~
@@ -331,12 +331,12 @@ Implementation Details
 
 The key implementation files are:
 
-- ``libspdl/core/detail/ffmpeg/wrappers.h``: RAII wrappers for FFmpeg types
+- ``libspdl/ffmpeg/detail/wrappers.h``: RAII wrappers for FFmpeg types
 - ``libspdl/core/packets.h``: PacketSeries and Packets structures
-- ``libspdl/core/detail/ffmpeg/containers.h``: FFmpeg layer access to the packets in PacketSeries
-- ``libspdl/core/frames.h``: Frames class template
+- ``libspdl/ffmpeg/detail/containers.h``: libspdl_ffmpeg access to the packets in PacketSeries
+- ``libspdl/ffmpeg/frames.h``: Frames class template
 - ``spdl/io/lib/core/packets.cpp``: Python bindings for packets
-- ``spdl/io/lib/core/frames.cpp``: Python bindings for frames
+- ``spdl/io/lib/ffmpeg/frames.cpp``: Python bindings for frames
 
 The design leverages modern C++ features (RAII, move semantics, smart pointers)
 and nanobind's excellent support for these features to create a safe, efficient

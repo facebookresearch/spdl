@@ -6,23 +6,18 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#pragma once
+
 #include <nanobind/nanobind.h>
 
 namespace nb = nanobind;
 
-namespace spdl::core {
+namespace spdl::core::ext {
 void register_types(nb::module_&);
-void register_packets(nb::module_&);
-void register_frames(nb::module_&);
-void register_storage(nb::module_&);
-void register_buffers(nb::module_&);
+void register_logging(nb::module_&);
 void register_tracing(nb::module_&);
-void register_utils(nb::module_&);
-void register_demuxing(nb::module_&);
-void register_decoding(nb::module_&);
-void register_conversion(nb::module_&);
-void register_encoding(nb::module_&);
-void register_filtering(nb::module_&);
-void register_bsf(nb::module_&);
-void register_fused(nb::module_&);
-} // namespace spdl::core
+void register_buffers(nb::module_&);
+void register_storage(nb::module_&);
+void register_codecs(nb::module_&);
+void register_packets(nb::module_&);
+} // namespace spdl::core::ext

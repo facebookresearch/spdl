@@ -10,11 +10,11 @@
 #include "register_spdl_cuda_extensions.h"
 #include "spdl/io/lib/fused/external.h"
 
-#include <libspdl/core/bsf.h>
 #include <libspdl/cuda/buffer.h>
 #include <libspdl/cuda/nvdec/decoder.h>
 #include <libspdl/cuda/transfer.h>
 #include <libspdl/cuda/types.h>
+#include <libspdl/ffmpeg/bsf.h>
 
 #ifdef SPDL_USE_CUDA
 #include <libspdl/cuda/color_conversion.h>

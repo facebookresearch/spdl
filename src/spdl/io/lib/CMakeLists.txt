@@ -12,6 +12,7 @@ target_include_directories(spdl_fused_external INTERFACE
 add_subdirectory(buffer)
 add_subdirectory(procfs)
 add_subdirectory(core)
+add_subdirectory(ffmpeg)
 add_subdirectory(cuda)
 add_subdirectory(archive)
 add_subdirectory(wav)
