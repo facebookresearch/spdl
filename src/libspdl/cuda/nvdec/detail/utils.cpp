@@ -226,10 +226,10 @@ cudaVideoSurfaceFormat get_output_sufrace_format(
   cudaVideoSurfaceFormat surface_format = [&]() {
     switch (video_fmt->chroma_format) {
       case cudaVideoChromaFormat_Monochrome:
-      case cudaVideoChromaFormat_420: {
-        return video_fmt->bit_depth_luma_minus8 ? cudaVideoSurfaceFormat_P016
-                                                : cudaVideoSurfaceFormat_NV12;
-      }
+      case cudaVideoChromaFormat_420:
+        // The output buffers are 8-bit NV12. For high bit depth streams,
+        // NVDEC converts the frames to 8 bits when it supports NV12 output.
+        return cudaVideoSurfaceFormat_NV12;
       case cudaVideoChromaFormat_444:
         return video_fmt->bit_depth_luma_minus8
             ? cudaVideoSurfaceFormat_YUV444_16Bit
