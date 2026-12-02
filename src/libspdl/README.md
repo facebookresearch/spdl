@@ -55,7 +55,8 @@ libspdl/
                    muxing with FFmpeg. Built once per FFmpeg version.
     detail/        RAII wrappers around FFmpeg C structs and other internals
     adaptor/       Data source abstraction
-  cuda/            libspdl_cuda: GPU acceleration (CUDA, NVDEC, NVJPEG)
+  cuda/            libspdl_cuda: GPU acceleration (CUDA, NVDEC, NVJPEG).
+                   Depends on libspdl_core only, so it is built once.
     detail/        Internal CUDA implementation
     nvjpeg/        NVIDIA JPEG decoder
   tests/           Tests and test data generation

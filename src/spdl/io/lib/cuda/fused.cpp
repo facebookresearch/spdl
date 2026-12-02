@@ -14,7 +14,6 @@
 #include <libspdl/cuda/nvdec/decoder.h>
 #include <libspdl/cuda/transfer.h>
 #include <libspdl/cuda/types.h>
-#include <libspdl/ffmpeg/bsf.h>
 
 #ifdef SPDL_USE_CUDA
 #include <libspdl/cuda/color_conversion.h>
@@ -24,7 +23,9 @@
 #include <nanobind/stl/unique_ptr.h>
 
 #include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace nb = nanobind;
@@ -101,6 +102,14 @@ struct DecodeOp : fused::ExternalOp {
   DecodeOp(const CUDAConfig& cfg, bool bgr_, CropArea crop_, int w, int h)
       : config{cfg}, bgr{bgr_}, crop{crop_}, width{w}, height{h} {}
 
+  std::optional<std::string> get_packets_bsf(
+      const std::string& codec_name) const override {
+    if (codec_name == "h264" || codec_name == "hevc") {
+      return codec_name + "_mp4toannexb";
+    }
+    return std::nullopt;
+  }
+
   fused::ExternalValuePtr run(
       const std::vector<fused::ExternalInput>& inputs) const override {
     auto packets = std::move(input<core::VideoPacketsPtr>(inputs));
@@ -108,15 +117,6 @@ struct DecodeOp : fused::ExternalOp {
       throw std::invalid_argument("The packets must have codec.");
     }
     const core::VideoCodec codec{*packets->codec};
-    const auto name = codec.get_name();
-    if (name == "h264" || name == "hevc") {
-      core::BSF<core::MediaType::Video> bsf{codec, name + "_mp4toannexb"};
-      auto filtered = bsf.filter(std::move(packets), true);
-      if (!filtered) {
-        throw std::runtime_error("Bit stream filtering produced no packets.");
-      }
-      packets = std::move(*filtered);
-    }
     // A reentrant Python allocator must not reset the decoder running here.
     // Failed decoders are destroyed before fusion retries the function eagerly.
     thread_local std::unique_ptr<NvDecDecoder> cached_decoder;

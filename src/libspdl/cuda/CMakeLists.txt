@@ -73,37 +73,23 @@ if(SPDL_USE_TRACING)
   list(APPEND deps perfetto)
 endif()
 
-function(add_libspdl ffmpeg_version)
-  set(name "spdl_cuda${ffmpeg_version}")
-  message(STATUS "Building ${name}")
-  add_library("${name}" SHARED "${srcs}")
-  target_compile_definitions("${name}" PUBLIC "${SPDL_COMMON_DEFS}")
-  target_compile_definitions("${name}" PRIVATE "CUDA_API_PER_THREAD_DEFAULT_STREAM")
-  target_link_libraries("${name}" PRIVATE "spdl_ffmpeg${ffmpeg_version}")
-  target_link_libraries("${name}" PUBLIC "${deps}")
-  target_include_directories(
-    "${name}"
-    PUBLIC
-    "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>"
-    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+# libspdl_cuda uses only libspdl_core, so it is built once regardless of the
+# FFmpeg versions.
+set(name spdl_cuda)
+message(STATUS "Building ${name}")
+add_library("${name}" SHARED "${srcs}")
+target_compile_definitions("${name}" PUBLIC "${SPDL_COMMON_DEFS}")
+target_compile_definitions("${name}" PRIVATE "CUDA_API_PER_THREAD_DEFAULT_STREAM")
+target_link_libraries("${name}" PUBLIC spdl_core "${deps}")
+target_include_directories(
+  "${name}"
+  PUBLIC
+  "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>"
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 
-  install(
-    TARGETS "${name}"
-    EXPORT "${name}Targets"
-    LIBRARY DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
-    RUNTIME DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
-    )
-
-endfunction()
-
-set(ffmpeg_versions 9 8 7 6 5 4)
-if (SPDL_USE_FFMPEG_VERSION IN_LIST ffmpeg_versions)
-  add_libspdl("${SPDL_USE_FFMPEG_VERSION}")
-else()
-  add_libspdl(9)
-  add_libspdl(8)
-  add_libspdl(7)
-  add_libspdl(6)
-  add_libspdl(5)
-  add_libspdl(4)
-endif()
+install(
+  TARGETS "${name}"
+  EXPORT "${name}Targets"
+  LIBRARY DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
+  RUNTIME DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
+  )
