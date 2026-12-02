@@ -86,6 +86,26 @@ class TestDemuxWithoutCodec(unittest.TestCase):
         self.assertGreater(num_packets, 10)
 
 
+class TestBSFTimeBase(unittest.TestCase):
+    def test_demux_with_bsf_keeps_time_base(self) -> None:
+        """Packets demuxed through a bitstream filter keep the stream's time
+        base, so their timestamps and time window can be used."""
+        cmd = (
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc -t 2 "
+            "-c:v libx264 sample.mp4"
+        )
+        sample = get_sample(cmd)
+        ref = spdl.io.demux_video(sample.path, timestamp=(0.5, 1.0))
+        packets = spdl.io.demux_video(
+            sample.path, timestamp=(0.5, 1.0), bsf="h264_mp4toannexb"
+        )
+        assert packets.codec is not None and ref.codec is not None
+        self.assertEqual(packets.codec.time_base, ref.codec.time_base)
+        self.assertEqual(packets.get_timestamps(), ref.get_timestamps())
+        frames = spdl.io.decode_packets(packets)
+        self.assertEqual(len(frames), len(spdl.io.decode_packets(ref)))
+
+
 def _load_from_packets(packets):
     frames = spdl.io.decode_packets(packets)
     buffer = spdl.io.convert_frames(frames)

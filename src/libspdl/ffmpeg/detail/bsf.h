@@ -19,7 +19,10 @@ class BSFImpl {
   AVBSFContextPtr bsf_ctx_;
 
  public:
-  BSFImpl(const std::string& name, const AVCodecParameters* codec_par);
+  BSFImpl(
+      const std::string& name,
+      const AVCodecParameters* codec_par,
+      AVRational time_base);
 
   Generator<AVPacketPtr> filter(AVPacket* packet);
 
