@@ -13,25 +13,9 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 
 #define SPDL_DEFAULT_BUFFER_SIZE 8096
-
-extern "C" {
-#if __has_include(<libavutil/rational.h>)
-#include <libavutil/rational.h>
-#else
-// Copying the definition of AVRAtional.
-// It's unlikely they change, but if it should ever happen, it could cause SEGV.
-// https://www.ffmpeg.org/doxygen/4.4/rational_8h_source.html#l00058
-// https://www.ffmpeg.org/doxygen/5.1/rational_8h_source.html#l00058
-// https://www.ffmpeg.org/doxygen/6.1/rational_8h_source.html#l00058
-// https://www.ffmpeg.org/doxygen/7.0/rational_8h_source.html#l00058
-typedef struct AVRational {
-  int num; ///< Numerator
-  int den; ///< Denominator
-} AVRational;
-#endif
-}
 
 namespace spdl::core {
 
@@ -41,7 +25,13 @@ using OptionDict = std::map<std::string, std::string>;
 
 /// Rational number representation (numerator/denominator).
 /// Used for time bases and frame rates.
-using Rational = AVRational;
+///
+/// The layout matches FFmpeg's AVRational, but the type is defined here so
+/// that public headers do not depend on FFmpeg.
+struct Rational {
+  int num; ///< Numerator
+  int den; ///< Denominator
+};
 
 /// Time window specified as a tuple of two Rational values (start, end).
 /// Used to specify time ranges for demuxing operations.
@@ -83,9 +73,10 @@ enum class ElemClass {
 };
 
 /// Codec identifier enumeration.
-/// Subset of AVCodecID used by NVDEC so that we can build NVDEC without
+/// Subset of AVCodecID so that hardware decoders can be built without
 /// including FFmpeg headers.
 enum class CodecID {
+  Unknown, ///< Codec not listed in this enumeration
   MPEG1VIDEO, ///< MPEG-1 video codec
   MPEG2VIDEO, ///< MPEG-2 video codec
   MPEG4, ///< MPEG-4 part 2 video codec

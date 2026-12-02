@@ -10,6 +10,7 @@
 
 #include "libspdl/core/detail/ffmpeg/compat.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
+#include "libspdl/core/detail/ffmpeg/rational.h"
 #include "libspdl/core/detail/tracing.h"
 
 #include <fmt/format.h>
@@ -222,8 +223,8 @@ std::string FilterGraphImpl::dump() const {
 
 template <MediaType media_type>
 FramesPtr<media_type> FilterGraphImpl::get_frames(AVFilterContext* filter_ctx) {
-  auto ret =
-      std::make_unique<Frames<media_type>>(0, filter_ctx->inputs[0]->time_base);
+  auto ret = std::make_unique<Frames<media_type>>(
+      0, from_av(filter_ctx->inputs[0]->time_base));
   while (true) {
     auto frame = AVFramePtr{CHECK_AVALLOCATE(av_frame_alloc())};
     int err = get_frame(filter_ctx, frame.get());
@@ -266,7 +267,7 @@ Rational FilterGraphImpl::get_src_time_base() const {
     SPDL_FAIL(
         "get_src_time_base cannot be used when there are multiple outputs.");
   }
-  return inputs_.cbegin()->second->outputs[0]->time_base;
+  return from_av(inputs_.cbegin()->second->outputs[0]->time_base);
 }
 
 Rational FilterGraphImpl::get_sink_time_base() const {
@@ -274,7 +275,7 @@ Rational FilterGraphImpl::get_sink_time_base() const {
     SPDL_FAIL(
         "get_sink_time_base cannot be used when there are multiple outputs.");
   }
-  return outputs_.cbegin()->second->inputs[0]->time_base;
+  return from_av(outputs_.cbegin()->second->inputs[0]->time_base);
 }
 
 Generator<AVFramePtr> FilterGraphImpl::filter(AVFrame* frame) {

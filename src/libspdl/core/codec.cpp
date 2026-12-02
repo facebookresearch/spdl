@@ -10,6 +10,7 @@
 
 #include "libspdl/core/detail/ffmpeg/compat.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
+#include "libspdl/core/detail/ffmpeg/rational.h"
 #include "libspdl/core/detail/logging.h"
 
 #include <fmt/core.h>
@@ -132,7 +133,6 @@ std::string Codec<media>::get_sample_fmt() const
 
 template <MediaType media>
 CodecID Codec<media>::get_codec_id() const {
-  // NOTE: Currently only those used by NVDEC are handled.
   switch (codecpar_->codec_id) {
     case AV_CODEC_ID_MPEG1VIDEO:
       return CodecID::MPEG1VIDEO;
@@ -158,10 +158,7 @@ CodecID Codec<media>::get_codec_id() const {
     case AV_CODEC_ID_AV1:
       return CodecID::AV1;
     default:
-      SPDL_FAIL(
-          fmt::format(
-              "Unsupported codec ID: {}",
-              avcodec_get_name(codecpar_->codec_id)));
+      return CodecID::Unknown;
   }
 }
 
@@ -176,7 +173,7 @@ template <MediaType media>
 Rational Codec<media>::get_sample_aspect_ratio() const
   requires(media == MediaType::Video || media == MediaType::Image)
 {
-  return codecpar_->sample_aspect_ratio;
+  return detail::from_av(codecpar_->sample_aspect_ratio);
 }
 
 template <MediaType media>

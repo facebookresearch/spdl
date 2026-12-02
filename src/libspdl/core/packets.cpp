@@ -12,6 +12,7 @@
 
 #include "libspdl/core/detail/ffmpeg/compat.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
+#include "libspdl/core/detail/ffmpeg/rational.h"
 #include "libspdl/core/detail/ffmpeg/wrappers.h"
 #include "libspdl/core/detail/tracing.h"
 
@@ -390,7 +391,7 @@ extract_packets_at_indices(
     auto tb = src->time_base;
     for (auto& packet : src_packets) {
       auto pts = to_rational(packet->pts, tb);
-      if (av_cmp_q(pts, start) < 0) {
+      if (av_cmp_q(detail::to_av(pts), detail::to_av(start)) < 0) {
         offset += 1;
       }
     }
@@ -430,16 +431,16 @@ std::vector<double> get_timestamps(const Packets<media>& packets, bool raw) {
   // When timestamp is not set, include all packets
   if (!packets.timestamp || raw) {
     for (const auto& pkt : pkts) {
-      AVRational pts = to_rational(pkt->pts, packets.time_base);
-      ret.emplace_back(av_q2d(pts));
+      Rational pts = to_rational(pkt->pts, packets.time_base);
+      ret.emplace_back(to_double(pts));
     }
   } else {
     // When timestamp is set, filter packets within the window
     auto [s, e] = *(packets.timestamp);
     for (const auto& pkt : pkts) {
-      AVRational pts = to_rational(pkt->pts, packets.time_base);
+      Rational pts = to_rational(pkt->pts, packets.time_base);
       if (is_within_window(pts, s, e)) {
-        ret.emplace_back(av_q2d(pts));
+        ret.emplace_back(to_double(pts));
       }
     }
   }
@@ -1053,7 +1054,7 @@ static std::unique_ptr<Packets<media>> read_packets_header(ByteReader& r) {
   // Timestamp
   auto has_timestamp = r.read<uint8_t>();
   if (has_timestamp) {
-    Rational start, end;
+    Rational start{}, end{};
     start.num = r.read<int32_t>();
     start.den = r.read<int32_t>();
     end.num = r.read<int32_t>();
@@ -1064,7 +1065,7 @@ static std::unique_ptr<Packets<media>> read_packets_header(ByteReader& r) {
   // Codec
   auto has_codec = r.read<uint8_t>();
   if (has_codec) {
-    Rational tb, fr;
+    Rational tb{}, fr{};
     tb.num = r.read<int32_t>();
     tb.den = r.read<int32_t>();
     fr.num = r.read<int32_t>();

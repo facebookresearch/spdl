@@ -10,6 +10,7 @@
 
 #include "libspdl/core/detail/ffmpeg/compat.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
+#include "libspdl/core/detail/ffmpeg/rational.h"
 #include "libspdl/core/detail/tracing.h"
 
 #include <fmt/format.h>
@@ -236,7 +237,7 @@ AVCodecContextPtr get_decode_codec_ctx_ptr(
   }
   VLOG(9) << "Codec: " << codec_ctx->codec->name;
 
-  codec_ctx->pkt_timebase = pkt_timebase;
+  codec_ctx->pkt_timebase = to_av(pkt_timebase);
   open_codec_for_decode(codec_ctx.get(), decoder_options);
   return codec_ctx;
 }

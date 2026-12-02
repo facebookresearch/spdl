@@ -13,6 +13,7 @@
 
 #include "libspdl/core/detail/ffmpeg/ctx_utils.h"
 #include "libspdl/core/detail/ffmpeg/logging.h"
+#include "libspdl/core/detail/ffmpeg/rational.h"
 #include "libspdl/core/detail/tracing.h"
 
 #include <glog/logging.h>
@@ -138,7 +139,7 @@ Rational DecoderImpl<media>::get_output_time_base() const {
   if (filter_graph_) {
     return filter_graph_->get_sink_time_base();
   }
-  return codec_ctx_->time_base;
+  return from_av(codec_ctx_->time_base);
 }
 
 // For audio and image.
@@ -173,7 +174,7 @@ VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
     VideoPacketsPtr packets,
     int num_frames) {
   auto tb = get_output_time_base();
-  AVRational s, e;
+  Rational s{}, e{};
   if (packets->timestamp) {
     std::tie(s, e) = *(packets->timestamp);
   }
