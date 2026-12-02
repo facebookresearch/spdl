@@ -445,10 +445,37 @@ fused::ExternalInput external_input(Value& value) {
       value);
 }
 
+// Apply the bit stream filter that the operation requests for packets.
+void apply_packets_bsf(Value& value, const fused::ExternalOp& op) {
+  std::visit(
+      [&](auto& packets) {
+        using T = std::decay_t<decltype(packets)>;
+        if constexpr (
+            std::is_same_v<T, VideoPacketsPtr> ||
+            std::is_same_v<T, ImagePacketsPtr>) {
+          if (!packets || !packets->codec) {
+            return;
+          }
+          const auto& codec = *packets->codec;
+          if (auto name = op.get_packets_bsf(codec.get_name())) {
+            BSF bsf{codec, *name};
+            auto ret = bsf.filter(std::move(packets), true);
+            if (!ret) {
+              throw std::runtime_error(
+                  "Bit stream filtering produced no packets.");
+            }
+            packets = std::move(*ret);
+          }
+        }
+      },
+      value);
+}
+
 void execute(Registers& regs, const ExternalOp& op) {
   std::vector<fused::ExternalInput> inputs;
   inputs.reserve(op.srcs.size());
   for (const int src : op.srcs) {
+    apply_packets_bsf(regs.at(src), *op.op);
     inputs.push_back(external_input(regs.at(src)));
   }
   auto value = op.op->run(inputs);

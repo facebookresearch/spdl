@@ -14,6 +14,8 @@
 #include <nanobind/nanobind.h>
 
 #include <memory>
+#include <optional>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -38,6 +40,14 @@ using ExternalInput = std::variant<
 
 struct ExternalOp {
   virtual ~ExternalOp() = default;
+  // Called without the GIL before `run`, for each packets input that has
+  // codec information. Returns the bit stream filter to apply to the packets
+  // of the given codec. `_spdl_ffmpeg` applies it, so that operations do not
+  // need FFmpeg to convert the packets.
+  virtual std::optional<std::string> get_packets_bsf(
+      const std::string& codec_name [[maybe_unused]]) const {
+    return std::nullopt;
+  }
   // Called without the GIL. Implementations must be safe for concurrent runs
   // and must acquire the GIL themselves if they invoke Python callbacks.
   virtual ExternalValuePtr run(
@@ -45,7 +55,7 @@ struct ExternalOp {
 };
 
 using ExternalOpPtr = std::shared_ptr<ExternalOp>;
-inline constexpr char kExternalOpCapsule[] = "spdl.fused.ExternalOp.v1";
+inline constexpr char kExternalOpCapsule[] = "spdl.fused.ExternalOp.v2";
 
 inline nanobind::capsule to_capsule(ExternalOpPtr op) {
   return nanobind::capsule(
