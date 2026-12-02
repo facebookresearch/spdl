@@ -50,7 +50,17 @@ def _is_gil_enabled():
 
 
 def _get_ext_modules():
-    ext_modules = []
+    # libspdl_core, _spdl_core, libspdl_cuda and _spdl_cuda do not depend on
+    # FFmpeg, so they are built once. The per-version names are what CMake
+    # produced before libspdl was split; `CMakeBuild` skips the binaries that
+    # the source tree does not build.
+    ext_modules = [
+        Extension("spdl.io.lib.libspdl_core", sources=[]),
+        Extension("spdl.io.lib._spdl_core", sources=[]),
+        Extension("spdl.io.lib._spdl_cuda", sources=[]),
+    ]
+    if _SPDL_USE_CUDA:
+        ext_modules.append(Extension("spdl.io.lib.libspdl_cuda", sources=[]))
     for v in ["4", "5", "6", "7", "8"]:
         if _SPDL_USE_FFMPEG_VERSION == "all" or _SPDL_USE_FFMPEG_VERSION == v:
             ext_modules.extend(
@@ -184,11 +194,12 @@ class CMakeBuild(build_ext):
     def get_ext_filename(self, filename):
         ext_filename = super().get_ext_filename(filename)
 
-        # Fix the library name for libspdl
+        # Fix the library name for libspdl (libspdl_core, libspdl_ffmpeg{N},
+        # libspdl_cuda)
         # linux: spdl/lib/libspdl_ffmpeg4.cpython-310-x86_64-linux-gnu.so -> spdl/lib/libspdl_ffmpeg4.so
         # macOS: spdl/lib/libspdl_ffmpeg4.cpython-310-x86_64-linux-gnu.so -> spdl/lib/libspdl_ffmpeg4.dylib
         # windows: spdl\io\lib\libspdl_ffmpeg4.cp312-win_amd64.pyd -> spdl\io\lib\spdl_ffmpeg4.dll
-        if "libspdl_ffmpeg" in ext_filename:
+        if "libspdl_" in ext_filename:
             parts = ext_filename.split(".")
             del parts[-2]
             match platform.system():
@@ -196,9 +207,25 @@ class CMakeBuild(build_ext):
                     parts[-1] = "dylib"
                 case "Windows":
                     parts[-1] = "dll"
-                    parts[0] = parts[0].replace("libspdl_ffmpeg", "spdl_ffmpeg")
+                    parts[0] = parts[0].replace("libspdl_", "spdl_")
             ext_filename = ".".join(parts)
         return ext_filename
+
+    def _is_built(self, ext):
+        path = os.path.join(self.build_lib, self.get_ext_filename(ext.name))
+        return os.path.exists(path)
+
+    def copy_extensions_to_source(self):
+        # Copy only the binaries that CMake built. See `_get_ext_modules`.
+        extensions = self.extensions
+        self.extensions = [ext for ext in extensions if self._is_built(ext)]
+        try:
+            super().copy_extensions_to_source()
+        finally:
+            self.extensions = extensions
+
+    def get_outputs(self):
+        return [path for path in super().get_outputs() if os.path.exists(path)]
 
 
 def main():
