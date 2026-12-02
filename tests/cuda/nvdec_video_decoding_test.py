@@ -782,3 +782,81 @@ class TestDecodePacketsNvdecOutput(unittest.TestCase):
 
         self.assertEqual(tensor.shape, (25, 3, 240, 320))
         self.assertEqual(sizes, [tensor.numel()])
+
+
+class TestNvdecDecoderReuse(unittest.TestCase):
+    """The cached decoder handles changes of codec and resolution between clips."""
+
+    def setUp(self) -> None:
+        spdl.io._core._del_cached_decoder()
+
+    def tearDown(self) -> None:
+        spdl.io._core._del_cached_decoder()
+
+    def test_codec_and_resolution_changes(self) -> None:
+        """Decoding a mix of codecs and sizes with the cached decoder matches fresh decoders."""
+        srcs = [
+            get_sample(
+                f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size={size},format=yuv420p "
+                f"-c:v {encoder} -t 1 sample.mp4"
+            )
+            for encoder, size in [
+                ("libx264", "320x240"),
+                ("libx265", "320x240"),
+                ("libx264", "640x480"),
+                ("libx265", "480x272"),
+            ]
+        ]
+        order = [0, 1, 2, 3, 0, 2, 1, 3]
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+
+        def decode(i: int) -> torch.Tensor:
+            packets = spdl.io.demux_video(srcs[i].path)
+            buffer = spdl.io.decode_packets_nvdec(packets, device_config=cuda_config)
+            return spdl.io.to_torch(buffer).clone()
+
+        refs = []
+        for i in order:
+            spdl.io._core._del_cached_decoder()
+            refs.append(decode(i))
+        spdl.io._core._del_cached_decoder()
+        hyps = [decode(i) for i in order]
+        torch.cuda.synchronize()
+
+        for hyp, ref in zip(hyps, refs, strict=True):
+            torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+
+    def test_decoding_error_keeps_decoder_usable(self) -> None:
+        """After a stream fails to decode, the cached decoder decodes the next ones correctly."""
+        # 4:4:4 is not decoded into NV12, so decoding it fails inside the parser.
+        bad = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc,format=yuv444p "
+            "-c:v libx265 -t 1 sample.mp4"
+        )
+        goods = [
+            get_sample(
+                f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc,format=yuv420p "
+                f"-c:v {encoder} -t 1 sample.mp4"
+            )
+            for encoder in ["libx265", "libx264"]
+        ]
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+
+        def decode(path: str) -> torch.Tensor:
+            packets = spdl.io.demux_video(path)
+            buffer = spdl.io.decode_packets_nvdec(packets, device_config=cuda_config)
+            return spdl.io.to_torch(buffer).clone()
+
+        refs = []
+        for good in goods:
+            spdl.io._core._del_cached_decoder()
+            refs.append(decode(good.path))
+        spdl.io._core._del_cached_decoder()
+        decode(goods[0].path)
+        with self.assertRaises(RuntimeError):
+            decode(bad.path)
+        hyps = [decode(good.path) for good in goods]
+        torch.cuda.synchronize()
+
+        for hyp, ref in zip(hyps, refs, strict=True):
+            torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
