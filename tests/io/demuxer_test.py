@@ -411,3 +411,22 @@ class TestHevcSeekUpstreamBug(unittest.TestCase):
 
         self.assertIsNotNone(packets)
         self.assertGreater(len(packets), 0)
+
+
+class TestDemuxWithBSF(unittest.TestCase):
+    def test_time_base(self) -> None:
+        """Packets demuxed with a bit stream filter keep the stream's time base."""
+        cmd = (
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc "
+            "-c:v libx264 -t 2 sample.mp4"
+        )
+        sample = get_sample(cmd)
+
+        ref = spdl.io.demux_video(sample.path, timestamp=(0.5, 1.5))
+        hyp = spdl.io.demux_video(
+            sample.path, timestamp=(0.5, 1.5), bsf="h264_mp4toannexb"
+        )
+
+        assert ref.codec is not None and hyp.codec is not None
+        self.assertEqual(hyp.codec.time_base, ref.codec.time_base)
+        self.assertEqual(hyp.get_timestamps(), ref.get_timestamps())
