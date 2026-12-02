@@ -57,7 +57,8 @@ class FrameBuffer {
   /// @return true if no completed buffers are available, false otherwise
   bool empty() const;
 
-  /// Copies a decoded frame from device memory into the current batch buffer.
+  /// Enqueues the copy of a decoded frame from device memory into the current
+  /// batch buffer on the stream of the CUDA config. The copy is asynchronous.
   ///
   /// Frames are accumulated until the batch is full (num_frames reached).
   /// When full, the buffer is moved to the queue for retrieval via pop().
