@@ -494,12 +494,30 @@ class ProcessGroupStatsMonitor(BackgroundTask):
         which runs as a daemon). In that case this skips with a warning rather
         than raising: a main-process monitor already covers the whole process
         group, so a per-worker monitor here would be redundant anyway.
+
+        Only the process-group leader starts the monitor subprocess. Other
+        members of the group, such as processes forked from the leader, skip it,
+        because the leader's monitor already covers them. The check is made here,
+        in the process that runs the monitor, rather than where it was
+        constructed, so a monitor inherited by a forked child is skipped too.
+
+        .. versionchanged:: 0.9.0
+           Processes that are not the process-group leader skip the monitor.
         """
         if multiprocessing.current_process().daemon:
             _LG.warning(
                 "Skipping process-group stats monitor: a daemon process cannot "
                 "spawn the monitor subprocess (pid=%d).",
                 os.getpid(),
+            )
+            return
+        if (pgid := os.getpgrp()) != os.getpid():
+            _LG.info(
+                "Skipping process-group stats monitor: this process is not the "
+                "process-group leader; the leader's monitor covers the group "
+                "(pid=%d, pgid=%d).",
+                os.getpid(),
+                pgid,
             )
             return
         ctx = self._mp_context or multiprocessing.get_context()
