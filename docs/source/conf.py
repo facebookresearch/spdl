@@ -115,6 +115,7 @@ html_context = {
     "doc_versions": [
         ("dev", "/spdl/main"),
         ("latest-release", "/spdl/latest"),
+        ("0.10.0", "/spdl/0.10.0"),
         ("0.9.0", "/spdl/0.9.0"),
         ("0.8.0", "/spdl/0.8.0"),
         ("0.7.0", "/spdl/0.7.0"),
