@@ -6,7 +6,7 @@
 <link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="Packets and Frames" href="packets_frames_concepts.html" /><link rel="prev" title="High-Level Loading Functions" href="basic.html" />
 
     <!-- Generated with Sphinx 7.4.7 and Furo 2024.07.18 -->
-        <title>Decoding Process Overview - SPDL 0.9.0 documentation</title>
+        <title>Decoding Process Overview - SPDL 0.10.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=613ab9ff" />
     <link rel="stylesheet" type="text/css" href="../_static/collapsible-lists/css/tree_view.css?v=a885cde7" />
@@ -178,7 +178,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">SPDL 0.9.0 documentation</div></a>
+      <a href="../index.html"><div class="brand">SPDL 0.10.0 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -202,7 +202,7 @@
       <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
   
   
-  <span class="sidebar-brand-text">SPDL 0.9.0 documentation</span>
+  <span class="sidebar-brand-text">SPDL 0.10.0 documentation</span>
   
 </a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -303,6 +303,7 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../optimization_techniques/index.html">Optimization Techniques</a><input class="toctree-checkbox" id="toctree-checkbox-7" name="toctree-checkbox-7" role="switch" type="checkbox"/><label for="toctree-checkbox-7"><div class="visually-hidden">Toggle navigation of Optimization Techniques</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../optimization_techniques/dedicated_stage_threads.html">Dedicated thread pools for stages</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_techniques/jemalloc.html">Understanding jemalloc</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../optimization_techniques/shared_memory_arenas.html">Shared-memory arenas</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../optimization_techniques/transparent_region_arenas.html">Explicit caller-owned process-region arenas</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../optimization_techniques/direct_allocations.html">Direct allocations for collation</a></li>
@@ -315,6 +316,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../case_studies/data_format.html">Data Format and Performance</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../case_studies/inference.html">Building an inference pipeline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../case_studies/page_faults.html">Debugging the kernel time of a cached loader</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../case_studies/jemalloc.html">jemalloc settings in three loaders</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../knowledge_base/index.html">Knowledge Base</a><input class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><div class="visually-hidden">Toggle navigation of Knowledge Base</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
@@ -327,17 +329,10 @@
 <li class="toctree-l2"><a class="reference internal" href="../knowledge_base/_generated/_categories/startup-audit.html">Startup audit</a></li>
 </ul>
 </li>
-<li class="toctree-l1 has-children"><a class="reference internal" href="../autoresearch/index.html">Autoresearch</a><input class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><div class="visually-hidden">Toggle navigation of Autoresearch</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
-<li class="toctree-l2"><a class="reference internal" href="../autoresearch/autoresearch.html">How It Works</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../autoresearch/autoresearch_example.html">Example: Video Classification</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../autoresearch/autoresearch_example_v2.html">Example: Video Classification (MTP + Concurrency Tuning)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../autoresearch/autoresearch_architecture.html">Architecture</a></li>
-</ul>
-</li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">API References</span></p>
 <ul>
-<li class="toctree-l1 has-children"><a class="reference internal" href="../api.html">API Reference</a><input class="toctree-checkbox" id="toctree-checkbox-11" name="toctree-checkbox-11" role="switch" type="checkbox"/><label for="toctree-checkbox-11"><div class="visually-hidden">Toggle navigation of API Reference</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../api.html">API Reference</a><input class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><div class="visually-hidden">Toggle navigation of API Reference</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../generated/spdl.pipeline.html">spdl.pipeline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../generated/spdl.pipeline.defs.html">spdl.pipeline.defs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../generated/spdl.pipeline.config.html">spdl.pipeline.config</a></li>
@@ -349,46 +344,69 @@
 <li class="toctree-l2"><a class="reference internal" href="../generated/spdl.source.html">spdl.source</a></li>
 </ul>
 </li>
-<li class="toctree-l1 has-children"><a class="reference internal" href="../cpp.html">API Reference (C++)</a><input class="toctree-checkbox" id="toctree-checkbox-12" name="toctree-checkbox-12" role="switch" type="checkbox"/><label for="toctree-checkbox-12"><div class="visually-hidden">Toggle navigation of API Reference (C++)</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../cpp.html">API Reference (C++)</a><input class="toctree-checkbox" id="toctree-checkbox-11" name="toctree-checkbox-11" role="switch" type="checkbox"/><label for="toctree-checkbox-11"><div class="visually-hidden">Toggle navigation of API Reference (C++)</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../generated/libspdl/libspdl_class.html">Class List</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../generated/libspdl/libspdl_file.html">File List</a></li>
-<li class="toctree-l2 has-children"><a class="reference internal" href="../generated/libspdl/libspdl_api.html">API</a><input class="toctree-checkbox" id="toctree-checkbox-13" name="toctree-checkbox-13" role="switch" type="checkbox"/><label for="toctree-checkbox-13"><div class="visually-hidden">Toggle navigation of API</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../generated/libspdl/libspdl_api.html">API</a><input class="toctree-checkbox" id="toctree-checkbox-12" name="toctree-checkbox-12" role="switch" type="checkbox"/><label for="toctree-checkbox-12"><div class="visually-hidden">Toggle navigation of API</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_spdl.html">Namespace spdl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_spdl__core.html">Namespace spdl::core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_spdl__core__detail.html">Namespace spdl::core::detail</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_std.html">Namespace std</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Codec_1_1Properties.html">Struct Codec::Properties</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1ColorTags.html">Struct ColorTags</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1CPUBuffer.html">Struct CPUBuffer</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1DecodeConfig.html">Struct DecodeConfig</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1DecodersStats.html">Struct DecodersStats</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1DemuxConfig.html">Struct DemuxConfig</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase.html">Template Struct EncodeConfigBase</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase_3_01MediaType_1_1Audio_01_4.html">Template Struct EncodeConfigBase&lt; MediaType::Audio &gt;</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase_3_01MediaType_1_1Video_01_4.html">Template Struct EncodeConfigBase&lt; MediaType::Video &gt;</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1FramesMetadata.html">Struct FramesMetadata</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Future_1_1State.html">Struct Future::State</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Generator.html">Template Struct Generator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Generator_1_1iterator.html">Struct Generator::iterator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Generator_1_1promise__type.html">Struct Generator::promise_type</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Packets.html">Template Struct Packets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Rational.html">Struct Rational</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1RawPacketData.html">Struct RawPacketData</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1SamplePlan.html">Struct SamplePlan</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Storage.html">Struct Storage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1YuvToRgb.html">Struct YuvToRgb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1Codec.html">Template Class Codec</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1CompletionQueue.html">Class CompletionQueue</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1CPUStorage.html">Class CPUStorage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1Future.html">Template Class Future</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1InternalError.html">Class InternalError</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1PacketSeries.html">Class PacketSeries</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1TracingSession.html">Class TracingSession</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1a5422694500d2203e301dc182e5f63d22.html">Enum CodecID</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_color_8h_1adbee2c449dd9ca29993e067747de313c.html">Enum ColorMatrix</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9.html">Enum ColorRange</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1adb4e1adb2b3a59148c2797f903ead06f.html">Enum ElemClass</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1ac22438cfd069f0b1b6a736e73e8d244c.html">Enum MediaType</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_buffer_8h_1abb668d9a68635211e5e07bd5038df4aa.html">Function spdl::core::cpu_buffer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_future_8h_1a687d51b1b10c98d8ed5a01f72a0e6d69.html">Function spdl::core::detail::next_future_id</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab.html">Function spdl::core::get_decoding_groups</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_sample__plan_8h_1aea360cbbc0408496c60bbe897f9a7f5a.html">Function spdl::core::get_output_slot</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_color_8h_1a45f40b5709ab66f68e89c18271b4697a.html">Function spdl::core::get_yuv_to_rgb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_logging_8h_1af82c781c7484afbad6cbac32ff925793.html">Function spdl::core::init_glog</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1abbebef003881d8734c12e03a47814732.html">Function spdl::core::init_tracing</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1ad2261ff34cb13e16d886d6629ccc7ff7.html">Function spdl::core::is_within_window</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a471d41ab59aa4991181e401a18e23a74.html">Function spdl::core::make_rational</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a9c0393752063e772087a10aa052270a3.html">Function spdl::core::operator&lt;&lt;</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_sample__plan_8h_1a1d8676a4c6533f6feffba861f30ef60c.html">Function spdl::core::plan_sample_decode</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_color_8h_1a9df7378e8db4af478f261fba3087e865.html">Function spdl::core::resolve_color</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_sample__plan_8h_1ae78478ad5c432e5b2c7ded6146303f13.html">Function spdl::core::sort_frame_indices</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_frames__metadata_8h_1abeeadf0b5cfd3f0cb210cff9ec5d584c.html">Function spdl::core::timestamps_in_seconds</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_color_8h_1aa3dff1acef28d3fa4d624de2bb70fd2f.html">Function spdl::core::to_color_matrix</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_color_8h_1a58455db211830b5e6d8bca22ee45bf82.html">Function spdl::core::to_color_range</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a14aa39c30ba418319ac13a94fea74420.html">Function spdl::core::to_double</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_sample__plan_8h_1a00e623af972168466f9a82ba56b6c6f6.html">Template Function spdl::core::to_output_order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a7a439114de303090f89dcc44f8c62d6d.html">Function spdl::core::to_rational</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1a893d39670b4169063d8f6e3723f4bc11.html">Template Function spdl::core::trace_counter</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1a47313d39075a5c9d6a0cc031cd99703d.html">Template Function spdl::core::trace_counter</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1ae27a1cc3e5bfd9997090eb40711cc6c6.html">Function spdl::core::trace_event_begin</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1a8f29c25b417b77e9dfb5a769b418c169.html">Function spdl::core::trace_event_end</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/variable_buffer_8h_1a26d8424af701394bfefb3afabe742aaf.html">Variable spdl::core::kCPUBufferTailPadding</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/define_types_8h_1a3a6c4d7f842d451acf8717ce734385f2.html">Define SPDL_DEFAULT_BUFFER_SIZE</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1ac39ed67e74a726de6b86fbcc91e57971.html">Typedef spdl::core::AnyPackets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_codec_8h_1a9098e05b01da4afd02090b0d6d7624ba.html">Typedef spdl::core::AudioCodec</a></li>
@@ -396,6 +414,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1a9644f8aa13f0e4db02d8ab60673563a3.html">Typedef spdl::core::AudioPackets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1ab2cc72fb6b931466960bd4b9f812784c.html">Typedef spdl::core::AudioPacketsPtr</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_buffer_8h_1ab6e5b43497adbd35e9fbc35cf5be7101.html">Typedef spdl::core::CPUBufferPtr</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_frames__metadata_8h_1aa14de50d0382c308c9e2484dacd45ed3.html">Typedef spdl::core::FramesMetadataPtr</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_codec_8h_1a606d432c7b033a787f653c4992937e6f.html">Typedef spdl::core::ImageCodec</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1af018ade1cd38831c342686abbcb787a8.html">Typedef spdl::core::ImagePackets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1a8b9c8b08fcbf891fa939700ecd807ce1.html">Typedef spdl::core::ImagePacketsPtr</a></li>
@@ -415,12 +434,13 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Development Notes</span></p>
 <ul>
-<li class="toctree-l1 has-children"><a class="reference internal" href="../notes/index.html">Development Notes</a><input class="toctree-checkbox" id="toctree-checkbox-14" name="toctree-checkbox-14" role="switch" type="checkbox"/><label for="toctree-checkbox-14"><div class="visually-hidden">Toggle navigation of Development Notes</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../notes/index.html">Development Notes</a><input class="toctree-checkbox" id="toctree-checkbox-13" name="toctree-checkbox-13" role="switch" type="checkbox"/><label for="toctree-checkbox-13"><div class="visually-hidden">Toggle navigation of Development Notes</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../notes/pipeline_impl.html">Implementation detail of Pipeline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../notes/remote_iterable_protocol.html">Remote Iterable Protocol</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../notes/pytorch_cuda_race_condition.html">PyTorch CUDA Race Condition in Multi-threading</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../notes/packets_and_frames_lifecycle.html">Lifecycle Management of Packets and Frames</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../notes/shared_memory_ownership.html">Why shared arena outputs keep storage alive</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../notes/gpu_video_decoding.html">GPU Video Decoding: <code class="docutils literal notranslate"><span class="pre">CudaDecoders</span></code> and <code class="docutils literal notranslate"><span class="pre">RocmDecoders</span></code></a></li>
 </ul>
 </li>
 </ul>
@@ -443,6 +463,7 @@
     <ul>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/main">dev</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/latest">latest-release</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.10.0">0.10.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.9.0">0.9.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.8.0">0.8.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.7.0">0.7.0</a></li>
@@ -643,6 +664,36 @@ Demuxing identifies the boundaries between these packets and extracts them one b
 <span class="n">packets</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">demux_audio</span><span class="p">(</span><span class="s2">"audio.mp3"</span><span class="p">,</span> <span class="n">timestamp</span><span class="o">=</span><span class="p">(</span><span class="mf">5.0</span><span class="p">,</span> <span class="mf">10.0</span><span class="p">))</span>
 </pre></div>
 </div>
+<section id="finding-the-codec-parameters">
+<h3>Finding the codec parameters<a class="headerlink" href="#finding-the-codec-parameters" title="Link to this heading">¶</a></h3>
+<p>When SPDL opens a source, it must know the codec parameters of each stream,
+such as the pixel format, the frame size and the color tags.
+The container does not always store all of them.
+Thus FFmpeg reads the first packets and decodes them to find the missing
+parameters (<code class="docutils literal notranslate"><span class="pre">avformat_find_stream_info</span></code>).
+This step is the <em>stream-info probe</em>.
+It can take more time than the rest of the demuxing.</p>
+<p>An H.264 stream in MP4 or MOV usually has its sequence and picture parameter
+sets in the <code class="docutils literal notranslate"><span class="pre">avcC</span></code> box of the container.
+These parameter sets contain the codec parameters that the probe finds.
+When an MP4 or MOV source has one video stream, and the stream is H.264,
+SPDL reads the parameters from the <code class="docutils literal notranslate"><span class="pre">avcC</span></code> box and does not run the probe.
+The codec parameters, the timestamps and the frames are the same as with the probe.</p>
+<p>SPDL runs the probe as usual in these conditions:</p>
+<ul class="simple">
+<li><p>The source is not MP4 or MOV, has more than one video stream, or the video
+stream is not H.264.</p></li>
+<li><p>The <code class="docutils literal notranslate"><span class="pre">avcC</span></code> box has more than one sequence or picture parameter set, or a
+value that SPDL cannot read with certainty (for example, interlaced frames,
+or a pixel format other than 8-bit or 10-bit 4:2:0, 4:2:2 and 4:4:4).</p></li>
+<li><p>The first sample of the stream has a parameter set that is different from
+the one in the <code class="docutils literal notranslate"><span class="pre">avcC</span></code> box, or a message that changes a codec parameter.</p></li>
+</ul>
+<p>When you demux audio from such a source, SPDL runs the probe for the audio
+stream at that time.</p>
+<p>To run the probe for all sources, set the environment variable
+<code class="docutils literal notranslate"><span class="pre">SPDL_SKIP_H264_PROBE=0</span></code> before the first source is opened.</p>
+</section>
 </section>
 <section id="stage-2-decoding">
 <h2>Stage 2: Decoding<a class="headerlink" href="#stage-2-decoding" title="Link to this heading">¶</a></h2>
@@ -666,6 +717,20 @@ The decoder reverses this process to produce <strong>frames</strong>.</p>
 <span class="n">frames</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">decode_packets</span><span class="p">(</span><span class="n">packets</span><span class="p">)</span>
 </pre></div>
 </div>
+<section id="freeing-the-decoders">
+<h3>Freeing the decoders<a class="headerlink" href="#freeing-the-decoders" title="Link to this heading">¶</a></h3>
+<p>A video decoder can decode with frame threads (the <code class="docutils literal notranslate"><span class="pre">threads</span></code> decoder option).
+When SPDL frees such a decoder, it must wait for the frames that are still in
+the threads, then stop the threads.
+This takes a few milliseconds.
+Thus SPDL frees the decoders on two background threads, and the decoding call
+returns at once.
+When eight decoders already wait for these threads, the decoding call frees
+the decoder itself.
+At exit, the background threads free the decoders that wait, and stop.</p>
+<p>To free the decoders on the calling thread, set the environment variable
+<code class="docutils literal notranslate"><span class="pre">SPDL_FREE_DECODERS_IN_BACKGROUND=0</span></code> before the first decoding.</p>
+</section>
 </section>
 <section id="stage-3-filtering">
 <h2>Stage 3: Filtering<a class="headerlink" href="#stage-3-filtering" title="Link to this heading">¶</a></h2>
@@ -811,6 +876,252 @@ filtering, and buffer conversion) automatically. The equivalent call would be:</
 <p>This performs stages 1-4 internally and returns the final buffer ready for conversion.</p>
 </div>
 </section>
+<section id="conversion-to-rgb">
+<span id="rgb-conversion"></span><h2>Conversion to RGB<a class="headerlink" href="#conversion-to-rgb" title="Link to this heading">¶</a></h2>
+<p>When the filter graph only converts the pixel format to RGB24 (the default of
+<a class="reference internal" href="../generated/spdl.io.get_video_filter_desc.html#spdl.io.get_video_filter_desc" title="spdl.io.get_video_filter_desc"><code class="xref py py-func docutils literal notranslate"><span class="pre">get_video_filter_desc()</span></code></a>), and the frames are decoded into one buffer
+(<a class="reference internal" href="../generated/spdl.io.load_video.html#spdl.io.load_video" title="spdl.io.load_video"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_video()</span></code></a>, a fused <code class="docutils literal notranslate"><span class="pre">convert_frames(decode_packets(...))</span></code> or
+<code class="docutils literal notranslate"><span class="pre">convert_frames(sample_decode_video(...))</span></code>, and streaming), SPDL converts 8-bit and 10-bit
+planar YUV frames (4:2:0, 4:2:2 and 4:4:4, limited or full range, BT.601, BT.709 or BT.2020) to RGB
+with its own kernel, straight into the buffer. Other formats, other filters and other paths use the
+filter graph (FFmpeg’s <code class="docutils literal notranslate"><span class="pre">swscale</span></code>). 10-bit frames with an odd width (4:2:0 and 4:2:2) or an odd
+height (4:2:0) also use the filter graph, because <code class="docutils literal notranslate"><span class="pre">swscale</span></code> scales their chroma.</p>
+<p>The kernel has several implementations. They give the same bytes, which the tests check for
+every implementation against a scalar reference, and every value is within 1 of the exact
+floating-point conversion. Compared with the filter graph, an 8-bit value can differ by up to 3,
+because <code class="docutils literal notranslate"><span class="pre">swscale</span></code> rounds less precisely.</p>
+<p>For 8-bit 4:2:0 frames, the kernel uses the chroma of a 2x2 block for each of its pixels, as the
+8-bit path of <code class="docutils literal notranslate"><span class="pre">swscale</span></code> does. For 10-bit 4:2:0 frames, the kernel interpolates the chroma rows,
+as the filter graph of FFmpeg 5 and later does for them. Each chroma row is midway between its two
+rows of pixels, and each row of pixels takes the 4 nearest chroma rows, with the weights of the
+bicubic filter of <code class="docutils literal notranslate"><span class="pre">swscale</span></code> (B = 0, C = 0.6). In a row, two pixels side by side use the same
+chroma.</p>
+<p>Compared with the filter graph of FFmpeg 5 and later, a 10-bit value can differ by up to 13, and by
+about 1 on average. The cause is in the filter graph: it rounds the 10-bit samples to 8 bits before
+it applies the color matrix. The kernel keeps the 10 bits until the end, so its values are closer
+to the exact conversion. To convert 10-bit frames with the filter graph instead, set the environment
+variable <code class="docutils literal notranslate"><span class="pre">SPDL_YUV_TO_RGB_10BIT=0</span></code> before the first decoding in the process.</p>
+<p>The scale filter of FFmpeg 4 uses the bilinear filter of <code class="docutils literal notranslate"><span class="pre">swscale</span></code>, not the bicubic one. With
+FFmpeg 4, a 10-bit 4:2:0 value of the kernel can differ from the filter graph’s by more than 100
+at the edges of colors.</p>
+<p>When the decoder uses more than one thread, the kernel converts the frames on worker threads, while
+the decoder works on the next frames. A decoding starts with one worker thread. When 8 frames wait
+for conversion, it adds a thread, up to 4 threads, and the threads convert different frames at the
+same time. The environment variable <code class="docutils literal notranslate"><span class="pre">SPDL_YUV_TO_RGB_THREADS</span></code> (1 to 16, read once per process)
+sets the largest number of threads.</p>
+<p>The fastest implementation that the CPU supports is chosen at run time:</p>
+<div class="table-wrapper docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Platform</p></th>
+<th class="head"><p>Implementation</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>x86-64 with AVX-512 (BW, VBMI)</p></td>
+<td><p>AVX-512, about 0.2 ns per pixel per core</p></td>
+</tr>
+<tr class="row-odd"><td><p>x86-64 with AVX2</p></td>
+<td><p>AVX2, about 0.3 to 0.4 ns per pixel</p></td>
+</tr>
+<tr class="row-even"><td><p>AArch64 (Linux, macOS, Windows)</p></td>
+<td><p>NEON, about 0.1 to 0.3 ns per pixel</p></td>
+</tr>
+<tr class="row-odd"><td><p>x86-64 without AVX2, other architectures</p></td>
+<td><p>Portable C++, about 1 to 1.5 ns per pixel: 3 to 5 times slower than the SIMD
+implementations, and slower than <code class="docutils literal notranslate"><span class="pre">swscale</span></code> for 4:2:0 and 4:2:2</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>On Windows, MSVC builds include the AVX2, AVX-512 and NEON implementations too. MSVC does not
+vectorize the portable C++ implementation, so there it is about 4 ns per pixel. The numbers are
+for one core, 8-bit 4:2:0, and vary with the CPU. The interpolation of the chroma rows of 10-bit
+4:2:0 frames makes the conversion up to two times slower.</p>
+</section>
+<section id="decoding-selected-frames">
+<span id="id1"></span><h2>Decoding Selected Frames<a class="headerlink" href="#decoding-selected-frames" title="Link to this heading">¶</a></h2>
+<p>When only some frames of a video are needed, give them to <a class="reference internal" href="../generated/spdl.io.sample_decode_video.html#spdl.io.sample_decode_video" title="spdl.io.sample_decode_video"><code class="xref py py-func docutils literal notranslate"><span class="pre">sample_decode_video()</span></code></a>
+with <code class="docutils literal notranslate"><span class="pre">sampling_config</span></code>, and it decodes only what they need. The argument says which frames to
+output, the same way as <code class="docutils literal notranslate"><span class="pre">sampling_config</span></code> of <a class="reference internal" href="../generated/spdl.io.CudaDecoders.html#spdl.io.CudaDecoders.sample_decode" title="spdl.io.CudaDecoders.sample_decode"><code class="xref py py-meth docutils literal notranslate"><span class="pre">sample_decode()</span></code></a> on
+the GPU:</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="../generated/spdl.io.AllFrames.html#spdl.io.AllFrames" title="spdl.io.AllFrames"><code class="xref py py-class docutils literal notranslate"><span class="pre">AllFrames</span></code></a>: every frame.</p></li>
+<li><p><a class="reference internal" href="../generated/spdl.io.IndexSampling.html#spdl.io.IndexSampling" title="spdl.io.IndexSampling"><code class="xref py py-class docutils literal notranslate"><span class="pre">IndexSampling</span></code></a>, or a plain list of indices: the frames at these indices.</p></li>
+<li><p><a class="reference internal" href="../generated/spdl.io.TimestampSampling.html#spdl.io.TimestampSampling" title="spdl.io.TimestampSampling"><code class="xref py py-class docutils literal notranslate"><span class="pre">TimestampSampling</span></code></a>: the frame displayed at each time (in seconds).</p></li>
+</ul>
+<p>The indices and times can be in any order and repeat. The frames are output in the order given, and
+each frame is decoded once, in display order, so the order costs nothing in decoding.
+- <a class="reference internal" href="../generated/spdl.io.ClipSampling.html#spdl.io.ClipSampling" title="spdl.io.ClipSampling"><code class="xref py py-class docutils literal notranslate"><span class="pre">ClipSampling</span></code></a>: <code class="docutils literal notranslate"><span class="pre">num_clips</span></code> clips of <code class="docutils literal notranslate"><span class="pre">frames_per_clip</span></code> frames each,</p>
+<blockquote>
+<div><p>placed at random (with a seed, for reproducible clips) or regularly, with frames <code class="docutils literal notranslate"><span class="pre">step</span></code>
+frames apart.</p>
+</div></blockquote>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">packets</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">demux_video</span><span class="p">(</span><span class="s2">"video.mp4"</span><span class="p">)</span>
+<span class="n">frames</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">sample_decode_video</span><span class="p">(</span><span class="n">packets</span><span class="o">.</span><span class="n">clone</span><span class="p">(),</span> <span class="n">sampling_config</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">30</span><span class="p">,</span> <span class="mi">60</span><span class="p">])</span>
+<span class="n">frames</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">sample_decode_video</span><span class="p">(</span>
+    <span class="n">packets</span><span class="o">.</span><span class="n">clone</span><span class="p">(),</span> <span class="n">sampling_config</span><span class="o">=</span><span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">TimestampSampling</span><span class="p">([</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.5</span><span class="p">])</span>
+<span class="p">)</span>
+<span class="c1"># 4 clips of 8 frames, 2 frames apart: 32 frames, clip by clip.</span>
+<span class="n">frames</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">sample_decode_video</span><span class="p">(</span>
+    <span class="n">packets</span><span class="o">.</span><span class="n">clone</span><span class="p">(),</span> <span class="n">sampling_config</span><span class="o">=</span><span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">ClipSampling</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">,</span> <span class="n">step</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p>Each frame is decoded once, also when clips overlap; a frame output several times is a copy.</p>
+<section id="resampling-and-trimming">
+<h3>Resampling and trimming<a class="headerlink" href="#resampling-and-trimming" title="Link to this heading">¶</a></h3>
+<p>Every config selects on a timeline, which these common options build:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">frame_rate</span></code>: ticks at this rate instead of the frames of the video. Frames are dropped or
+repeated to fill the ticks.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">frame_selection</span></code>: the frame of each tick. <code class="docutils literal notranslate"><span class="pre">&quot;displayed&quot;</span></code> (the default) is the frame displayed
+at the tick’s time, as <a class="reference internal" href="../generated/spdl.io.TimestampSampling.html#spdl.io.TimestampSampling" title="spdl.io.TimestampSampling"><code class="xref py py-class docutils literal notranslate"><span class="pre">TimestampSampling</span></code></a> selects. <code class="docutils literal notranslate"><span class="pre">&quot;nearest&quot;</span></code> is the frame
+that FFmpeg’s <code class="docutils literal notranslate"><span class="pre">fps</span></code> filter outputs at the tick, so the frames are the same as with
+<code class="docutils literal notranslate"><span class="pre">filter_desc=&quot;fps=...&quot;</span></code>.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">start</span></code> and <code class="docutils literal notranslate"><span class="pre">end</span></code>: keep the frames (or ticks) whose time is at or after <code class="docutils literal notranslate"><span class="pre">start</span></code> and before
+<code class="docutils literal notranslate"><span class="pre">end</span></code> (seconds).</p></li>
+</ul>
+<p>Indices then count the frames of the timeline, <code class="docutils literal notranslate"><span class="pre">step</span></code> counts them too, and with <code class="docutils literal notranslate"><span class="pre">frame_rate</span></code> a
+time is snapped to the nearest tick. The timeline is computed from the timestamps of the packets,
+so only the frames that the ticks use are decoded, and a frame on several ticks is decoded once.</p>
+<p>The two values of <code class="docutils literal notranslate"><span class="pre">frame_selection</span></code> differ when the ticks fall between frames. For example, for
+a video at 10 frames per second (frames at 0.0, 0.1, 0.2, … seconds) and <code class="docutils literal notranslate"><span class="pre">frame_rate=4</span></code>
+(ticks at 0, 0.25 and 0.5 seconds):</p>
+<div class="table-wrapper docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Tick</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">&quot;displayed&quot;</span></code> (default)</p></th>
+<th class="head"><p><code class="docutils literal notranslate"><span class="pre">&quot;nearest&quot;</span></code> (<code class="docutils literal notranslate"><span class="pre">fps</span></code> filter)</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>0 s</p></td>
+<td><p>frame at 0.0 s</p></td>
+<td><p>frame at 0.1 s</p></td>
+</tr>
+<tr class="row-odd"><td><p>0.25 s</p></td>
+<td><p>frame at 0.2 s</p></td>
+<td><p>frame at 0.3 s</p></td>
+</tr>
+<tr class="row-even"><td><p>0.5 s</p></td>
+<td><p>frame at 0.5 s</p></td>
+<td><p>frame at 0.6 s</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="c1"># The video at 15 frames per second, the frame displayed at each tick.</span>
+<span class="n">frames</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">sample_decode_video</span><span class="p">(</span>
+    <span class="n">packets</span><span class="o">.</span><span class="n">clone</span><span class="p">(),</span> <span class="n">sampling_config</span><span class="o">=</span><span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">AllFrames</span><span class="p">(</span><span class="n">frame_rate</span><span class="o">=</span><span class="mi">15</span><span class="p">)</span>
+<span class="p">)</span>
+<span class="c1"># The same frames as decoding all the frames with filter_desc="fps=15",</span>
+<span class="c1"># but only the frames used are decoded and converted.</span>
+<span class="n">frames</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">sample_decode_video</span><span class="p">(</span>
+    <span class="n">packets</span><span class="o">.</span><span class="n">clone</span><span class="p">(),</span>
+    <span class="n">sampling_config</span><span class="o">=</span><span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">AllFrames</span><span class="p">(</span><span class="n">frame_rate</span><span class="o">=</span><span class="mi">15</span><span class="p">,</span> <span class="n">frame_selection</span><span class="o">=</span><span class="s2">"nearest"</span><span class="p">),</span>
+<span class="p">)</span>
+<span class="c1"># The frames between 2 and 5 seconds.</span>
+<span class="n">frames</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">sample_decode_video</span><span class="p">(</span>
+    <span class="n">packets</span><span class="o">.</span><span class="n">clone</span><span class="p">(),</span> <span class="n">sampling_config</span><span class="o">=</span><span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">AllFrames</span><span class="p">(</span><span class="n">start</span><span class="o">=</span><span class="mf">2.0</span><span class="p">,</span> <span class="n">end</span><span class="o">=</span><span class="mf">5.0</span><span class="p">)</span>
+<span class="p">)</span>
+<span class="c1"># 2 clips of 16 frames, 0.1 seconds apart (10 frames per second).</span>
+<span class="n">frames</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">sample_decode_video</span><span class="p">(</span>
+    <span class="n">packets</span><span class="o">.</span><span class="n">clone</span><span class="p">(),</span>
+    <span class="n">sampling_config</span><span class="o">=</span><span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">ClipSampling</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">16</span><span class="p">,</span> <span class="n">policy</span><span class="o">=</span><span class="s2">"regular"</span><span class="p">,</span> <span class="n">frame_rate</span><span class="o">=</span><span class="mi">10</span><span class="p">),</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="filters">
+<h3>Filters<a class="headerlink" href="#filters" title="Link to this heading">¶</a></h3>
+<p>Only the selected frames go through <code class="docutils literal notranslate"><span class="pre">filter_desc</span></code>, each once, in display order. For a filter
+that processes each frame on its own, this gives the same frames as filtering the whole video and
+selecting. Other filters see only the selected frames, not the video, so their output differs.
+They emit a <code class="docutils literal notranslate"><span class="pre">UserWarning</span></code>, and then run on the selected frames:</p>
+<div class="table-wrapper colwidths-given docutils container">
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 20.0%" />
+<col style="width: 45.0%" />
+<col style="width: 35.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Kind</p></th>
+<th class="head"><p>Filters</p></th>
+<th class="head"><p>With sample decoding</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Per frame</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">format</span></code>, <code class="docutils literal notranslate"><span class="pre">scale</span></code>, <code class="docutils literal notranslate"><span class="pre">crop</span></code>, <code class="docutils literal notranslate"><span class="pre">pad</span></code>, <code class="docutils literal notranslate"><span class="pre">transpose</span></code>, <code class="docutils literal notranslate"><span class="pre">hflip</span></code>, <code class="docutils literal notranslate"><span class="pre">vflip</span></code>, <code class="docutils literal notranslate"><span class="pre">rotate</span></code>,
+<code class="docutils literal notranslate"><span class="pre">colorspace</span></code>, <code class="docutils literal notranslate"><span class="pre">eq</span></code>, <code class="docutils literal notranslate"><span class="pre">lut*</span></code>, <code class="docutils literal notranslate"><span class="pre">setsar</span></code>, <code class="docutils literal notranslate"><span class="pre">setdar</span></code>, <code class="docutils literal notranslate"><span class="pre">null</span></code>, <code class="docutils literal notranslate"><span class="pre">copy</span></code>, <code class="docutils literal notranslate"><span class="pre">setparams</span></code>;
+<code class="docutils literal notranslate"><span class="pre">fade</span></code> by time (<code class="docutils literal notranslate"><span class="pre">st</span></code>, <code class="docutils literal notranslate"><span class="pre">d</span></code>) and <code class="docutils literal notranslate"><span class="pre">drawtext</span></code> without the frame number</p></td>
+<td><p>Same frames as filtering all and selecting. No warning. The default filter and the
+resizing and cropping of <a class="reference internal" href="../generated/spdl.io.get_video_filter_desc.html#spdl.io.get_video_filter_desc" title="spdl.io.get_video_filter_desc"><code class="xref py py-func docutils literal notranslate"><span class="pre">get_video_filter_desc()</span></code></a> are per frame.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Timing</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">fps</span></code>, <code class="docutils literal notranslate"><span class="pre">framestep</span></code>, <code class="docutils literal notranslate"><span class="pre">select</span></code>, <code class="docutils literal notranslate"><span class="pre">thumbnail</span></code>, <code class="docutils literal notranslate"><span class="pre">mpdecimate</span></code>, <code class="docutils literal notranslate"><span class="pre">trim</span></code>, <code class="docutils literal notranslate"><span class="pre">setpts</span></code>,
+<code class="docutils literal notranslate"><span class="pre">minterpolate</span></code>, <code class="docutils literal notranslate"><span class="pre">reverse</span></code>, <code class="docutils literal notranslate"><span class="pre">loop</span></code>, <code class="docutils literal notranslate"><span class="pre">tpad</span></code>, telecine</p></td>
+<td><p>Warning. They count and time the selected frames: e.g. <code class="docutils literal notranslate"><span class="pre">fps=5</span></code> on frames one second apart
+repeats each about five times. Use <code class="docutils literal notranslate"><span class="pre">frame_rate</span></code>, <code class="docutils literal notranslate"><span class="pre">start</span></code> and <code class="docutils literal notranslate"><span class="pre">end</span></code> instead. <code class="docutils literal notranslate"><span class="pre">fade</span></code> by
+frame number and <code class="docutils literal notranslate"><span class="pre">drawtext</span></code> with the frame number (<code class="docutils literal notranslate"><span class="pre">%{n}</span></code>) count the selected frames
+too.</p></td>
+</tr>
+<tr class="row-even"><td><p>Temporal</p></td>
+<td><p>Deinterlacing (<code class="docutils literal notranslate"><span class="pre">yadif</span></code>, <code class="docutils literal notranslate"><span class="pre">bwdif</span></code>), temporal denoising (<code class="docutils literal notranslate"><span class="pre">hqdn3d</span></code>, <code class="docutils literal notranslate"><span class="pre">atadenoise</span></code>),
+<code class="docutils literal notranslate"><span class="pre">tmix</span></code>, stabilization (<code class="docutils literal notranslate"><span class="pre">deshake</span></code>)</p></td>
+<td><p>Warning. Neighboring frames are the neighboring selected frames.</p></td>
+</tr>
+<tr class="row-odd"><td><p>Unknown</p></td>
+<td><p>Any other filter</p></td>
+<td><p>Warning, since it may be timing or temporal.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>When a filter changes the number of frames, the output is the frames that it outputs, not one frame
+per selected index: the frames of a selection with repeated indices or overlapping clips go
+through the filter once each, in display order.</p>
+</section>
+<section id="reading-only-the-decoded-groups">
+<span id="sample-decoding-from-source"></span><h3>Reading only the decoded groups<a class="headerlink" href="#reading-only-the-decoded-groups" title="Link to this heading">¶</a></h3>
+<p>Demuxing a video reads all of its packets into memory. For a few frames of a long video, most of
+this is not used: one frame of a 5-minute 1080p video needs one group of pictures, but demuxing
+reads the whole file (about 300 MB).</p>
+<p>In a function fused with <a class="reference internal" href="../generated/spdl.io.fuse.html#spdl.io.fuse" title="spdl.io.fuse"><code class="xref py py-func docutils literal notranslate"><span class="pre">fuse()</span></code></a>, <code class="docutils literal notranslate"><span class="pre">sample_decode_video(demux_video(src),</span> <span class="pre">...)</span></code>
+does not read the whole file. Demuxing reads only the metadata of the packets (their timestamps,
+positions and sizes), and sample decoding reads only the payloads of the groups that it decodes.
+The frames are the same as without fusion.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="nd">@spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">fuse</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">sample</span><span class="p">(</span><span class="n">src</span><span class="p">):</span>
+    <span class="n">packets</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">demux_video</span><span class="p">(</span><span class="n">src</span><span class="p">)</span>
+    <span class="n">frames</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">sample_decode_video</span><span class="p">(</span><span class="n">packets</span><span class="p">,</span> <span class="n">sampling_config</span><span class="o">=</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">3000</span><span class="p">])</span>
+    <span class="k">return</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">convert_frames</span><span class="p">(</span><span class="n">frames</span><span class="p">)</span>
+
+<span class="c1"># Reads the metadata, and the groups of frames 0 and 3000 only.</span>
+<span class="n">buffer</span> <span class="o">=</span> <span class="n">sample</span><span class="p">(</span><span class="s2">"video.mp4"</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>This applies when the whole video stream is demuxed (no time window or bit-stream filter), the
+demuxer is closed, and sample decoding is the only use of the packets other than their metadata
+(e.g. <code class="docutils literal notranslate"><span class="pre">codec</span></code>). Packets that other operations use (e.g. <code class="docutils literal notranslate"><span class="pre">clone()</span></code> or another decoding), or
+whose values Python needs before sample decoding (e.g. <code class="docutils literal notranslate"><span class="pre">len(packets)</span></code> in a condition), are
+demuxed in full.</p>
+<p>Only MP4 and MOV files with a complete sample index skip the payloads. All other sources are
+demuxed in full, as without fusion. These include other containers (e.g. MPEG-TS and Matroska),
+fragmented MP4, edit lists that drop or repeat samples, encrypted samples, codecs for which
+demuxing parses the payloads (other than H.264, HEVC and VP9), URLs, and local files on Windows.
+For short videos, the difference is small, since most of the file is decoded anyway.</p>
+</section>
+<section id="deprecated-arguments">
+<h3>Deprecated arguments<a class="headerlink" href="#deprecated-arguments" title="Link to this heading">¶</a></h3>
+<p>The positional <code class="docutils literal notranslate"><span class="pre">indices</span></code> of <a class="reference internal" href="../generated/spdl.io.sample_decode_video.html#spdl.io.sample_decode_video" title="spdl.io.sample_decode_video"><code class="xref py py-func docutils literal notranslate"><span class="pre">sample_decode_video()</span></code></a> still works, with a
+<code class="docutils literal notranslate"><span class="pre">DeprecationWarning</span></code>: <code class="docutils literal notranslate"><span class="pre">sample_decode_video(packets,</span> <span class="pre">indices)</span></code> is
+<code class="docutils literal notranslate"><span class="pre">sample_decode_video(packets,</span> <span class="pre">sampling_config=indices)</span></code>.</p>
+</section>
+</section>
 <section id="decoding-to-different-color-formats">
 <h2>Decoding to Different Color Formats<a class="headerlink" href="#decoding-to-different-color-formats" title="Link to this heading">¶</a></h2>
 <p>The <code class="docutils literal notranslate"><span class="pre">spdl.io</span></code> module supports decoding images and videos into various color formats beyond RGB,
@@ -941,12 +1252,26 @@ it’s more efficient to simply reinterpret the incoming bytes directly as an ar
 <li><a class="reference internal" href="#low-level-functions">Low-Level Functions</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#stage-1-demuxing">Stage 1: Demuxing</a></li>
-<li><a class="reference internal" href="#stage-2-decoding">Stage 2: Decoding</a></li>
+<li><a class="reference internal" href="#stage-1-demuxing">Stage 1: Demuxing</a><ul>
+<li><a class="reference internal" href="#finding-the-codec-parameters">Finding the codec parameters</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#stage-2-decoding">Stage 2: Decoding</a><ul>
+<li><a class="reference internal" href="#freeing-the-decoders">Freeing the decoders</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#stage-3-filtering">Stage 3: Filtering</a></li>
 <li><a class="reference internal" href="#stage-4-buffer-conversion">Stage 4: Buffer Conversion</a></li>
 <li><a class="reference internal" href="#optional-bitstream-filtering">Optional: Bitstream Filtering</a></li>
 <li><a class="reference internal" href="#complete-example">Complete Example</a></li>
+<li><a class="reference internal" href="#conversion-to-rgb">Conversion to RGB</a></li>
+<li><a class="reference internal" href="#decoding-selected-frames">Decoding Selected Frames</a><ul>
+<li><a class="reference internal" href="#resampling-and-trimming">Resampling and trimming</a></li>
+<li><a class="reference internal" href="#filters">Filters</a></li>
+<li><a class="reference internal" href="#reading-only-the-decoded-groups">Reading only the decoded groups</a></li>
+<li><a class="reference internal" href="#deprecated-arguments">Deprecated arguments</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#decoding-to-different-color-formats">Decoding to Different Color Formats</a></li>
 <li><a class="reference internal" href="#performance-considerations">Performance Considerations</a></li>
 </ul>
@@ -961,7 +1286,7 @@ it’s more efficient to simply reinterpret the incoming bytes directly as an ar
     </aside>
   </div>
 </div>
-    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=a82ae3da"></script>
+    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=7e54ce6f"></script>
     <script src="../_static/doctools.js?v=9a2dae69"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=5fa4622c"></script>

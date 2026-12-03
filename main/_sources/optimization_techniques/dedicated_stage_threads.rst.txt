@@ -21,6 +21,11 @@ A dedicated pool helps when synchronous work competes with other stages for the 
   shared pool unless the stage has an executor, so it waits behind every other stage's calls.
 - **A CPU-heavy stage.** A stage whose calls take most of the pool's time leaves fewer threads
   for the other stages, and its calls queue behind theirs.
+- **A stage that allocates and frees large buffers.** On a shared pool, the next call usually
+  runs on a different thread, so with jemalloc it cannot reuse the memory the previous call
+  freed in its thread's arena, and faults in new pages instead. On its own pool, it reuses
+  that memory (:ref:`jemalloc-thread-pools`). Light stages, such as splitting, joining or
+  awaiting I/O, gain nothing from a pool of their own.
 
 Examples from production pipelines
 -----------------------------------
@@ -112,11 +117,13 @@ The other two loaders showed no measurable time difference.
 The dedicated pool was needed for time only in loader A. In loader B, the shared pool cost
 page faults, kernel CPU and memory, not time.
 
-A possible explanation for the extra faults is the memory allocator: on a shared pool,
-consecutive steps of one item usually run on different threads, so memory allocated on one
-thread is freed on another, and allocators keep per-thread caches. This is a hypothesis, not
-an established cause. Allocator effects that are known to raise faults are described in
-:ref:`thread-usage-allocator`.
+A likely explanation for the extra faults is the memory allocator: on a shared pool, a stage's
+next batch is usually allocated by a different thread than the one that freed the previous
+batch, and allocators such as jemalloc keep freed memory per arena, with each thread bound to
+one arena. The freed pages then wait in one arena while the next batch faults in new pages in
+another. :ref:`jemalloc-thread-pools` explains the mechanism. It fits the measurements, but
+per-arena statistics were not collected to confirm it. Allocator effects that are known to
+raise faults are described in :ref:`thread-usage-allocator`.
 
 How to measure
 --------------

@@ -1,0 +1,20 @@
+spdl.io.ClipSampling
+====================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: ClipSampling
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~ClipSampling.end
+      ~ClipSampling.frame_rate
+      ~ClipSampling.frame_selection
+      ~ClipSampling.frames_per_clip
+      ~ClipSampling.num_clips
+      ~ClipSampling.policy
+      ~ClipSampling.seed
+      ~ClipSampling.start
+      ~ClipSampling.step

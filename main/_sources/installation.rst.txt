@@ -41,6 +41,11 @@ Build can be customized through the environment variables;
 - ``SPDL_USE_NVCODEC=1``: Enable
   `NVIDIA VIDEO CODEC <https://developer.nvidia.com/video-codec-sdk>`_
   integration, i.e. GPU video decoder and direct CUDA memory placement
+- ``SPDL_USE_ROCM=1``: Enable the AMD GPU video decoder
+  (:py:func:`spdl.io.rocm_decoders`). It needs the HIP SDK and rocDecode's
+  headers at build time (ROCm, or TheRock's ``rocm-sdk-devel``), and links the
+  HIP runtime; rocDecode, libva and Mesa's VA-API driver are loaded at run
+  time. Build it for the ROCm major version of the PyTorch it is used with.
 - ``SPDL_USE_TRACING=1``: Enable `Perfetto <https://perfetto.dev/>`_
   integration for performance profiling.
 - ``SPDL_USE_FFMPEG_VERSION``: Specify the version of FFmpeg you want to use
@@ -66,6 +71,7 @@ Requirements
     - C++20 compiler (Tested on GCC 11 and Clang 15)
     - CMake, Ninja
     - (Optional) CUDA Toolkit
+    - (Optional) ROCm SDK, for the AMD GPU video decoder (Linux x64)
 
 * Runtime Requirements and dependencies
     - Python 3.11+
@@ -74,14 +80,38 @@ Requirements
     - (Optional) Numba
     - (Optional) Jax
     - (Optional) CUDA runtime
+    - (Optional) HIP runtime, rocDecode, libva and Mesa's VA-API driver, for
+      the AMD GPU video decoder (see :ref:`AMD GPUs <installation-amd-gpus>`)
+
+.. _installation-amd-gpus:
+
+AMD GPUs (ROCm)
+---------------
+
+:py:func:`spdl.io.rocm_decoders` decodes H.264, HEVC, VP9 and AV1 video
+(8- and 10-bit 4:2:0) on the video decode engines of AMD GPUs, on Linux x64.
+It was tested on AMD Instinct MI300X.
+
+* Build: set ``SPDL_USE_ROCM=1`` and make the ROCm SDK (HIP, and the headers of
+  rocDecode) visible to CMake, for example with ``ROCM_PATH`` and
+  ``CMAKE_PREFIX_PATH``. The SDK can be a ROCm installation or TheRock's
+  ``rocm[devel]`` Python package (``rocm-sdk path --root`` prints its root).
+  Like PyTorch's ROCm wheels, a build is for one ROCm major version: build
+  for the ROCm version of the PyTorch you use it with.
+* Run time: the decoder uses the HIP runtime of the process (the ROCm build of
+  PyTorch brings it), and loads rocDecode's bitstream parser, libva and Mesa's
+  VA-API driver for AMD GPUs when the first clip is decoded. It looks for them
+  first in TheRock's ``rocm`` Python package (``rocm-sdk-core``, which ships
+  all three), then in the system's library paths. ``LIBVA_DRIVERS_PATH``
+  overrides where the VA-API driver is looked up.
+* :py:func:`spdl.io.utils.built_with_rocm` tells whether the installed SPDL was
+  built with the decoder. It loads no GPU runtime.
 
 Dependencies
 ------------
 
 The libspdl uses the following third party libraries, which are fetched and built automatically during the build process.
 
-* `{fmt} <https://github.com/fmtlib/fmt>`_ (`MIT <https://github.com/fmtlib/fmt/blob/10.1.1/LICENSE.rst>`_)
-* `glog <https://github.com/google/glog>`_ (`BSD-3 <https://github.com/google/glog/blob/v0.5.0/COPYING>`_)
 * `zlib <https://www.zlib.net/>`_ (`Zlib <https://www.zlib.net/zlib_license.html>`_)
 * `nanobind <https://github.com/wjakob/nanobind>`_ (`BSD-3 <https://github.com/wjakob/nanobind/blob/v2.0.0/LICENSE>`_) and its dependency `robin-map <https://github.com/Tessil/robin-map/>`_ (`MIT <https://github.com/Tessil/robin-map/blob/v1.3.0/LICENSE>`_)
 * `FFmpeg <https://github.com/FFmpeg/FFmpeg>`_ (`LGPL <https://github.com/FFmpeg/FFmpeg/blob/master/COPYING.LGPLv2.1>`_ †)
@@ -114,6 +144,12 @@ Optional Dependencies
   The header files of video codec SDK (``nvcuvid.h`` and ``cuviddec.h``),
   which are distributed under MIT license, is used when compiling SPDL with
   hardware video decoder enabled.
+* The header files of `rocDecode <https://github.com/ROCm/rocDecode>`_ (`MIT <https://github.com/ROCm/rocDecode/blob/develop/LICENSE>`_) and `libva <https://github.com/intel/libva>`_ (`MIT <https://github.com/intel/libva/blob/master/COPYING>`_)
+
+  They are used when compiling SPDL with the AMD GPU video decoder enabled
+  (``SPDL_USE_ROCM``). At run time, the decoder loads rocDecode's bitstream
+  parser, libva and Mesa's VA-API driver from ROCm's Python packages or the
+  system; they are not distributed with SPDL.
 
 .. raw:: html
 

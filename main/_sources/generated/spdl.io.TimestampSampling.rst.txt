@@ -1,0 +1,16 @@
+spdl.io.TimestampSampling
+=========================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: TimestampSampling
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~TimestampSampling.end
+      ~TimestampSampling.frame_rate
+      ~TimestampSampling.frame_selection
+      ~TimestampSampling.start
+      ~TimestampSampling.timestamps

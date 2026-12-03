@@ -54,6 +54,181 @@ The simplest way to use hardware-accelerated decoding is with :py:func:`~spdl.io
    tensor = spdl.io.to_torch(buffer)
    # tensor is on GPU: tensor.device == torch.device('cuda:0')
 
+.. _bulk-decoding-cuda-decoders:
+
+Decoding Many Clips with CudaDecoders
+-------------------------------------
+
+To decode many clips, for example in a training data pipeline, use :py:func:`~spdl.io.cuda_decoders`.
+It creates a :py:class:`~spdl.io.CudaDecoders` for one GPU, which decodes the clips on its own worker
+threads (lanes), with a pool of NVDEC decoders shared by all lanes.
+Call :py:meth:`~spdl.io.CudaDecoders.decode` from any number of threads, or keep many clips in flight from
+one thread with :py:meth:`~spdl.io.CudaDecoders.decode_future` or
+:py:meth:`~spdl.io.CudaDecoders.decode_async`.
+
+.. code-block:: python
+
+   import spdl.io
+   import torch
+
+   cfg = spdl.io.cuda_config(
+       device_index=0,
+       allocator=(
+           torch.cuda.caching_allocator_alloc,
+           torch.cuda.caching_allocator_delete,
+       ),
+   )
+   with spdl.io.cuda_decoders(cfg) as decoders:
+       packets = spdl.io.demux_video("video.mp4", bsf="h264_mp4toannexb")
+       buffer = decoders.decode(packets, pix_fmt="rgb")
+       frames = torch.from_dlpack(buffer)  # [num_frames, 3, height, width]
+
+When a clip only needs some of its frames, for example 16 frames sampled from a window of 64 for
+training, use :py:meth:`~spdl.io.CudaDecoders.sample_decode`, the GPU counterpart of
+:py:func:`~spdl.io.sample_decode_video`.
+The ``sampling_config`` argument says which frames to output, the same way on the CPU and the GPU:
+
+- :py:class:`~spdl.io.AllFrames`: every frame.
+- :py:class:`~spdl.io.IndexSampling`, or a plain list of indices: the frames at these indices.
+- :py:class:`~spdl.io.TimestampSampling`: the frame displayed at each time (in seconds).
+- :py:class:`~spdl.io.ClipSampling`: a number of clips of a number of frames each, placed at
+  random or regularly, with frames a number of frames apart.
+
+Each config can also resample the video to a ``frame_rate`` and trim it to ``start`` and ``end``,
+before it selects; see :ref:`decoding-selected-frames`.
+
+The output holds only the selected frames, the same as decoding all the frames and selecting them:
+
+.. code-block:: python
+
+   buffer = decoders.sample_decode(packets, sampling_config=range(0, 64, 4), pix_fmt="rgb")
+   buffer = decoders.sample_decode(
+       packets, sampling_config=spdl.io.TimestampSampling([0.5, 1.0, 1.5]), pix_fmt="rgb"
+   )
+   # 4 random clips of 8 consecutive frames, as [4, 8, 3, H, W].
+   buffer = decoders.sample_decode(
+       packets, sampling_config=spdl.io.ClipSampling(4, 8, seed=0), pix_fmt="rgb"
+   )
+   frames = spdl.io.to_torch(buffer)
+   clips = frames.reshape(4, 8, *frames.shape[1:])
+
+Clips can overlap; each frame is decoded once and copied to every place it is output.
+
+Only what the selected frames need is decoded.
+The packets are split at the keyframes that decoding can start from (H.264 and HEVC IDR pictures,
+VP9 and AV1 keyframes), and the parts that hold no selected frame are skipped.
+Within a part, the frames that later frames refer to are decoded, and the other frames are not
+decoded where the codec allows it (H.264), and are not converted or copied.
+So taking a few frames from a long video costs about one group of pictures per selected frame:
+
+.. code-block:: python
+
+   packets = spdl.io.demux_video("long_video.mp4", bsf="h264_mp4toannexb")
+   num_frames = len(packets.get_timestamps())
+   indices = sorted({i * num_frames // 8 for i in range(8)})  # up to 8 frames spread over the video
+   buffer = decoders.sample_decode(packets, sampling_config=indices)
+
+Videos encoded with open groups of pictures (the default of libx265, and of libx264 with
+``open_gop=1``) have frames that refer to the group before them, so their parts are longer and
+decoding them saves less.
+
+.. _cuda-decoders-vs-nvdec-decoder:
+
+CudaDecoders or NvDecDecoder?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:py:class:`~spdl.io.NvDecDecoder`, :py:func:`~spdl.io.decode_packets_nvdec` and
+:py:func:`~spdl.io.streaming_load_video_nvdec` decode with a :py:class:`~spdl.io.CudaDecoders` of the
+GPU that they share, created with the default options on first use.
+They keep their interfaces: a call decodes one clip (or one chunk of a stream) and returns buffers
+allocated with the allocator of the given CUDA config, complete on return.
+Use :py:class:`~spdl.io.CudaDecoders` directly to decode many clips:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 40 40
+
+   * -
+     - ``NvDecDecoder`` and the ``*_nvdec`` functions
+     - ``CudaDecoders``
+   * - Decoders
+     - The shared ``CudaDecoders`` of the GPU, with the default options
+     - Your own object, with your number of lanes, size buckets and memory cap
+   * - Concurrency
+     - The call waits for its clip; one Python thread per clip in flight
+     - Futures, so one thread can keep many clips in flight
+   * - Output buffer
+     - Copied into a buffer of the given CUDA config, complete on return
+     - Allocated at submission with the allocator of the ``CudaDecoders``, ordered on its stream
+   * - Fixed-size batches of a stream
+     - Supported (``streaming_load_video_nvdec``, ``NvDecDecoder.init_buffer``)
+     - Not supported
+
+The design behind these characteristics is described in :doc:`../notes/gpu_video_decoding`.
+
+Supported Chroma Formats
+------------------------
+
+NVDEC decodes the codecs, chroma formats and bit depths that the GPU supports (see
+`NVIDIA's decoder support matrix <https://developer.nvidia.com/video-encode-and-decode-gpu-support-matrix-new>`_).
+SPDL outputs the decoded frames of these streams:
+
+- 4:2:0 at 8, 10 and 12 bits, and monochrome.
+- 4:4:4 at 8, 10 and 12 bits (for example HEVC Format Range Extensions). The frames keep the full chroma
+  in RGB and BGR output. NV12 output takes the mean of each 2x2 block of chroma samples.
+
+Streams that the GPU does not decode, or does not output in these formats, raise
+:py:class:`~spdl.io.NvDecUnsupportedStreamError`, and
+:py:meth:`~spdl.io.CudaDecoders.supports` returns ``False`` for them, so that they
+can be decoded on the CPU instead. Current GPUs (for example A100, H100 and GB300) do not decode H.264 4:4:4.
+
+Like NV12, the output of 4:4:4 streams has an even size: an odd width or height is cropped by one column
+or row (see ``odd_size``).
+
+.. note::
+
+   Before version 0.10.0, 4:4:4 streams raised :py:class:`~spdl.io.NvDecUnsupportedStreamError`.
+
+Color Conversion
+----------------
+
+The decoder outputs YUV frames (NV12). With ``pix_fmt="rgb"`` or ``"bgr"``, SPDL converts them to RGB on
+the GPU. The conversion needs the color matrix that the video was encoded with (BT.601, BT.709 or
+BT.2020) and the range of its samples (limited, 16-235, or full, 0-255).
+
+By default (``color_matrix="auto"`` and ``color_range="auto"``), the conversion follows the tags of the
+video: those of the container, else those of the bitstream.
+A video without tags is converted as BT.601 limited range, like FFmpeg does, so the GPU output matches
+SPDL's CPU decoding of the same file.
+To override the tags, pass the matrix or the range:
+
+.. code-block:: python
+
+   buffer = decoders.decode(packets, pix_fmt="rgb", color_matrix="bt709", color_range="limited")
+
+:py:func:`~spdl.io.nv12_to_rgb` converts NV12 buffers, which carry no tags, so it takes the matrix and the
+range as arguments, BT.709 limited range by default.
+
+Only the matrix and the range are applied. HDR transfer functions (PQ, HLG) are not applied, and there is
+no tone mapping.
+
+10-bit 4:2:0 videos (for example HEVC Main 10) are decoded into 10-bit frames (P016), and the conversion
+uses the 10-bit samples. The chroma is interpolated as in SPDL's CPU decoding: each row takes a bicubic
+interpolation of the chroma rows, and a chroma sample applies to its two pixels of a row. So the GPU output
+is the same as the CPU output. Videos of other bit depths, and NV12 buffers converted with
+:py:func:`~spdl.io.nv12_to_rgb`, use 8-bit samples, and each chroma sample applies to its 2x2 pixels, as in
+SPDL's CPU decoding of 8-bit video.
+
+.. note::
+
+   Before version 0.10.0, the GPU conversion always used BT.709 limited range, with chroma scaled slightly
+   too much. The RGB output of BT.601, untagged and full-range videos changed, and that of BT.709 videos
+   changed slightly in saturated colors.
+
+   Before version 0.10.0, the GPU converted 10-bit video from 8-bit samples (NVDEC's conversion), and
+   copied each chroma sample to its 2x2 pixels. The RGB output of 10-bit video changed at chroma edges, by up
+   to about 90 levels.
+
 Hardware-Accelerated Resize and Crop
 -------------------------------------
 
@@ -146,6 +321,21 @@ Crop and resize can be combined for efficient preprocessing:
 
    tensor = spdl.io.to_torch(buffer)
    # tensor.shape: (num_frames, 3, 224, 224)
+
+The same options are available per clip with :py:class:`CudaDecoders`:
+
+.. code-block:: python
+
+   buffer = decoders.decode(
+       packets,
+       pix_fmt="rgb",
+       crop_left=100,
+       crop_right=200,
+       crop_top=50,
+       crop_bottom=50,
+       scale_width=224,
+       scale_height=224,
+   )
 
 **Processing order**: Crop is applied first, then resize.
 
@@ -550,6 +740,7 @@ See Also
 - :doc:`basic` - High-level loading functions
 - :doc:`decoding_overview` - Understanding the decoding pipeline
 - :py:func:`spdl.io.decode_packets_nvdec` - Hardware-accelerated decoding function
+- :py:func:`spdl.io.cuda_decoders` - Bulk decoding of many clips on one GPU
 - :py:func:`spdl.io.streaming_load_video_nvdec` - Streaming hardware-accelerated decoding
 - :py:func:`spdl.io.nv12_to_rgb` - NV12 to RGB conversion
 - :py:class:`spdl.io.BSF` - Bitstream filter class

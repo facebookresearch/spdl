@@ -124,7 +124,7 @@ Using metadata in Python
 ------------------------
 
 Metadata, such as ``packets.width``, ``frames.num_frames`` and
-``frames.get_pts()``, is also recorded. It can be returned from the function
+``frames.metadata.pts``, is also recorded. It can be returned from the function
 as-is.
 
 When Python code needs an actual value, the operations recorded so far are
@@ -144,7 +144,7 @@ operating on the array returned by :py:func:`~spdl.io.to_torch`.
            scale_width=width // 2, scale_height=height // 2,
        )
        frames = spdl.io.decode_packets(packets, filter_desc=filter_desc)
-       pts = frames.get_pts()
+       pts = frames.metadata.pts
        # `to_torch` needs the actual buffer. The second native call decodes,
        # fetches the PTS, and converts the frames.
        tensor = spdl.io.to_torch(spdl.io.convert_frames(frames))
@@ -163,6 +163,10 @@ The following functions are recorded.
   demuxer), :py:func:`~spdl.io.demux_audio`, :py:func:`~spdl.io.demux_video`,
   :py:func:`~spdl.io.demux_image` and :py:func:`~spdl.io.apply_bsf`
 - :py:func:`~spdl.io.decode_packets` and :py:func:`~spdl.io.sample_decode_video`
+  (the selection is resolved when the packets are known: with any sampling
+  config whose number of frames is known without the packets and filters that
+  process each frame on their own, and with :py:class:`~spdl.io.AllFrames` and
+  any filter)
 - :py:func:`~spdl.io.convert_frames`, :py:func:`~spdl.io.to_numpy`,
   :py:func:`~spdl.io.to_torch`, :py:func:`~spdl.io.to_numba` and
   :py:func:`~spdl.io.to_jax`
@@ -200,6 +204,84 @@ so these accesses prevent caching just like other unrecorded attributes.
 Inputs that are already concrete, or extensions without the native factories,
 use the eager path. Custom Python allocators, including the torch caching
 allocator, acquire the GIL for their callbacks even during a fused native call.
+
+Fused loading functions
+-----------------------
+
+:py:func:`~spdl.io.load_audio`, :py:func:`~spdl.io.load_video`,
+:py:func:`~spdl.io.load_image` and :py:func:`~spdl.io.load_image_batch` are
+decorated with ``fuse(cache=True, sources=("src",))`` (``("srcs",)`` for
+:py:func:`~spdl.io.load_image_batch`). Calling them directly executes their
+IO operations in one native call, and calling them in a fused function
+records their operations as part of the function. They depend only on their
+arguments, so the recorded program is cached for each combination of the
+arguments other than the source, e.g. each ``filter_desc``.
+
+``load_image_batch(strict=False)`` decodes the images without fusion, so that
+it can skip the images that fail to decode.
+
+The following figure and table show the time per call of the loading functions
+called directly, as GIL contention grows from 0% to 100% (Python 3.14 and its
+free-threaded build 3.14t, mean and 95% confidence interval of 10 trials, in
+milliseconds; small generated test media). GIL contention is the configured
+share of each 10 ms period in which another Python thread runs a Python loop
+and sleeps for the rest. It is not a measurement of GIL ownership.
+"Without fusion" is the undecorated function, and ``fuse`` is the function
+decorated without the cache, for comparison. The free-threaded series is the
+undecorated function on the free-threaded build. The dotted line in the figure
+is the time without contention, and its y-axis is in log scale.
+
+.. image:: /_static/data/fuse_loaders.png
+   :alt: Time per call of the loading functions without fusion, with fuse,
+         with fuse(cache=True), and without fusion on the free-threaded
+         build, as GIL contention grows from 0% to 100%.
+
+=============================  ==========  ==============  =============  ==============  =====================
+Function                       Contention  Without fusion  ``fuse``       ``cache=True``  3.14t, without fusion
+=============================  ==========  ==============  =============  ==============  =====================
+``load_audio``                 0%          1.59 ± 0.02     1.67 ± 0.01    1.58 ± 0.01     1.57 ± 0.01
+``load_audio``                 10%         1.67 ± 0.01     1.71 ± 0.02    1.66 ± 0.01     1.58 ± 0.03
+``load_audio``                 25%         2.09 ± 0.07     2.02 ± 0.01    2.01 ± 0.01     1.56 ± 0.00
+``load_audio``                 50%         3.36 ± 0.09     3.28 ± 0.10    3.12 ± 0.20     1.55 ± 0.00
+``load_audio``                 75%         6.15 ± 0.36     3.82 ± 0.10    3.54 ± 0.02     1.58 ± 0.01
+``load_audio``                 90%         16.95 ± 0.99    5.02 ± 0.01    5.02 ± 0.01     1.57 ± 0.01
+``load_audio``                 100%        32.73 ± 0.84    7.15 ± 0.05    7.03 ± 0.05     1.56 ± 0.01
+``load_video``                 0%          1.93 ± 0.01     2.00 ± 0.01    1.92 ± 0.02     1.92 ± 0.02
+``load_video``                 10%         2.02 ± 0.01     2.03 ± 0.01    2.00 ± 0.01     1.90 ± 0.01
+``load_video``                 25%         2.52 ± 0.01     2.52 ± 0.01    2.51 ± 0.01     1.90 ± 0.01
+``load_video``                 50%         3.75 ± 0.16     3.37 ± 0.07    3.36 ± 0.07     1.90 ± 0.01
+``load_video``                 75%         6.82 ± 0.23     4.45 ± 0.02    4.11 ± 0.07     1.90 ± 0.01
+``load_video``                 90%         17.80 ± 0.74    5.03 ± 0.00    5.03 ± 0.00     1.90 ± 0.01
+``load_video``                 100%        34.76 ± 1.69    7.46 ± 0.06    7.40 ± 0.05     1.90 ± 0.01
+``load_image``, 640x480 JPEG   0%          1.06 ± 0.01     1.14 ± 0.01    1.08 ± 0.02     1.07 ± 0.00
+``load_image``, 640x480 JPEG   10%         1.13 ± 0.03     1.18 ± 0.03    1.11 ± 0.01     1.08 ± 0.01
+``load_image``, 640x480 JPEG   25%         1.42 ± 0.05     1.45 ± 0.03    1.35 ± 0.06     1.08 ± 0.01
+``load_image``, 640x480 JPEG   50%         2.06 ± 0.06     2.16 ± 0.12    2.01 ± 0.00     1.08 ± 0.01
+``load_image``, 640x480 JPEG   75%         4.11 ± 0.25     2.59 ± 0.09    2.51 ± 0.01     1.07 ± 0.01
+``load_image``, 640x480 JPEG   90%         10.05 ± 0.00    5.03 ± 0.00    5.03 ± 0.00     1.08 ± 0.01
+``load_image``, 640x480 JPEG   100%        32.81 ± 0.70    6.59 ± 0.08    6.51 ± 0.05     1.07 ± 0.01
+``load_image``, 64x48 PNG      0%          0.159 ± 0.001   0.230 ± 0.002  0.162 ± 0.001   0.153 ± 0.001
+``load_image``, 64x48 PNG      10%         0.177 ± 0.017   0.259 ± 0.022  0.182 ± 0.018   0.153 ± 0.001
+``load_image``, 64x48 PNG      25%         0.226 ± 0.051   0.317 ± 0.044  0.219 ± 0.052   0.153 ± 0.001
+``load_image``, 64x48 PNG      50%         0.269 ± 0.100   0.502 ± 0.009  0.398 ± 0.060   0.154 ± 0.006
+``load_image``, 64x48 PNG      75%         0.765 ± 0.144   0.961 ± 0.030  0.584 ± 0.086   0.152 ± 0.002
+``load_image``, 64x48 PNG      90%         2.30 ± 0.26     2.32 ± 0.21    1.86 ± 0.22     0.153 ± 0.002
+``load_image``, 64x48 PNG      100%        32.97 ± 1.43    5.59 ± 0.04    5.45 ± 0.03     0.152 ± 0.003
+``load_image_batch``, 32 PNGs  0%          12.96 ± 0.04    12.27 ± 0.04   11.75 ± 0.04    13.04 ± 0.05
+``load_image_batch``, 32 PNGs  10%         14.19 ± 0.09    12.33 ± 0.03   11.81 ± 0.05    13.02 ± 0.05
+``load_image_batch``, 32 PNGs  25%         17.75 ± 0.08    12.62 ± 0.03   12.16 ± 0.06    13.00 ± 0.05
+``load_image_batch``, 32 PNGs  50%         27.53 ± 0.30    13.60 ± 0.10   13.36 ± 0.11    12.98 ± 0.04
+``load_image_batch``, 32 PNGs  75%         56.04 ± 1.75    14.94 ± 0.15   13.84 ± 0.11    13.03 ± 0.10
+``load_image_batch``, 32 PNGs  90%         152.29 ± 4.58   15.15 ± 0.10   15.06 ± 0.01    13.12 ± 0.17
+``load_image_batch``, 32 PNGs  100%        920.36 ± 24.89  17.76 ± 0.07   17.16 ± 0.03    13.00 ± 0.04
+=============================  ==========  ==============  =============  ==============  =====================
+
+With no contention, the cached single-item loaders were within 3% of the
+undecorated loaders. The cached 32-PNG batch took about 9% less time.
+
+At 100% GIL contention, the cached loaders were 4.7–53.6× as
+fast as the undecorated loaders. The 32-PNG batch took 920.4 ms
+without fusion and 17.2 ms with caching.
 
 Guidelines
 ----------
@@ -275,11 +357,22 @@ arguments. Do not use ``cache=True`` if the function uses random numbers,
 or the state of objects or global variables.
 
 Arguments are classified as sources by their type, so a ``str`` or a NumPy
-array that is not a source is replaced by a placeholder as well. If the
-function uses such an argument in any other way than passing it to SPDL IO
-functions (e.g. formatting it into a string, comparing or indexing it), or
-does not use it, :py:func:`~spdl.io.fuse` detects it, and runs the function
-without the cache for that argument structure.
+array that is not a source is replaced by a placeholder as well. To avoid
+this, declare the parameters that receive sources with ``sources``. Then the
+arguments of the other parameters, including ``str``, are part of the
+argument structure, so each value has its own cached program.
+
+.. code-block:: python
+
+   @spdl.io.fuse(cache=True, sources=("src",))
+   def load(src: bytes, filter_desc: str) -> spdl.io.CPUBuffer:
+       return spdl.io.load_image(src, filter_desc=filter_desc)
+
+Without ``sources``, if the function uses such an argument in any other way
+than passing it to SPDL IO functions (e.g. formatting it into a string,
+comparing or indexing it), or does not use it, :py:func:`~spdl.io.fuse`
+detects it, and runs the function without the cache for that argument
+structure.
 
 Free-threaded Python
 --------------------

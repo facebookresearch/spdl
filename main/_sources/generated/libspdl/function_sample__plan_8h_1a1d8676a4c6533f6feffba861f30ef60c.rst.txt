@@ -1,0 +1,14 @@
+.. _exhale_function_sample__plan_8h_1a1d8676a4c6533f6feffba861f30ef60c:
+
+Function spdl::core::plan_sample_decode
+=======================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_sample_plan.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::plan_sample_decode(const VideoPackets&, const std::vector<int64_t>&)
+   :project: libspdl

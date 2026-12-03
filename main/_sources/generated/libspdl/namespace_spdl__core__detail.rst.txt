@@ -4,3 +4,10 @@
 Namespace spdl::core::detail
 ============================
 
+
+
+Functions
+---------
+
+
+- :ref:`exhale_function_future_8h_1a687d51b1b10c98d8ed5a01f72a0e6d69`

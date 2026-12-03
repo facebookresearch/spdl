@@ -20,6 +20,7 @@ Program Listing for File tracing.h
    
    #pragma once
    
+   #include <concepts>
    #include <memory>
    #include <string>
    
@@ -55,6 +56,7 @@ Program Listing for File tracing.h
    [[nodiscard]] std::unique_ptr<TracingSession> init_tracing();
    
    template <typename Number>
+     requires std::same_as<Number, int> || std::same_as<Number, double>
    void trace_counter(int i, Number counter);
    
    void trace_event_begin(const std::string& name);

@@ -69,6 +69,16 @@ built\_with\_nvjpeg
    built_with_nvjpeg
 
 
+built\_with\_rocm
+^^^^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   built_with_rocm
+
+
 get\_ffmpeg\_filters
 ^^^^^^^^^^^^^^^^^^^^
 .. autosummary::
@@ -192,6 +202,7 @@ tracing
    ############################################################################
    Others
    ############################################################################
+
 
 
 

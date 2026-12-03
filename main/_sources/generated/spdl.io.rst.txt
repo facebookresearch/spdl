@@ -339,6 +339,16 @@ create\_reference\_video\_frame
    create_reference_video_frame
 
 
+cuda\_decoders
+^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   cuda_decoders
+
+
 to\_numba
 ^^^^^^^^^
 .. autosummary::
@@ -519,6 +529,26 @@ cpu\_storage
    cpu_storage
 
 
+rocm\_config
+^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   rocm_config
+
+
+rocm\_decoders
+^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   rocm_decoders
+
+
 
 
 
@@ -539,6 +569,50 @@ cpu\_storage
 
 
 .. rubric:: Classes
+
+
+AllFrames
+^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   AllFrames
+
+
+IndexSampling
+^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   IndexSampling
+
+
+TimestampSampling
+^^^^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   TimestampSampling
+
+
+ClipSampling
+^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   ClipSampling
 
 
 NpzFile
@@ -574,17 +648,6 @@ BSF
    BSF
 
 
-NvDecDecoder
-^^^^^^^^^^^^
-.. autosummary::
-   :toctree:
-   :nosignatures:
-   :hide_from_toctree:
-   :template: _custom_autosummary_class.rst
-
-   NvDecDecoder
-
-
 Muxer
 ^^^^^
 .. autosummary::
@@ -594,6 +657,28 @@ Muxer
    :template: _custom_autosummary_class.rst
 
    Muxer
+
+
+CudaDecoders
+^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   CudaDecoders
+
+
+NvDecDecoder
+^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   NvDecDecoder
 
 
 ArrayInterface
@@ -616,6 +701,17 @@ CUDAArrayInterface
    :template: _custom_autosummary_class.rst
 
    CUDAArrayInterface
+
+
+RocmDecoders
+^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   RocmDecoders
 
 
 CPUStorage
@@ -816,6 +912,28 @@ DecodeConfig
    DecodeConfig
 
 
+DecodersStats
+^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   DecodersStats
+
+
+FramesMetadata
+^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   FramesMetadata
+
+
 VideoEncodeConfig
 ^^^^^^^^^^^^^^^^^
 .. autosummary::
@@ -860,6 +978,28 @@ CUDAConfig
    CUDAConfig
 
 
+ROCmBuffer
+^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   ROCmBuffer
+
+
+ROCmConfig
+^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   ROCmConfig
+
+
 
 
 
@@ -867,6 +1007,30 @@ CUDAConfig
    ############################################################################
    Exceptions
    ############################################################################
+
+
+
+.. rubric:: Exceptions
+
+
+NvDecUnsupportedStreamError
+^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   NvDecUnsupportedStreamError
+
+
+RocDecUnsupportedStreamError
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   RocDecUnsupportedStreamError
 
 
 
@@ -967,7 +1131,35 @@ CUDAConfig
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 .. rubric:: Others
+DEFAULT\_SIZE\_BUCKETS
+^^^^^^^^^^^^^^^^^^^^^^
+
+.. autosummary::
+   :template: _custom_autosummary_others.rst
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   DEFAULT_SIZE_BUCKETS
+
+
 WAVHeader
 ^^^^^^^^^
 

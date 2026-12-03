@@ -1,0 +1,72 @@
+
+.. _file__home_runner_work_spdl_spdl_src_libspdl_core_sample_plan.h:
+
+File sample_plan.h
+==================
+
+|exhale_lsh| :ref:`Parent directory <dir__home_runner_work_spdl_spdl_src_libspdl_core>` (``/home/runner/work/spdl/spdl/src/libspdl/core``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+Definition (``/home/runner/work/spdl/spdl/src/libspdl/core/sample_plan.h``)
+---------------------------------------------------------------------------
+
+
+.. toctree::
+   :maxdepth: 1
+
+   program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_sample_plan.h.rst
+
+
+
+
+
+Includes
+--------
+
+
+- ``cstddef``
+
+- ``cstdint``
+
+- ``libspdl/core/packets.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_packets.h`)
+
+- ``optional``
+
+- ``utility``
+
+- ``vector``
+
+
+
+
+
+
+Namespaces
+----------
+
+
+- :ref:`namespace_spdl`
+
+- :ref:`namespace_spdl__core`
+
+
+Classes
+-------
+
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1SamplePlan`
+
+
+Functions
+---------
+
+
+- :ref:`exhale_function_sample__plan_8h_1aea360cbbc0408496c60bbe897f9a7f5a`
+
+- :ref:`exhale_function_sample__plan_8h_1a1d8676a4c6533f6feffba861f30ef60c`
+
+- :ref:`exhale_function_sample__plan_8h_1ae78478ad5c432e5b2c7ded6146303f13`
+
+- :ref:`exhale_function_sample__plan_8h_1a00e623af972168466f9a82ba56b6c6f6`
+

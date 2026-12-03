@@ -1,0 +1,81 @@
+
+.. _file__home_runner_work_spdl_spdl_src_libspdl_core_frames_metadata.h:
+
+File frames_metadata.h
+======================
+
+|exhale_lsh| :ref:`Parent directory <dir__home_runner_work_spdl_spdl_src_libspdl_core>` (``/home/runner/work/spdl/spdl/src/libspdl/core``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+Definition (``/home/runner/work/spdl/spdl/src/libspdl/core/frames_metadata.h``)
+-------------------------------------------------------------------------------
+
+
+.. toctree::
+   :maxdepth: 1
+
+   program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_frames_metadata.h.rst
+
+
+
+
+
+Includes
+--------
+
+
+- ``cstdint``
+
+- ``libspdl/core/types.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_types.h`)
+
+- ``limits``
+
+- ``memory``
+
+- ``string``
+
+- ``utility``
+
+- ``vector``
+
+
+
+Included By
+-----------
+
+
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_buffer.h`
+
+
+
+
+Namespaces
+----------
+
+
+- :ref:`namespace_spdl`
+
+- :ref:`namespace_spdl__core`
+
+
+Classes
+-------
+
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1FramesMetadata`
+
+
+Functions
+---------
+
+
+- :ref:`exhale_function_frames__metadata_8h_1abeeadf0b5cfd3f0cb210cff9ec5d584c`
+
+
+Typedefs
+--------
+
+
+- :ref:`exhale_typedef_frames__metadata_8h_1aa14de50d0382c308c9e2484dacd45ed3`
+

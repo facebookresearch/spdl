@@ -1,0 +1,19 @@
+spdl.io.FramesMetadata
+======================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: FramesMetadata
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~FramesMetadata.get
+      ~FramesMetadata.items
+      ~FramesMetadata.keys
+      ~FramesMetadata.pts
+      ~FramesMetadata.tags
+      ~FramesMetadata.time_base
+      ~FramesMetadata.timestamps
+      ~FramesMetadata.values

@@ -1,0 +1,6 @@
+spdl.io.rocm\_decoders
+======================
+
+.. currentmodule:: spdl.io
+
+.. autofunction:: rocm_decoders

@@ -1,0 +1,23 @@
+.. _exhale_struct_structspdl_1_1core_1_1Future_1_1State:
+
+Struct Future::State
+====================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_future.h`
+
+
+Nested Relationships
+--------------------
+
+This struct is a nested type of :ref:`exhale_class_classspdl_1_1core_1_1Future`.
+
+
+Struct Documentation
+--------------------
+
+
+.. doxygenstruct:: spdl::core::Future::State
+   :project: libspdl
+   :members:
+   :protected-members:
+   :undoc-members:

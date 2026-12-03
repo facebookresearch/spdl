@@ -1,0 +1,14 @@
+.. _exhale_function_future_8h_1a687d51b1b10c98d8ed5a01f72a0e6d69:
+
+Function spdl::core::detail::next_future_id
+===========================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_future.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::detail::next_future_id()
+   :project: libspdl

@@ -1,0 +1,57 @@
+
+.. _program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_frames_metadata.h:
+
+Program Listing for File frames_metadata.h
+==========================================
+
+|exhale_lsh| :ref:`Return to documentation for file <file__home_runner_work_spdl_spdl_src_libspdl_core_frames_metadata.h>` (``/home/runner/work/spdl/spdl/src/libspdl/core/frames_metadata.h``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+.. code-block:: cpp
+
+   /*
+    * Copyright (c) Meta Platforms, Inc. and affiliates.
+    * All rights reserved.
+    *
+    * This source code is licensed under the BSD-style license found in the
+    * LICENSE file in the root directory of this source tree.
+    */
+   
+   #pragma once
+   
+   #include <libspdl/core/types.h>
+   
+   #include <cstdint>
+   #include <limits>
+   #include <memory>
+   #include <string>
+   #include <utility>
+   #include <vector>
+   
+   namespace spdl::core {
+   
+   struct FramesMetadata {
+     std::vector<int64_t> pts{};
+     Rational time_base{0, 1};
+     std::vector<std::pair<std::string, std::string>> tags{};
+   };
+   
+   inline std::vector<double> timestamps_in_seconds(
+       const FramesMetadata& metadata) {
+     std::vector<double> ret;
+     ret.reserve(metadata.pts.size());
+     const auto [num, den] = metadata.time_base;
+     const bool known = num != 0 && den != 0;
+     for (int64_t pts : metadata.pts) {
+       ret.push_back(
+           known && pts != std::numeric_limits<int64_t>::min()
+               ? static_cast<double>(pts) * num / den
+               : std::numeric_limits<double>::quiet_NaN());
+     }
+     return ret;
+   }
+   
+   using FramesMetadataPtr = std::shared_ptr<FramesMetadata>;
+   
+   } // namespace spdl::core
