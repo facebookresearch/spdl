@@ -1,0 +1,17 @@
+spdl.io.RocmDecoders
+====================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: RocmDecoders
+   :members:
+
+   .. rubric:: Methods
+
+   .. autosummary::
+      ~RocmDecoders.decode
+      ~RocmDecoders.decode_async
+      ~RocmDecoders.decode_future
+      ~RocmDecoders.shutdown
+      ~RocmDecoders.stats
+      ~RocmDecoders.supports

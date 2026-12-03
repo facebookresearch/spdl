@@ -23,6 +23,8 @@ Classes
 
 - :ref:`exhale_struct_structspdl_1_1core_1_1DecodeConfig`
 
+- :ref:`exhale_struct_structspdl_1_1core_1_1DecodersStats`
+
 - :ref:`exhale_struct_structspdl_1_1core_1_1DemuxConfig`
 
 - :ref:`exhale_struct_structspdl_1_1core_1_1EncodeConfigBase`
@@ -30,6 +32,8 @@ Classes
 - :ref:`exhale_struct_structspdl_1_1core_1_1EncodeConfigBase_3_01MediaType_1_1Audio_01_4`
 
 - :ref:`exhale_struct_structspdl_1_1core_1_1EncodeConfigBase_3_01MediaType_1_1Video_01_4`
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1Future_1_1State`
 
 - :ref:`exhale_struct_structspdl_1_1core_1_1Generator`
 
@@ -47,7 +51,11 @@ Classes
 
 - :ref:`exhale_class_classspdl_1_1core_1_1Codec`
 
+- :ref:`exhale_class_classspdl_1_1core_1_1CompletionQueue`
+
 - :ref:`exhale_class_classspdl_1_1core_1_1CPUStorage`
+
+- :ref:`exhale_class_classspdl_1_1core_1_1Future`
 
 - :ref:`exhale_class_classspdl_1_1core_1_1InternalError`
 
@@ -81,11 +89,13 @@ Functions
 
 - :ref:`exhale_function_rational__utils_8h_1a471d41ab59aa4991181e401a18e23a74`
 
+- :ref:`exhale_function_rational__utils_8h_1a9c0393752063e772087a10aa052270a3`
+
 - :ref:`exhale_function_rational__utils_8h_1a14aa39c30ba418319ac13a94fea74420`
 
 - :ref:`exhale_function_rational__utils_8h_1a7a439114de303090f89dcc44f8c62d6d`
 
-- :ref:`exhale_function_tracing_8h_1a893d39670b4169063d8f6e3723f4bc11`
+- :ref:`exhale_function_tracing_8h_1a47313d39075a5c9d6a0cc031cd99703d`
 
 - :ref:`exhale_function_tracing_8h_1ae27a1cc3e5bfd9997090eb40711cc6c6`
 

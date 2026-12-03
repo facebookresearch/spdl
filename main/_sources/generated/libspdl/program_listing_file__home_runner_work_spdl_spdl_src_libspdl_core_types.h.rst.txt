@@ -36,6 +36,8 @@ Program Listing for File types.h
    struct Rational {
      int num; 
      int den; 
+   
+     bool operator==(const Rational&) const = default;
    };
    
    using TimeWindow = std::tuple<Rational, Rational>;
@@ -45,6 +47,23 @@ Program Listing for File types.h
      Video, 
      Image 
    };
+   
+   
+   template <MediaType media>
+   concept AudioMedia = media == MediaType::Audio;
+   
+   template <MediaType media>
+   concept VideoMedia = media == MediaType::Video;
+   
+   template <MediaType media>
+   concept ImageMedia = media == MediaType::Image;
+   
+   template <MediaType media>
+   concept VisualMedia = VideoMedia<media> || ImageMedia<media>;
+   
+   template <MediaType media>
+   concept TemporalMedia = AudioMedia<media> || VideoMedia<media>;
+   
    
    struct DemuxConfig {
      std::optional<std::string> format = std::nullopt;

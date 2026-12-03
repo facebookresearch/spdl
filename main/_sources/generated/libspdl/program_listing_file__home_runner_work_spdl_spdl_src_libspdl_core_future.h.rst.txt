@@ -1,0 +1,153 @@
+
+.. _program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_future.h:
+
+Program Listing for File future.h
+=================================
+
+|exhale_lsh| :ref:`Return to documentation for file <file__home_runner_work_spdl_spdl_src_libspdl_core_future.h>` (``/home/runner/work/spdl/spdl/src/libspdl/core/future.h``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+.. code-block:: cpp
+
+   /*
+    * Copyright (c) Meta Platforms, Inc. and affiliates.
+    * All rights reserved.
+    *
+    * This source code is licensed under the BSD-style license found in the
+    * LICENSE file in the root directory of this source tree.
+    */
+   
+   #pragma once
+   
+   #include <chrono>
+   #include <cmath>
+   #include <condition_variable>
+   #include <cstdint>
+   #include <exception>
+   #include <memory>
+   #include <mutex>
+   #include <optional>
+   #include <stdexcept>
+   #include <utility>
+   #include <vector>
+   
+   namespace spdl::core {
+   
+   class CompletionQueue {
+     struct State;
+     std::shared_ptr<State> state_;
+   
+    public:
+     CompletionQueue();
+     explicit CompletionQueue(uintptr_t socket);
+   
+     int fileno() const;
+   
+     void push(uint64_t id) const;
+   
+     std::vector<uint64_t> drain() const;
+   
+     void close() const;
+   };
+   
+   namespace detail {
+   // A process-wide unique ID for a new future.
+   uint64_t next_future_id();
+   } // namespace detail
+   
+   template <typename T>
+   class Future {
+     struct State {
+       const uint64_t id;
+       const std::optional<CompletionQueue> queue;
+       mutable std::mutex mutex;
+       mutable std::condition_variable cv;
+       bool done = false;
+       std::optional<T> result;
+       std::exception_ptr error;
+   
+       State(uint64_t id_, std::optional<CompletionQueue> queue_)
+           : id(id_), queue(std::move(queue_)) {}
+     };
+   
+     std::shared_ptr<State> state_;
+   
+     template <typename Fn>
+     void complete(Fn&& set) {
+       {
+         std::lock_guard<std::mutex> lock{state_->mutex};
+         if (state_->done) {
+           return;
+         }
+         set(*state_);
+         state_->done = true;
+       }
+       state_->cv.notify_all();
+       if (state_->queue) {
+         state_->queue->push(state_->id);
+       }
+     }
+   
+    public:
+     explicit Future(std::optional<CompletionQueue> queue = std::nullopt)
+         : state_(
+               std::make_shared<State>(
+                   detail::next_future_id(),
+                   std::move(queue))) {}
+   
+     uint64_t id() const {
+       return state_->id;
+     }
+   
+     void set_result(T result) {
+       complete([&](State& s) { s.result.emplace(std::move(result)); });
+     }
+   
+     void set_error(std::exception_ptr error) {
+       if (!error) {
+         error = std::make_exception_ptr(
+             std::runtime_error("The operation completed without an error."));
+       }
+       complete([&](State& s) { s.error = std::move(error); });
+     }
+   
+     bool done() const {
+       std::lock_guard<std::mutex> lock{state_->mutex};
+       return state_->done;
+     }
+   
+     bool wait(std::optional<double> timeout = std::nullopt) const {
+       if (timeout && std::isnan(*timeout)) {
+         throw std::invalid_argument("The timeout must be a number.");
+       }
+       auto pred = [this] { return state_->done; };
+       std::unique_lock<std::mutex> lock{state_->mutex};
+       // Longer timeouts (including infinity) would overflow the clock ticks.
+       constexpr double kMaxTimeout = 1e9;
+       if (!timeout || *timeout >= kMaxTimeout) {
+         state_->cv.wait(lock, pred);
+         return true;
+       }
+       const auto duration = std::chrono::duration_cast<std::chrono::nanoseconds>(
+           std::chrono::duration<double>(*timeout > 0 ? *timeout : 0.0));
+       return state_->cv.wait_for(lock, duration, pred);
+     }
+   
+     T get() const {
+       wait();
+       std::lock_guard<std::mutex> lock{state_->mutex};
+       if (state_->error) {
+         std::rethrow_exception(state_->error);
+       }
+       return *state_->result;
+     }
+   
+     std::exception_ptr exception() const {
+       wait();
+       std::lock_guard<std::mutex> lock{state_->mutex};
+       return state_->error;
+     }
+   };
+   
+   } // namespace spdl::core
