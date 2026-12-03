@@ -22,7 +22,11 @@ from unittest.mock import MagicMock
 
 from spdl.pipeline import iterate_in_subprocess as _iterate_in_subprocess
 from spdl.pipeline._iter_utils._common import _Cmd, _execute_iterable, _Msg, _Status
-from spdl.pipeline._iter_utils._subprocess import _close_queue, _ipc
+from spdl.pipeline._iter_utils._subprocess import (
+    _close_queue,
+    _ipc,
+    _JOIN_POLL_INTERVAL,
+)
 
 
 def _ignore_fork_warning(fn):
@@ -142,7 +146,7 @@ class TestIterateInSubprocess(unittest.TestCase):
         interface.terminate()
 
         cmd_q.put_nowait.assert_called_once_with(_Cmd.ABORT)
-        process.join.assert_called_once_with(3)
+        process.join.assert_called_once_with(_JOIN_POLL_INTERVAL)
 
     def test_iterate_in_subprocess(self) -> None:
         """iterate_in_subprocess iterates"""

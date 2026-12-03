@@ -45,6 +45,21 @@ class SubprocessFeederCleanupTest(unittest.TestCase):
             gate.set()
             feeder.join(3)
 
+    def test_join_drains_output_until_worker_exits(self) -> None:
+        """A worker blocked on a full output queue can exit while it is joined."""
+        drained: list[bool] = []
+        process = SimpleNamespace(exitcode=None, terminate=Mock())
+
+        def join(timeout: float) -> None:
+            if drained:
+                process.exitcode = 0
+
+        process.join = join
+        m._join(process, drain=lambda: drained.append(True))  # type: ignore[arg-type]
+
+        self.assertEqual(process.exitcode, 0)
+        process.terminate.assert_not_called()
+
     def test_clean_status_is_evaluated_after_worker_join(self) -> None:
         """Command cleanup observes the exit status established by worker join."""
         process = SimpleNamespace(exitcode=None)
