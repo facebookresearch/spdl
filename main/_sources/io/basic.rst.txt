@@ -44,6 +44,17 @@ Loading Audio
    # Load specific time window
    buffer = spdl.io.load_audio("audio.wav", timestamp=(5.0, 10.0))  # 5-10 seconds
 
+For WAV data in memory, :py:func:`~spdl.io.load_wav` is faster. It reads the samples
+without a decoder, and its default output is a view of the input data, without a copy:
+
+.. code-block:: python
+
+   data: bytes = download_from_remote_storage("audio.wav")
+   array = spdl.io.load_wav(data)  # shape: (time, channel), dtype: int16 for 16-bit PCM
+
+   # Load specific time window
+   array = spdl.io.load_wav(data, time_offset_seconds=5.0, duration_seconds=5.0)
+
 Loading Video
 ~~~~~~~~~~~~~
 
@@ -95,6 +106,74 @@ Loading Image
    # Load from bytes
    data: bytes = download_from_remote_storage("image.png")
    buffer = spdl.io.load_image(data)
+
+Loading a Batch of Images
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+To make a batch, use :py:func:`~spdl.io.load_image_batch`. It decodes the images,
+resizes them to one size and puts them in one buffer, in one native call:
+
+.. code-block:: python
+
+   import spdl.io
+
+   srcs = ["image1.jpg", "image2.png", "image3.webp"]
+   buffer = spdl.io.load_image_batch(srcs, width=224, height=224)
+   array = spdl.io.to_numpy(buffer)  # shape: (3, 224, 224, 3), dtype: uint8
+
+WebP Images and libwebp
+~~~~~~~~~~~~~~~~~~~~~~~
+
+When SPDL is built with libwebp, :py:func:`~spdl.io.load_image` decodes still WebP
+images with libwebp instead of FFmpeg. This applies when the output is the default
+RGB24 (``filter_desc``, ``demux_config`` and ``decode_config`` at their defaults),
+and the source is in memory or is a path that ends with ``.webp``.
+
+To decode WebP images with FFmpeg instead, set the environment variable
+``SPDL_USE_LIBWEBP=0``. SPDL reads the variable once, when the first WebP image is
+loaded, so set it before that. Other values have no effect. The variable does not
+change encoding.
+
+Saving and Encoding Images
+--------------------------
+
+The following functions encode images (RGB or RGBA arrays of ``uint8``) to WebP
+with libwebp. They release the GIL, and many threads can call them at the same
+time.
+
+- :py:func:`spdl.io.encode_image` encodes one image to ``bytes`` in memory.
+- :py:func:`spdl.io.encode_images` encodes many images on a thread pool, with one
+  release of the GIL. It returns a list of ``bytes``, or the images one after
+  another in one ``bytes`` object with their offsets.
+- :py:func:`spdl.io.save_image` saves an image to a file. A path that ends with
+  ``.webp`` is encoded with libwebp; other paths are encoded with FFmpeg.
+- :py:func:`spdl.io.save_images` saves many WebP images on a thread pool. The
+  threads encode the images and write the files.
+
+By default, the images are encoded without loss, as fast as possible. To change
+that, give a configuration from :py:func:`spdl.io.webp_encode_config`.
+
+.. code-block:: python
+
+   import numpy as np
+   import spdl.io
+
+   frames = np.zeros((64, 144, 320, 3), dtype=np.uint8)
+
+   # One image, in memory. `load_image` decodes it back to the same values.
+   data = spdl.io.encode_image(frames[0], "webp")
+
+   # Many images, packed in one `bytes` object: image `i` is
+   # `data[offsets[i]:offsets[i + 1]]`.
+   data, offsets = spdl.io.encode_images(frames, "webp", packed=True)
+
+   # Smaller lossless output, at about half the speed of the default.
+   config = spdl.io.webp_encode_config(effort=2)
+   spdl.io.save_image("frame.webp", frames[0], encode_config=config)
+
+   # Many files.
+   paths = [f"frames/{i:05d}.webp" for i in range(len(frames))]
+   spdl.io.save_images(paths, frames)
 
 Buffer Objects
 --------------
@@ -168,6 +247,10 @@ These helper functions allow you to specify common preprocessing operations such
 
 For detailed information about custom filter creation, see :doc:`filtering`.
 
+A ``filter_desc`` other than the default makes FFmpeg's filter graph convert the
+output. For images, SPDL then does not use its own PNG decoder, libwebp, or its JPEG
+conversion to RGB24. So, use the default output where it is sufficient.
+
 Custom Audio Format Example
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
@@ -228,6 +311,61 @@ Custom Image Format Example
    )
    array = spdl.io.to_numpy(buffer)
 
+.. _io-storage:
+
+Decoding into Memory That You Allocate
+--------------------------------------
+
+By default, each call of a loading function allocates the memory of its
+output buffer. :py:func:`~spdl.io.load_image`,
+:py:func:`~spdl.io.load_image_batch`, :py:func:`~spdl.io.load_video`,
+:py:func:`~spdl.io.load_audio` and :py:func:`~spdl.io.load_wav` also take a
+``storage`` argument. With this argument, the function writes its output into
+memory that you give. The memory can be a storage object from
+:py:func:`~spdl.io.cpu_storage`, or a writable, C-contiguous ``memoryview``,
+for example of a NumPy array. The buffer starts at the first byte of the
+memory, and the memory must be at least as large as the output.
+
+The following example writes each image into its slot of a batch array, so
+the batch needs no copy:
+
+.. code-block:: python
+
+   import numpy as np
+   import spdl.io
+
+   filter_desc = spdl.io.get_video_filter_desc(scale_width=224, scale_height=224)
+   batch = np.empty((len(srcs), 224, 224, 3), dtype=np.uint8)
+   for i, src in enumerate(srcs):
+       spdl.io.load_image(src, filter_desc=filter_desc, storage=memoryview(batch[i]))
+
+The next example uses one storage again for each call. The storage is
+page-locked (pinned) memory, which the GPU can copy from directly:
+
+.. code-block:: python
+
+   import spdl.io
+
+   storage = spdl.io.cpu_storage(224 * 224 * 3, pin_memory=True)
+   for src in srcs:
+       buffer = spdl.io.load_image(src, filter_desc=filter_desc, storage=storage)
+       tensor = spdl.io.to_torch(buffer)
+       # Use the tensor before the next call. The next call writes into the
+       # same memory.
+
+A storage helps in these ways. The output goes directly to the memory where
+you need it, so you do not copy it there: into a slot of a batch, into shared
+memory, or into pinned memory for the copy to the GPU. A storage that you use
+again is allocated only once, so the calls do not allocate memory or touch new
+memory pages for the output. SPDL also keeps some large freed buffers for the
+next calls, so for large outputs, most of the gain comes from the copy that
+you do not do. In our measurements, decoding into a storage was as fast as
+decoding into memory that SPDL allocates.
+
+The storage must not overlap the memory of the source. The buffer that a call
+returns uses the memory of the storage, so a later call with the same storage
+overwrites it.
+
 Transferring to GPU
 -------------------
 
@@ -258,6 +396,11 @@ High-level loading functions accept a ``device_config`` parameter to automatical
    It does **not** use hardware-accelerated video decoding.
 
    For hardware-accelerated video decoding using NVIDIA's NVDEC hardware decoder, see :doc:`gpu_decoding`.
+
+The ``device_config`` parameter copies the data in the thread that calls the function,
+after the decoding. In a training pipeline, decode on the CPU and make the batch first.
+Then copy the batch in a separate stage with :py:func:`~spdl.io.transfer_tensor_h2d`, which
+uses a dedicated CUDA stream, so that the copy runs at the same time as the model computation.
 
 .. _custom-allocators:
 
@@ -295,4 +438,4 @@ via the ``allocator`` parameter in :py:func:`spdl.io.cuda_config`:
 .. note::
 
    Custom allocators work with all GPU operations in SPDL, including hardware-accelerated
-   video decoding. See :doc:`gpu_decoding` for more details.
+   video decoding. See :doc:`nvdec_details` for more details.

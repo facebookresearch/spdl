@@ -1,0 +1,8 @@
+spdl.io.DEFAULT\_SIZE\_BUCKETS
+==============================
+
+.. currentmodule:: spdl.io
+
+.. autodata:: DEFAULT_SIZE_BUCKETS
+   :annotation:
+   :no-value:

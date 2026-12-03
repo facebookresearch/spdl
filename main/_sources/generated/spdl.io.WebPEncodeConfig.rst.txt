@@ -1,0 +1,14 @@
+spdl.io.WebPEncodeConfig
+========================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: WebPEncodeConfig
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~WebPEncodeConfig.effort
+      ~WebPEncodeConfig.lossless
+      ~WebPEncodeConfig.quality

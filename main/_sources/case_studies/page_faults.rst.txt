@@ -183,9 +183,9 @@ Finding 3: keeping freed memory costs memory (per configuration)
 ----------------------------------------------------------------
 
 Not purging has a price, and the counters make it measurable. In another loader with a similar
-structure, jemalloc's default decay time (10 s) made the loader about 11% slower, with 2.5
-times the kernel CPU, compared with keeping freed memory. Keeping it held about 30% more
-resident memory.
+structure (case 1 of :ref:`case-jemalloc`), jemalloc's default decay time (10 s) made the
+loader about 11% slower, with 2.5 times the kernel CPU, compared with keeping freed memory.
+Keeping it held about 30% more resident memory.
 
 What told us something: **kernel CPU and resident memory measured together**, per
 configuration. The right decay time is a trade-off between the two that only the measurement

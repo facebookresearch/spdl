@@ -1,0 +1,14 @@
+.. _exhale_enum_color_8h_1adbee2c449dd9ca29993e067747de313c:
+
+Enum ColorMatrix
+================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_color.h`
+
+
+Enum Documentation
+------------------
+
+
+.. doxygenenum:: spdl::core::ColorMatrix
+   :project: libspdl

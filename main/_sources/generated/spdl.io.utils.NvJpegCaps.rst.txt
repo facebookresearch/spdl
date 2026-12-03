@@ -1,0 +1,16 @@
+spdl.io.utils.NvJpegCaps
+========================
+
+.. currentmodule:: spdl.io.utils
+
+.. autoclass:: NvJpegCaps
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~NvJpegCaps.hardware_available
+      ~NvJpegCaps.num_engines
+      ~NvJpegCaps.num_cores_per_engine
+      ~NvJpegCaps.default_backend
+      ~NvJpegCaps.hardware_inputs

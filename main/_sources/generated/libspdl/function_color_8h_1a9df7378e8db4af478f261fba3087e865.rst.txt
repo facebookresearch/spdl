@@ -1,0 +1,14 @@
+.. _exhale_function_color_8h_1a9df7378e8db4af478f261fba3087e865:
+
+Function spdl::core::resolve_color
+==================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_color.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::resolve_color(ColorMatrix, ColorRange, const ColorTags&, const ColorTags&)
+   :project: libspdl

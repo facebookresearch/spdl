@@ -20,6 +20,7 @@ Program Listing for File buffer.h
    
    #pragma once
    
+   #include <libspdl/core/frames_metadata.h>
    #include <libspdl/core/storage.h>
    #include <libspdl/core/types.h>
    
@@ -39,6 +40,10 @@ Program Listing for File buffer.h
    
      size_t depth = sizeof(uint8_t);
    
+     std::vector<FramesMetadataPtr> metadata{};
+   
+     bool batch_metadata = false;
+   
      void* data();
    
      void* data() const;
@@ -47,6 +52,8 @@ Program Listing for File buffer.h
    using CPUBufferPtr = std::unique_ptr<CPUBuffer>;
    
    // Factory functions
+   
+   constexpr size_t kCPUBufferTailPadding = 64;
    
    [[nodiscard]] CPUBufferPtr cpu_buffer(
        const std::vector<size_t>& shape,

@@ -1,0 +1,54 @@
+
+.. _program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_async_decoders.h:
+
+Program Listing for File async_decoders.h
+=========================================
+
+|exhale_lsh| :ref:`Return to documentation for file <file__home_runner_work_spdl_spdl_src_libspdl_core_async_decoders.h>` (``/home/runner/work/spdl/spdl/src/libspdl/core/async_decoders.h``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+.. code-block:: cpp
+
+   /*
+    * Copyright (c) Meta Platforms, Inc. and affiliates.
+    * All rights reserved.
+    *
+    * This source code is licensed under the BSD-style license found in the
+    * LICENSE file in the root directory of this source tree.
+    */
+   
+   #pragma once
+   
+   #include <libspdl/core/codec.h>
+   #include <libspdl/core/decoders_stats.h>
+   #include <libspdl/core/future.h>
+   #include <libspdl/core/packets.h>
+   
+   #include <concepts>
+   #include <utility>
+   
+   namespace spdl::core {
+   
+   template <typename D, typename Buffer>
+   concept AsyncDecoders = std::default_initializable<typename D::Options> &&
+       requires(D& decoders,
+                const D& const_decoders,
+                VideoPacketsPtr packets,
+                typename D::Options options,
+                const CompletionQueue* queue,
+                const VideoCodec& codec,
+                bool wait) {
+         { decoders.start() } -> std::same_as<void>;
+         {
+           decoders.decode_future(std::move(packets), std::move(options), queue)
+         } -> std::same_as<Future<Buffer>>;
+         {
+           decoders.decode(std::move(packets), std::move(options))
+         } -> std::same_as<Buffer>;
+         { decoders.supports(codec) } -> std::same_as<bool>;
+         { const_decoders.stats() } -> std::same_as<DecodersStats>;
+         { decoders.shutdown(wait) } -> std::same_as<void>;
+       };
+   
+   } // namespace spdl::core

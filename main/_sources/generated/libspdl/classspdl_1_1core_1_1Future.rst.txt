@@ -1,0 +1,27 @@
+.. _exhale_class_classspdl_1_1core_1_1Future:
+
+Template Class Future
+=====================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_future.h`
+
+
+Nested Relationships
+--------------------
+
+
+Nested Types
+************
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1Future_1_1State`
+
+
+Class Documentation
+-------------------
+
+
+.. doxygenclass:: spdl::core::Future
+   :project: libspdl
+   :members:
+   :protected-members:
+   :undoc-members:

@@ -6,7 +6,7 @@ spdl.io.NvDecDecoder
 .. autoclass:: NvDecDecoder
    :members:
 
-   .. rubric:: Attributes
+   .. rubric:: Methods
 
    .. autosummary::
       ~NvDecDecoder.decode_packets

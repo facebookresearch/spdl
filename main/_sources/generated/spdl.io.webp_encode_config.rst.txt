@@ -1,0 +1,6 @@
+spdl.io.webp\_encode\_config
+============================
+
+.. currentmodule:: spdl.io
+
+.. autofunction:: webp_encode_config

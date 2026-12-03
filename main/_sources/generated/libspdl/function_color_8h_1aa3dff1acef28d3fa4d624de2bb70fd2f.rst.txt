@@ -1,0 +1,14 @@
+.. _exhale_function_color_8h_1aa3dff1acef28d3fa4d624de2bb70fd2f:
+
+Function spdl::core::to_color_matrix
+====================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_color.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::to_color_matrix(std::string_view)
+   :project: libspdl

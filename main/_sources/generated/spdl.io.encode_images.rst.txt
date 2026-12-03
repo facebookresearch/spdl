@@ -1,0 +1,6 @@
+spdl.io.encode\_images
+======================
+
+.. currentmodule:: spdl.io
+
+.. autofunction:: encode_images

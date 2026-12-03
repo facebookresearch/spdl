@@ -1,0 +1,7 @@
+spdl.io.ROCmBuffer
+==================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: ROCmBuffer
+   :members:

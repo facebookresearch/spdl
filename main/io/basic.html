@@ -3,10 +3,10 @@
   <head><meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width,initial-scale=1"/>
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="Decoding Process Overview" href="decoding_overview.html" /><link rel="prev" title="IO Module" href="index.html" />
+<link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="Decoding on the GPU" href="gpu_decoding.html" /><link rel="prev" title="IO Module" href="index.html" />
 
     <!-- Generated with Sphinx 7.4.7 and Furo 2024.07.18 -->
-        <title>High-Level Loading Functions - SPDL 0.9.0 documentation</title>
+        <title>High-Level Loading Functions - SPDL 0.10.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=613ab9ff" />
     <link rel="stylesheet" type="text/css" href="../_static/collapsible-lists/css/tree_view.css?v=a885cde7" />
@@ -178,7 +178,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">SPDL 0.9.0 documentation</div></a>
+      <a href="../index.html"><div class="brand">SPDL 0.10.0 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -202,7 +202,7 @@
       <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
   
   
-  <span class="sidebar-brand-text">SPDL 0.9.0 documentation</span>
+  <span class="sidebar-brand-text">SPDL 0.10.0 documentation</span>
   
 </a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -245,15 +245,16 @@
 </li>
 <li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">IO Module</a><input checked="" class="toctree-checkbox" id="toctree-checkbox-4" name="toctree-checkbox-4" role="switch" type="checkbox"/><label for="toctree-checkbox-4"><div class="visually-hidden">Toggle navigation of IO Module</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul class="current">
 <li class="toctree-l2 current current-page"><a class="current reference internal" href="#">High-Level Loading Functions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="gpu_decoding.html">Decoding on the GPU</a></li>
+<li class="toctree-l2"><a class="reference internal" href="numpy_arrays.html">Loading NumPy Arrays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="fusion.html">Fusing Your Own IO Calls</a></li>
 <li class="toctree-l2"><a class="reference internal" href="decoding_overview.html">Decoding Process Overview</a></li>
 <li class="toctree-l2"><a class="reference internal" href="packets_frames_concepts.html">Packets and Frames</a></li>
 <li class="toctree-l2"><a class="reference internal" href="filtering.html">Filter Graphs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="color_space.html">Video Color Space</a></li>
 <li class="toctree-l2"><a class="reference internal" href="advanced_filtering.html">Advanced Filter Graphs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="streaming_decoding.html">Streaming Decoding</a></li>
-<li class="toctree-l2"><a class="reference internal" href="fusion.html">Fusing IO Calls</a></li>
-<li class="toctree-l2"><a class="reference internal" href="gpu_decoding.html">Hardware-Accelerated Video Decoding</a></li>
-<li class="toctree-l2"><a class="reference internal" href="numpy_arrays.html">Loading NumPy Arrays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="nvdec_details.html">NVDEC Video Decoding in Detail</a></li>
 <li class="toctree-l2"><a class="reference internal" href="encoding.html">Media Encoding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="ffmpeg_cheatsheet.html">FFmpeg CLI Cheat Sheet</a></li>
 </ul>
@@ -303,6 +304,7 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../optimization_techniques/index.html">Optimization Techniques</a><input class="toctree-checkbox" id="toctree-checkbox-7" name="toctree-checkbox-7" role="switch" type="checkbox"/><label for="toctree-checkbox-7"><div class="visually-hidden">Toggle navigation of Optimization Techniques</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../optimization_techniques/dedicated_stage_threads.html">Dedicated thread pools for stages</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_techniques/jemalloc.html">Understanding jemalloc</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../optimization_techniques/shared_memory_arenas.html">Shared-memory arenas</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../optimization_techniques/transparent_region_arenas.html">Explicit caller-owned process-region arenas</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../optimization_techniques/direct_allocations.html">Direct allocations for collation</a></li>
@@ -315,6 +317,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../case_studies/data_format.html">Data Format and Performance</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../case_studies/inference.html">Building an inference pipeline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../case_studies/page_faults.html">Debugging the kernel time of a cached loader</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../case_studies/jemalloc.html">jemalloc settings in three loaders</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="../knowledge_base/index.html">Knowledge Base</a><input class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><div class="visually-hidden">Toggle navigation of Knowledge Base</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
@@ -327,17 +330,10 @@
 <li class="toctree-l2"><a class="reference internal" href="../knowledge_base/_generated/_categories/startup-audit.html">Startup audit</a></li>
 </ul>
 </li>
-<li class="toctree-l1 has-children"><a class="reference internal" href="../autoresearch/index.html">Autoresearch</a><input class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><div class="visually-hidden">Toggle navigation of Autoresearch</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
-<li class="toctree-l2"><a class="reference internal" href="../autoresearch/autoresearch.html">How It Works</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../autoresearch/autoresearch_example.html">Example: Video Classification</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../autoresearch/autoresearch_example_v2.html">Example: Video Classification (MTP + Concurrency Tuning)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="../autoresearch/autoresearch_architecture.html">Architecture</a></li>
-</ul>
-</li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">API References</span></p>
 <ul>
-<li class="toctree-l1 has-children"><a class="reference internal" href="../api.html">API Reference</a><input class="toctree-checkbox" id="toctree-checkbox-11" name="toctree-checkbox-11" role="switch" type="checkbox"/><label for="toctree-checkbox-11"><div class="visually-hidden">Toggle navigation of API Reference</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../api.html">API Reference</a><input class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><div class="visually-hidden">Toggle navigation of API Reference</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../generated/spdl.pipeline.html">spdl.pipeline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../generated/spdl.pipeline.defs.html">spdl.pipeline.defs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../generated/spdl.pipeline.config.html">spdl.pipeline.config</a></li>
@@ -349,46 +345,70 @@
 <li class="toctree-l2"><a class="reference internal" href="../generated/spdl.source.html">spdl.source</a></li>
 </ul>
 </li>
-<li class="toctree-l1 has-children"><a class="reference internal" href="../cpp.html">API Reference (C++)</a><input class="toctree-checkbox" id="toctree-checkbox-12" name="toctree-checkbox-12" role="switch" type="checkbox"/><label for="toctree-checkbox-12"><div class="visually-hidden">Toggle navigation of API Reference (C++)</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../cpp.html">API Reference (C++)</a><input class="toctree-checkbox" id="toctree-checkbox-11" name="toctree-checkbox-11" role="switch" type="checkbox"/><label for="toctree-checkbox-11"><div class="visually-hidden">Toggle navigation of API Reference (C++)</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../generated/libspdl/libspdl_class.html">Class List</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../generated/libspdl/libspdl_file.html">File List</a></li>
-<li class="toctree-l2 has-children"><a class="reference internal" href="../generated/libspdl/libspdl_api.html">API</a><input class="toctree-checkbox" id="toctree-checkbox-13" name="toctree-checkbox-13" role="switch" type="checkbox"/><label for="toctree-checkbox-13"><div class="visually-hidden">Toggle navigation of API</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../generated/libspdl/libspdl_api.html">API</a><input class="toctree-checkbox" id="toctree-checkbox-12" name="toctree-checkbox-12" role="switch" type="checkbox"/><label for="toctree-checkbox-12"><div class="visually-hidden">Toggle navigation of API</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_spdl.html">Namespace spdl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_spdl__core.html">Namespace spdl::core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_spdl__core__detail.html">Namespace spdl::core::detail</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_std.html">Namespace std</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Codec_1_1Properties.html">Struct Codec::Properties</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1ColorTags.html">Struct ColorTags</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1CPUBuffer.html">Struct CPUBuffer</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1DecodeConfig.html">Struct DecodeConfig</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1DecodersStats.html">Struct DecodersStats</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1DemuxConfig.html">Struct DemuxConfig</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase.html">Template Struct EncodeConfigBase</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase_3_01MediaType_1_1Audio_01_4.html">Template Struct EncodeConfigBase&lt; MediaType::Audio &gt;</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase_3_01MediaType_1_1Video_01_4.html">Template Struct EncodeConfigBase&lt; MediaType::Video &gt;</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1FramesMetadata.html">Struct FramesMetadata</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Future_1_1State.html">Struct Future::State</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Generator.html">Template Struct Generator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Generator_1_1iterator.html">Struct Generator::iterator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Generator_1_1promise__type.html">Struct Generator::promise_type</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Packets.html">Template Struct Packets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Rational.html">Struct Rational</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1RawPacketData.html">Struct RawPacketData</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1SamplePlan.html">Struct SamplePlan</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Storage.html">Struct Storage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1YuvToRgb.html">Struct YuvToRgb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1Codec.html">Template Class Codec</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1CompletionQueue.html">Class CompletionQueue</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1CPUStorage.html">Class CPUStorage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1Future.html">Template Class Future</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1InternalError.html">Class InternalError</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1PacketSeries.html">Class PacketSeries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1StorageTooSmallError.html">Class StorageTooSmallError</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1TracingSession.html">Class TracingSession</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1a5422694500d2203e301dc182e5f63d22.html">Enum CodecID</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_color_8h_1adbee2c449dd9ca29993e067747de313c.html">Enum ColorMatrix</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9.html">Enum ColorRange</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1adb4e1adb2b3a59148c2797f903ead06f.html">Enum ElemClass</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1ac22438cfd069f0b1b6a736e73e8d244c.html">Enum MediaType</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_buffer_8h_1abb668d9a68635211e5e07bd5038df4aa.html">Function spdl::core::cpu_buffer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_future_8h_1a687d51b1b10c98d8ed5a01f72a0e6d69.html">Function spdl::core::detail::next_future_id</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab.html">Function spdl::core::get_decoding_groups</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_sample__plan_8h_1aea360cbbc0408496c60bbe897f9a7f5a.html">Function spdl::core::get_output_slot</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_color_8h_1a45f40b5709ab66f68e89c18271b4697a.html">Function spdl::core::get_yuv_to_rgb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_logging_8h_1af82c781c7484afbad6cbac32ff925793.html">Function spdl::core::init_glog</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1abbebef003881d8734c12e03a47814732.html">Function spdl::core::init_tracing</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1ad2261ff34cb13e16d886d6629ccc7ff7.html">Function spdl::core::is_within_window</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a471d41ab59aa4991181e401a18e23a74.html">Function spdl::core::make_rational</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a9c0393752063e772087a10aa052270a3.html">Function spdl::core::operator&lt;&lt;</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_sample__plan_8h_1a1d8676a4c6533f6feffba861f30ef60c.html">Function spdl::core::plan_sample_decode</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_color_8h_1a9df7378e8db4af478f261fba3087e865.html">Function spdl::core::resolve_color</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_sample__plan_8h_1ae78478ad5c432e5b2c7ded6146303f13.html">Function spdl::core::sort_frame_indices</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_frames__metadata_8h_1abeeadf0b5cfd3f0cb210cff9ec5d584c.html">Function spdl::core::timestamps_in_seconds</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_color_8h_1aa3dff1acef28d3fa4d624de2bb70fd2f.html">Function spdl::core::to_color_matrix</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_color_8h_1a58455db211830b5e6d8bca22ee45bf82.html">Function spdl::core::to_color_range</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a14aa39c30ba418319ac13a94fea74420.html">Function spdl::core::to_double</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_sample__plan_8h_1a00e623af972168466f9a82ba56b6c6f6.html">Template Function spdl::core::to_output_order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a7a439114de303090f89dcc44f8c62d6d.html">Function spdl::core::to_rational</a></li>
-<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1a893d39670b4169063d8f6e3723f4bc11.html">Template Function spdl::core::trace_counter</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1a47313d39075a5c9d6a0cc031cd99703d.html">Template Function spdl::core::trace_counter</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1ae27a1cc3e5bfd9997090eb40711cc6c6.html">Function spdl::core::trace_event_begin</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1a8f29c25b417b77e9dfb5a769b418c169.html">Function spdl::core::trace_event_end</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/variable_buffer_8h_1a26d8424af701394bfefb3afabe742aaf.html">Variable spdl::core::kCPUBufferTailPadding</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/define_types_8h_1a3a6c4d7f842d451acf8717ce734385f2.html">Define SPDL_DEFAULT_BUFFER_SIZE</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1ac39ed67e74a726de6b86fbcc91e57971.html">Typedef spdl::core::AnyPackets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_codec_8h_1a9098e05b01da4afd02090b0d6d7624ba.html">Typedef spdl::core::AudioCodec</a></li>
@@ -396,6 +416,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1a9644f8aa13f0e4db02d8ab60673563a3.html">Typedef spdl::core::AudioPackets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1ab2cc72fb6b931466960bd4b9f812784c.html">Typedef spdl::core::AudioPacketsPtr</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_buffer_8h_1ab6e5b43497adbd35e9fbc35cf5be7101.html">Typedef spdl::core::CPUBufferPtr</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_frames__metadata_8h_1aa14de50d0382c308c9e2484dacd45ed3.html">Typedef spdl::core::FramesMetadataPtr</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_codec_8h_1a606d432c7b033a787f653c4992937e6f.html">Typedef spdl::core::ImageCodec</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1af018ade1cd38831c342686abbcb787a8.html">Typedef spdl::core::ImagePackets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1a8b9c8b08fcbf891fa939700ecd807ce1.html">Typedef spdl::core::ImagePacketsPtr</a></li>
@@ -415,12 +436,15 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Development Notes</span></p>
 <ul>
-<li class="toctree-l1 has-children"><a class="reference internal" href="../notes/index.html">Development Notes</a><input class="toctree-checkbox" id="toctree-checkbox-14" name="toctree-checkbox-14" role="switch" type="checkbox"/><label for="toctree-checkbox-14"><div class="visually-hidden">Toggle navigation of Development Notes</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../notes/index.html">Development Notes</a><input class="toctree-checkbox" id="toctree-checkbox-13" name="toctree-checkbox-13" role="switch" type="checkbox"/><label for="toctree-checkbox-13"><div class="visually-hidden">Toggle navigation of Development Notes</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="../notes/pipeline_impl.html">Implementation detail of Pipeline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../notes/remote_iterable_protocol.html">Remote Iterable Protocol</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../notes/pytorch_cuda_race_condition.html">PyTorch CUDA Race Condition in Multi-threading</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../notes/packets_and_frames_lifecycle.html">Lifecycle Management of Packets and Frames</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../notes/shared_memory_ownership.html">Why shared arena outputs keep storage alive</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../notes/gpu_video_decoding.html">GPU Video Decoding: <code class="docutils literal notranslate"><span class="pre">CudaVideoDecoders</span></code> and <code class="docutils literal notranslate"><span class="pre">RocmVideoDecoders</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="../notes/gpu_jpeg_decoding.html">GPU JPEG Decoding: <code class="docutils literal notranslate"><span class="pre">CudaJpegDecoders</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="../notes/performance_0_10.html">Performance of SPDL 0.10.0 Compared with 0.9.0</a></li>
 </ul>
 </li>
 </ul>
@@ -443,6 +467,7 @@
     <ul>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/main">dev</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/latest">latest-release</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.10.0">0.10.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.9.0">0.9.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.8.0">0.8.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.7.0">0.7.0</a></li>
@@ -547,6 +572,15 @@ They return a <a class="reference internal" href="../generated/spdl.io.CPUBuffer
 <span class="n">buffer</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">load_audio</span><span class="p">(</span><span class="s2">"audio.wav"</span><span class="p">,</span> <span class="n">timestamp</span><span class="o">=</span><span class="p">(</span><span class="mf">5.0</span><span class="p">,</span> <span class="mf">10.0</span><span class="p">))</span>  <span class="c1"># 5-10 seconds</span>
 </pre></div>
 </div>
+<p>For WAV data in memory, <a class="reference internal" href="../generated/spdl.io.load_wav.html#spdl.io.load_wav" title="spdl.io.load_wav"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_wav()</span></code></a> is faster. It reads the samples
+without a decoder, and its default output is a view of the input data, without a copy:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">=</span> <span class="n">download_from_remote_storage</span><span class="p">(</span><span class="s2">"audio.wav"</span><span class="p">)</span>
+<span class="n">array</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">load_wav</span><span class="p">(</span><span class="n">data</span><span class="p">)</span>  <span class="c1"># shape: (time, channel), dtype: int16 for 16-bit PCM</span>
+
+<span class="c1"># Load specific time window</span>
+<span class="n">array</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">load_wav</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">time_offset_seconds</span><span class="o">=</span><span class="mf">5.0</span><span class="p">,</span> <span class="n">duration_seconds</span><span class="o">=</span><span class="mf">5.0</span><span class="p">)</span>
+</pre></div>
+</div>
 </section>
 <section id="loading-video">
 <h3>Loading Video<a class="headerlink" href="#loading-video" title="Link to this heading">¶</a></h3>
@@ -598,6 +632,68 @@ They return a <a class="reference internal" href="../generated/spdl.io.CPUBuffer
 </pre></div>
 </div>
 </section>
+<section id="loading-a-batch-of-images">
+<h3>Loading a Batch of Images<a class="headerlink" href="#loading-a-batch-of-images" title="Link to this heading">¶</a></h3>
+<p>To make a batch, use <a class="reference internal" href="../generated/spdl.io.load_image_batch.html#spdl.io.load_image_batch" title="spdl.io.load_image_batch"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_image_batch()</span></code></a>. It decodes the images,
+resizes them to one size and puts them in one buffer, in one native call:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">spdl.io</span>
+
+<span class="n">srcs</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"image1.jpg"</span><span class="p">,</span> <span class="s2">"image2.png"</span><span class="p">,</span> <span class="s2">"image3.webp"</span><span class="p">]</span>
+<span class="n">buffer</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">load_image_batch</span><span class="p">(</span><span class="n">srcs</span><span class="p">,</span> <span class="n">width</span><span class="o">=</span><span class="mi">224</span><span class="p">,</span> <span class="n">height</span><span class="o">=</span><span class="mi">224</span><span class="p">)</span>
+<span class="n">array</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">buffer</span><span class="p">)</span>  <span class="c1"># shape: (3, 224, 224, 3), dtype: uint8</span>
+</pre></div>
+</div>
+</section>
+<section id="webp-images-and-libwebp">
+<h3>WebP Images and libwebp<a class="headerlink" href="#webp-images-and-libwebp" title="Link to this heading">¶</a></h3>
+<p>When SPDL is built with libwebp, <a class="reference internal" href="../generated/spdl.io.load_image.html#spdl.io.load_image" title="spdl.io.load_image"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_image()</span></code></a> decodes still WebP
+images with libwebp instead of FFmpeg. This applies when the output is the default
+RGB24 (<code class="docutils literal notranslate"><span class="pre">filter_desc</span></code>, <code class="docutils literal notranslate"><span class="pre">demux_config</span></code> and <code class="docutils literal notranslate"><span class="pre">decode_config</span></code> at their defaults),
+and the source is in memory or is a path that ends with <code class="docutils literal notranslate"><span class="pre">.webp</span></code>.</p>
+<p>To decode WebP images with FFmpeg instead, set the environment variable
+<code class="docutils literal notranslate"><span class="pre">SPDL_USE_LIBWEBP=0</span></code>. SPDL reads the variable once, when the first WebP image is
+loaded, so set it before that. Other values have no effect. The variable does not
+change encoding.</p>
+</section>
+</section>
+<section id="saving-and-encoding-images">
+<h2>Saving and Encoding Images<a class="headerlink" href="#saving-and-encoding-images" title="Link to this heading">¶</a></h2>
+<p>The following functions encode images (RGB or RGBA arrays of <code class="docutils literal notranslate"><span class="pre">uint8</span></code>) to WebP
+with libwebp. They release the GIL, and many threads can call them at the same
+time.</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="../generated/spdl.io.encode_image.html#spdl.io.encode_image" title="spdl.io.encode_image"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.encode_image()</span></code></a> encodes one image to <code class="docutils literal notranslate"><span class="pre">bytes</span></code> in memory.</p></li>
+<li><p><a class="reference internal" href="../generated/spdl.io.encode_images.html#spdl.io.encode_images" title="spdl.io.encode_images"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.encode_images()</span></code></a> encodes many images on a thread pool, with one
+release of the GIL. It returns a list of <code class="docutils literal notranslate"><span class="pre">bytes</span></code>, or the images one after
+another in one <code class="docutils literal notranslate"><span class="pre">bytes</span></code> object with their offsets.</p></li>
+<li><p><a class="reference internal" href="../generated/spdl.io.save_image.html#spdl.io.save_image" title="spdl.io.save_image"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.save_image()</span></code></a> saves an image to a file. A path that ends with
+<code class="docutils literal notranslate"><span class="pre">.webp</span></code> is encoded with libwebp; other paths are encoded with FFmpeg.</p></li>
+<li><p><a class="reference internal" href="../generated/spdl.io.save_images.html#spdl.io.save_images" title="spdl.io.save_images"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.save_images()</span></code></a> saves many WebP images on a thread pool. The
+threads encode the images and write the files.</p></li>
+</ul>
+<p>By default, the images are encoded without loss, as fast as possible. To change
+that, give a configuration from <a class="reference internal" href="../generated/spdl.io.webp_encode_config.html#spdl.io.webp_encode_config" title="spdl.io.webp_encode_config"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.webp_encode_config()</span></code></a>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">spdl.io</span>
+
+<span class="n">frames</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="mi">64</span><span class="p">,</span> <span class="mi">144</span><span class="p">,</span> <span class="mi">320</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+
+<span class="c1"># One image, in memory. `load_image` decodes it back to the same values.</span>
+<span class="n">data</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">encode_image</span><span class="p">(</span><span class="n">frames</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="s2">"webp"</span><span class="p">)</span>
+
+<span class="c1"># Many images, packed in one `bytes` object: image `i` is</span>
+<span class="c1"># `data[offsets[i]:offsets[i + 1]]`.</span>
+<span class="n">data</span><span class="p">,</span> <span class="n">offsets</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">encode_images</span><span class="p">(</span><span class="n">frames</span><span class="p">,</span> <span class="s2">"webp"</span><span class="p">,</span> <span class="n">packed</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+<span class="c1"># Smaller lossless output, at about half the speed of the default.</span>
+<span class="n">config</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">webp_encode_config</span><span class="p">(</span><span class="n">effort</span><span class="o">=</span><span class="mi">2</span><span class="p">)</span>
+<span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">save_image</span><span class="p">(</span><span class="s2">"frame.webp"</span><span class="p">,</span> <span class="n">frames</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">encode_config</span><span class="o">=</span><span class="n">config</span><span class="p">)</span>
+
+<span class="c1"># Many files.</span>
+<span class="n">paths</span> <span class="o">=</span> <span class="p">[</span><span class="sa">f</span><span class="s2">"frames/</span><span class="si">{</span><span class="n">i</span><span class="si">:</span><span class="s2">05d</span><span class="si">}</span><span class="s2">.webp"</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">frames</span><span class="p">))]</span>
+<span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">save_images</span><span class="p">(</span><span class="n">paths</span><span class="p">,</span> <span class="n">frames</span><span class="p">)</span>
+</pre></div>
+</div>
 </section>
 <section id="buffer-objects">
 <h2>Buffer Objects<a class="headerlink" href="#buffer-objects" title="Link to this heading">¶</a></h2>
@@ -667,6 +763,9 @@ SPDL provides helper functions to construct filter descriptions:</p>
 <li><p>Trimming to specific number of frames/samples</p></li>
 </ul>
 <p>For detailed information about custom filter creation, see <a class="reference internal" href="filtering.html"><span class="doc">Filter Graphs</span></a>.</p>
+<p>A <code class="docutils literal notranslate"><span class="pre">filter_desc</span></code> other than the default makes FFmpeg’s filter graph convert the
+output. For images, SPDL then does not use its own PNG decoder, libwebp, or its JPEG
+conversion to RGB24. So, use the default output where it is sufficient.</p>
 <section id="custom-audio-format-example">
 <h3>Custom Audio Format Example<a class="headerlink" href="#custom-audio-format-example" title="Link to this heading">¶</a></h3>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">spdl.io</span>
@@ -725,6 +824,52 @@ SPDL provides helper functions to construct filter descriptions:</p>
 </div>
 </section>
 </section>
+<section id="decoding-into-memory-that-you-allocate">
+<span id="io-storage"></span><h2>Decoding into Memory That You Allocate<a class="headerlink" href="#decoding-into-memory-that-you-allocate" title="Link to this heading">¶</a></h2>
+<p>By default, each call of a loading function allocates the memory of its
+output buffer. <a class="reference internal" href="../generated/spdl.io.load_image.html#spdl.io.load_image" title="spdl.io.load_image"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_image()</span></code></a>,
+<a class="reference internal" href="../generated/spdl.io.load_image_batch.html#spdl.io.load_image_batch" title="spdl.io.load_image_batch"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_image_batch()</span></code></a>, <a class="reference internal" href="../generated/spdl.io.load_video.html#spdl.io.load_video" title="spdl.io.load_video"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_video()</span></code></a>,
+<a class="reference internal" href="../generated/spdl.io.load_audio.html#spdl.io.load_audio" title="spdl.io.load_audio"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_audio()</span></code></a> and <a class="reference internal" href="../generated/spdl.io.load_wav.html#spdl.io.load_wav" title="spdl.io.load_wav"><code class="xref py py-func docutils literal notranslate"><span class="pre">load_wav()</span></code></a> also take a
+<code class="docutils literal notranslate"><span class="pre">storage</span></code> argument. With this argument, the function writes its output into
+memory that you give. The memory can be a storage object from
+<a class="reference internal" href="../generated/spdl.io.cpu_storage.html#spdl.io.cpu_storage" title="spdl.io.cpu_storage"><code class="xref py py-func docutils literal notranslate"><span class="pre">cpu_storage()</span></code></a>, or a writable, C-contiguous <code class="docutils literal notranslate"><span class="pre">memoryview</span></code>,
+for example of a NumPy array. The buffer starts at the first byte of the
+memory, and the memory must be at least as large as the output.</p>
+<p>The following example writes each image into its slot of a batch array, so
+the batch needs no copy:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">spdl.io</span>
+
+<span class="n">filter_desc</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">get_video_filter_desc</span><span class="p">(</span><span class="n">scale_width</span><span class="o">=</span><span class="mi">224</span><span class="p">,</span> <span class="n">scale_height</span><span class="o">=</span><span class="mi">224</span><span class="p">)</span>
+<span class="n">batch</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">srcs</span><span class="p">),</span> <span class="mi">224</span><span class="p">,</span> <span class="mi">224</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">src</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">srcs</span><span class="p">):</span>
+    <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">load_image</span><span class="p">(</span><span class="n">src</span><span class="p">,</span> <span class="n">filter_desc</span><span class="o">=</span><span class="n">filter_desc</span><span class="p">,</span> <span class="n">storage</span><span class="o">=</span><span class="nb">memoryview</span><span class="p">(</span><span class="n">batch</span><span class="p">[</span><span class="n">i</span><span class="p">]))</span>
+</pre></div>
+</div>
+<p>The next example uses one storage again for each call. The storage is
+page-locked (pinned) memory, which the GPU can copy from directly:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">spdl.io</span>
+
+<span class="n">storage</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">cpu_storage</span><span class="p">(</span><span class="mi">224</span> <span class="o">*</span> <span class="mi">224</span> <span class="o">*</span> <span class="mi">3</span><span class="p">,</span> <span class="n">pin_memory</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">for</span> <span class="n">src</span> <span class="ow">in</span> <span class="n">srcs</span><span class="p">:</span>
+    <span class="n">buffer</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">load_image</span><span class="p">(</span><span class="n">src</span><span class="p">,</span> <span class="n">filter_desc</span><span class="o">=</span><span class="n">filter_desc</span><span class="p">,</span> <span class="n">storage</span><span class="o">=</span><span class="n">storage</span><span class="p">)</span>
+    <span class="n">tensor</span> <span class="o">=</span> <span class="n">spdl</span><span class="o">.</span><span class="n">io</span><span class="o">.</span><span class="n">to_torch</span><span class="p">(</span><span class="n">buffer</span><span class="p">)</span>
+    <span class="c1"># Use the tensor before the next call. The next call writes into the</span>
+    <span class="c1"># same memory.</span>
+</pre></div>
+</div>
+<p>A storage helps in these ways. The output goes directly to the memory where
+you need it, so you do not copy it there: into a slot of a batch, into shared
+memory, or into pinned memory for the copy to the GPU. A storage that you use
+again is allocated only once, so the calls do not allocate memory or touch new
+memory pages for the output. SPDL also keeps some large freed buffers for the
+next calls, so for large outputs, most of the gain comes from the copy that
+you do not do. In our measurements, decoding into a storage was as fast as
+decoding into memory that SPDL allocates.</p>
+<p>The storage must not overlap the memory of the source. The buffer that a call
+returns uses the memory of the storage, so a later call with the same storage
+overwrites it.</p>
+</section>
 <section id="transferring-to-gpu">
 <h2>Transferring to GPU<a class="headerlink" href="#transferring-to-gpu" title="Link to this heading">¶</a></h2>
 <p>High-level loading functions accept a <code class="docutils literal notranslate"><span class="pre">device_config</span></code> parameter to automatically transfer decoded data to GPU:</p>
@@ -750,8 +895,12 @@ SPDL provides helper functions to construct filter descriptions:</p>
 <p class="admonition-title">Note</p>
 <p>The <code class="docutils literal notranslate"><span class="pre">device_config</span></code> parameter performs CPU decoding followed by GPU transfer.
 It does <strong>not</strong> use hardware-accelerated video decoding.</p>
-<p>For hardware-accelerated video decoding using NVIDIA’s NVDEC hardware decoder, see <a class="reference internal" href="gpu_decoding.html"><span class="doc">Hardware-Accelerated Video Decoding</span></a>.</p>
+<p>For hardware-accelerated video decoding using NVIDIA’s NVDEC hardware decoder, see <a class="reference internal" href="gpu_decoding.html"><span class="doc">Decoding on the GPU</span></a>.</p>
 </div>
+<p>The <code class="docutils literal notranslate"><span class="pre">device_config</span></code> parameter copies the data in the thread that calls the function,
+after the decoding. In a training pipeline, decode on the CPU and make the batch first.
+Then copy the batch in a separate stage with <a class="reference internal" href="../generated/spdl.io.transfer_tensor_h2d.html#spdl.io.transfer_tensor_h2d" title="spdl.io.transfer_tensor_h2d"><code class="xref py py-func docutils literal notranslate"><span class="pre">transfer_tensor_h2d()</span></code></a>, which
+uses a dedicated CUDA stream, so that the copy runs at the same time as the model computation.</p>
 <section id="custom-memory-allocators">
 <span id="custom-allocators"></span><h3>Custom Memory Allocators<a class="headerlink" href="#custom-memory-allocators" title="Link to this heading">¶</a></h3>
 <p>For better integration with PyTorch or other frameworks, you can specify custom memory allocators
@@ -783,7 +932,7 @@ via the <code class="docutils literal notranslate"><span class="pre">allocator</
 <div class="admonition note">
 <p class="admonition-title">Note</p>
 <p>Custom allocators work with all GPU operations in SPDL, including hardware-accelerated
-video decoding. See <a class="reference internal" href="gpu_decoding.html"><span class="doc">Hardware-Accelerated Video Decoding</span></a> for more details.</p>
+video decoding. See <a class="reference internal" href="nvdec_details.html"><span class="doc">NVDEC Video Decoding in Detail</span></a> for more details.</p>
 </div>
 </section>
 </section>
@@ -794,12 +943,12 @@ video decoding. See <a class="reference internal" href="gpu_decoding.html"><span
       <footer>
         
         <div class="related-pages">
-          <a class="next-page" href="decoding_overview.html">
+          <a class="next-page" href="gpu_decoding.html">
               <div class="page-info">
                 <div class="context">
                   <span>Next</span>
                 </div>
-                <div class="title">Decoding Process Overview</div>
+                <div class="title">Decoding on the GPU</div>
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>
@@ -850,8 +999,11 @@ video decoding. See <a class="reference internal" href="gpu_decoding.html"><span
 <li><a class="reference internal" href="#loading-audio">Loading Audio</a></li>
 <li><a class="reference internal" href="#loading-video">Loading Video</a></li>
 <li><a class="reference internal" href="#loading-image">Loading Image</a></li>
+<li><a class="reference internal" href="#loading-a-batch-of-images">Loading a Batch of Images</a></li>
+<li><a class="reference internal" href="#webp-images-and-libwebp">WebP Images and libwebp</a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#saving-and-encoding-images">Saving and Encoding Images</a></li>
 <li><a class="reference internal" href="#buffer-objects">Buffer Objects</a></li>
 <li><a class="reference internal" href="#default-output-formats">Default Output Formats</a></li>
 <li><a class="reference internal" href="#customizing-output-format">Customizing Output Format</a><ul>
@@ -860,6 +1012,7 @@ video decoding. See <a class="reference internal" href="gpu_decoding.html"><span
 <li><a class="reference internal" href="#custom-image-format-example">Custom Image Format Example</a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#decoding-into-memory-that-you-allocate">Decoding into Memory That You Allocate</a></li>
 <li><a class="reference internal" href="#transferring-to-gpu">Transferring to GPU</a><ul>
 <li><a class="reference internal" href="#custom-memory-allocators">Custom Memory Allocators</a></li>
 </ul>
@@ -876,7 +1029,7 @@ video decoding. See <a class="reference internal" href="gpu_decoding.html"><span
     </aside>
   </div>
 </div>
-    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=a82ae3da"></script>
+    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=7e54ce6f"></script>
     <script src="../_static/doctools.js?v=9a2dae69"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=5fa4622c"></script>

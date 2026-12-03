@@ -31,6 +31,8 @@ Includes
 
 - ``libspdl/core/types.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_types.h`)
 
+- ``stdexcept``
+
 
 
 Included By
@@ -58,4 +60,6 @@ Classes
 - :ref:`exhale_struct_structspdl_1_1core_1_1Storage`
 
 - :ref:`exhale_class_classspdl_1_1core_1_1CPUStorage`
+
+- :ref:`exhale_class_classspdl_1_1core_1_1StorageTooSmallError`
 

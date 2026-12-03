@@ -1,0 +1,6 @@
+spdl.io.rocm\_config
+====================
+
+.. currentmodule:: spdl.io
+
+.. autofunction:: rocm_config

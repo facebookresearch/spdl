@@ -1,0 +1,14 @@
+.. _exhale_function_sample__plan_8h_1a00e623af972168466f9a82ba56b6c6f6:
+
+Template Function spdl::core::to_output_order
+=============================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_sample_plan.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::to_output_order(std::vector<T>, const std::vector<size_t>&)
+   :project: libspdl

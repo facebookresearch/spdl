@@ -1,0 +1,14 @@
+.. _exhale_function_color_8h_1a58455db211830b5e6d8bca22ee45bf82:
+
+Function spdl::core::to_color_range
+===================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_color.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::to_color_range(std::string_view)
+   :project: libspdl

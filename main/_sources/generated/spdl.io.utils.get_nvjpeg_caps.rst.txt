@@ -1,0 +1,6 @@
+spdl.io.utils.get\_nvjpeg\_caps
+===============================
+
+.. currentmodule:: spdl.io.utils
+
+.. autofunction:: get_nvjpeg_caps

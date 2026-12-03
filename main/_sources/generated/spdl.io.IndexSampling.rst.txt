@@ -1,0 +1,16 @@
+spdl.io.IndexSampling
+=====================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: IndexSampling
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~IndexSampling.end
+      ~IndexSampling.frame_rate
+      ~IndexSampling.frame_selection
+      ~IndexSampling.indices
+      ~IndexSampling.start

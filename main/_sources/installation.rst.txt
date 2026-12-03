@@ -41,6 +41,26 @@ Build can be customized through the environment variables;
 - ``SPDL_USE_NVCODEC=1``: Enable
   `NVIDIA VIDEO CODEC <https://developer.nvidia.com/video-codec-sdk>`_
   integration, i.e. GPU video decoder and direct CUDA memory placement
+- ``SPDL_USE_NVJPEG=1``: Enable GPU JPEG decoding with nvJPEG. It needs the
+  headers of nvJPEG at build time. It is used by the separate libraries
+  ``libspdl_nvjpeg`` and ``_spdl_nvjpeg``
+  (see :ref:`GPU JPEG decoding <installation-nvjpeg>`).
+- ``SPDL_LINK_STATIC_NVJPEG=1``: Link nvJPEG statically on Linux
+  (``libnvjpeg_static.a`` and ``libculibos.a`` of the CUDA Toolkit). Then
+  ``libspdl_nvjpeg`` does not need the nvJPEG library at run time, and it does
+  not export the symbols of nvJPEG. The Linux CUDA wheels are built with it.
+- ``SPDL_USE_ROCM=1``: Enable the AMD GPU video decoder
+  (:py:func:`spdl.io.rocm_video_decoders`). It needs the HIP SDK and rocDecode's
+  headers at build time (ROCm, or TheRock's ``rocm-sdk-devel``), and links the
+  HIP runtime; rocDecode, libva and Mesa's VA-API driver are loaded at run
+  time. Build it for the ROCm major version of the PyTorch it is used with.
+- ``SPDL_USE_WEBP=0``: Do not decode WebP images with
+  `libwebp <https://developers.google.com/speed/webp>`_. By default, the build
+  downloads libwebp and links its decoder statically into the separate library
+  ``libspdl_webp``, and SPDL decodes still WebP images with it instead of
+  FFmpeg's WebP decoder.
+- ``SPDL_USE_SYSTEM_LIBWEBP=1``: With ``SPDL_USE_WEBP``, link the libwebp of
+  the environment (for example, conda-forge ``libwebp``) instead of building it.
 - ``SPDL_USE_TRACING=1``: Enable `Perfetto <https://perfetto.dev/>`_
   integration for performance profiling.
 - ``SPDL_USE_FFMPEG_VERSION``: Specify the version of FFmpeg you want to use
@@ -63,9 +83,10 @@ Requirements
 * Supported OS: Linux (aarch64, x64), macOS, Windows
 
 * Build requirements
-    - C++20 compiler (Tested on GCC 11 and Clang 15)
+    - C++20 compiler with `std::format` support (Tested on GCC 14 and Clang 17)
     - CMake, Ninja
     - (Optional) CUDA Toolkit
+    - (Optional) ROCm SDK, for the AMD GPU video decoder (Linux x64)
 
 * Runtime Requirements and dependencies
     - Python 3.11+
@@ -74,14 +95,74 @@ Requirements
     - (Optional) Numba
     - (Optional) Jax
     - (Optional) CUDA runtime
+    - (Optional) nvJPEG, for GPU JPEG decoding (see
+      :ref:`GPU JPEG decoding <installation-nvjpeg>`)
+    - (Optional) HIP runtime, rocDecode, libva and Mesa's VA-API driver, for
+      the AMD GPU video decoder (see :ref:`AMD GPUs <installation-amd-gpus>`)
+
+.. _installation-nvjpeg:
+
+GPU JPEG decoding (nvJPEG)
+--------------------------
+
+:py:func:`spdl.io.decode_image_nvjpeg`, :py:func:`spdl.io.load_image_batch_nvjpeg`
+and :py:func:`spdl.io.cuda_jpeg_decoders` decode JPEG images on NVIDIA GPUs with
+nvJPEG.
+
+* The Linux CUDA wheels include nvJPEG (linked statically). Nothing more is
+  necessary.
+* The Windows CUDA wheels do not include nvJPEG. It is used only by the
+  extension module ``_spdl_nvjpeg``, which SPDL imports when it decodes the
+  first image. So the other functions of SPDL work without it.
+* On Windows, or for a build from source without ``SPDL_LINK_STATIC_NVJPEG``,
+  install nvJPEG of the CUDA major version of SPDL:
+  ``pip install "nvidia-nvjpeg==13.*"`` for CUDA 13, or
+  ``pip install nvidia-nvjpeg-cu12`` for CUDA 12.
+  SPDL finds the library of this package in the same ``site-packages``
+  directory. The library of the CUDA Toolkit also works, if it is in the
+  search path of the dynamic linker (for example, ``LD_LIBRARY_PATH``).
+* On Windows, the pip package installs ``nvjpeg64_13.dll`` in
+  ``site-packages\nvidia\cu13\bin\x86_64`` (CUDA 13), and
+  ``nvidia-nvjpeg-cu12`` installs ``nvjpeg64_12.dll`` in
+  ``site-packages\nvidia\nvjpeg\bin`` (CUDA 12). The CUDA Toolkit has the DLL
+  in ``%CUDA_PATH%\bin\x64`` (CUDA 13) or ``%CUDA_PATH%\bin`` (CUDA 12).
+  Windows does not use ``PATH`` to find the DLLs of Python extension modules,
+  so SPDL adds these directories to the DLL search path
+  (``os.add_dll_directory``) before it imports ``_spdl_nvjpeg``.
+  To use the DLL in another directory, set ``SPDL_NVJPEG_DLL_DIR`` to that
+  directory. Then SPDL adds only that directory.
+* If the library is not found, the nvJPEG functions raise ``RuntimeError``
+  with the name of the package to install.
+
+.. _installation-amd-gpus:
+
+AMD GPUs (ROCm)
+---------------
+
+:py:func:`spdl.io.rocm_video_decoders` decodes H.264, HEVC, VP9 and AV1 video
+(8- and 10-bit 4:2:0) on the video decode engines of AMD GPUs, on Linux x64.
+It was tested on AMD Instinct MI300X.
+
+* Build: set ``SPDL_USE_ROCM=1`` and make the ROCm SDK (HIP, and the headers of
+  rocDecode) visible to CMake, for example with ``ROCM_PATH`` and
+  ``CMAKE_PREFIX_PATH``. The SDK can be a ROCm installation or TheRock's
+  ``rocm[devel]`` Python package (``rocm-sdk path --root`` prints its root).
+  Like PyTorch's ROCm wheels, a build is for one ROCm major version: build
+  for the ROCm version of the PyTorch you use it with.
+* Run time: the decoder uses the HIP runtime of the process (the ROCm build of
+  PyTorch brings it), and loads rocDecode's bitstream parser, libva and Mesa's
+  VA-API driver for AMD GPUs when the first clip is decoded. It looks for them
+  first in TheRock's ``rocm`` Python package (``rocm-sdk-core``, which ships
+  all three), then in the system's library paths. ``LIBVA_DRIVERS_PATH``
+  overrides where the VA-API driver is looked up.
+* :py:func:`spdl.io.utils.built_with_rocm` tells whether the installed SPDL was
+  built with the decoder. It loads no GPU runtime.
 
 Dependencies
 ------------
 
 The libspdl uses the following third party libraries, which are fetched and built automatically during the build process.
 
-* `{fmt} <https://github.com/fmtlib/fmt>`_ (`MIT <https://github.com/fmtlib/fmt/blob/10.1.1/LICENSE.rst>`_)
-* `glog <https://github.com/google/glog>`_ (`BSD-3 <https://github.com/google/glog/blob/v0.5.0/COPYING>`_)
 * `zlib <https://www.zlib.net/>`_ (`Zlib <https://www.zlib.net/zlib_license.html>`_)
 * `nanobind <https://github.com/wjakob/nanobind>`_ (`BSD-3 <https://github.com/wjakob/nanobind/blob/v2.0.0/LICENSE>`_) and its dependency `robin-map <https://github.com/Tessil/robin-map/>`_ (`MIT <https://github.com/Tessil/robin-map/blob/v1.3.0/LICENSE>`_)
 * `FFmpeg <https://github.com/FFmpeg/FFmpeg>`_ (`LGPL <https://github.com/FFmpeg/FFmpeg/blob/master/COPYING.LGPLv2.1>`_ †)
@@ -105,15 +186,26 @@ The libspdl uses the following third party libraries, which are fetched and buil
 Optional Dependencies
 ---------------------
 
+* `libwebp <https://github.com/webmproject/libwebp>`_ (`BSD-3 <https://github.com/webmproject/libwebp/blob/v1.6.0/COPYING>`_,
+  with an `additional patent grant <https://github.com/webmproject/libwebp/blob/v1.6.0/PATENTS>`_)
+
+  The decoder of libwebp is fetched, built and linked statically when SPDL is
+  built with ``SPDL_USE_WEBP`` (the default). The wheels include it, and its
+  license files are installed with SPDL.
 * `Perfetto <https://perfetto.dev/docs/instrumentation/tracing-sdk>`_ (`Apache 2.0 <https://github.com/google/perfetto/blob/v41.0/LICENSE>`_)
 * `CUDA Toolkit <https://developer.nvidia.com/cuda-toolkit>`_ †† (`CUDA Toolkit EULA <https://docs.nvidia.com/cuda/eula/index.html>`_) and the following family of libraries covered by the same EULA
     * `nvJPEG <https://docs.nvidia.com/cuda/nvjpeg/index.html>`_
-    * `NPP <https://developer.nvidia.com/npp>`_
 * The header files of `Video Codec SDK <https://gitlab.com/nvidia/video/video-codec-sdk>`_ ††
 
   The header files of video codec SDK (``nvcuvid.h`` and ``cuviddec.h``),
   which are distributed under MIT license, is used when compiling SPDL with
   hardware video decoder enabled.
+* The header files of `rocDecode <https://github.com/ROCm/rocDecode>`_ (`MIT <https://github.com/ROCm/rocDecode/blob/develop/LICENSE>`_) and `libva <https://github.com/intel/libva>`_ (`MIT <https://github.com/intel/libva/blob/master/COPYING>`_)
+
+  They are used when compiling SPDL with the AMD GPU video decoder enabled
+  (``SPDL_USE_ROCM``). At run time, the decoder loads rocDecode's bitstream
+  parser, libva and Mesa's VA-API driver from ROCm's Python packages or the
+  system; they are not distributed with SPDL.
 
 .. raw:: html
 

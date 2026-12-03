@@ -66,7 +66,6 @@ Please use the following BibTex for citing our project if you find it useful.
    case_studies/index
    knowledge_base/index
    fb/knowledge_base
-   autoresearch/index
 
 .. toctree::
    :maxdepth: 2

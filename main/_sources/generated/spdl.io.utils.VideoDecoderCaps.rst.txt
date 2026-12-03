@@ -1,0 +1,23 @@
+spdl.io.utils.VideoDecoderCaps
+==============================
+
+.. currentmodule:: spdl.io.utils
+
+.. autoclass:: VideoDecoderCaps
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~VideoDecoderCaps.codec
+      ~VideoDecoderCaps.chroma_format
+      ~VideoDecoderCaps.bit_depth
+      ~VideoDecoderCaps.supported
+      ~VideoDecoderCaps.spdl_supported
+      ~VideoDecoderCaps.num_engines
+      ~VideoDecoderCaps.min_width
+      ~VideoDecoderCaps.min_height
+      ~VideoDecoderCaps.max_width
+      ~VideoDecoderCaps.max_height
+      ~VideoDecoderCaps.max_macroblocks
+      ~VideoDecoderCaps.output_formats

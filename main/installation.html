@@ -6,7 +6,7 @@
 <link rel="index" title="Index" href="genindex.html" /><link rel="search" title="Search" href="search.html" /><link rel="next" title="Getting Started" href="getting_started/index.html" /><link rel="prev" title="Overview" href="overview.html" />
 
     <!-- Generated with Sphinx 7.4.7 and Furo 2024.07.18 -->
-        <title>Installation - SPDL 0.9.0 documentation</title>
+        <title>Installation - SPDL 0.10.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=613ab9ff" />
     <link rel="stylesheet" type="text/css" href="_static/collapsible-lists/css/tree_view.css?v=a885cde7" />
@@ -178,7 +178,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="index.html"><div class="brand">SPDL 0.9.0 documentation</div></a>
+      <a href="index.html"><div class="brand">SPDL 0.10.0 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -202,7 +202,7 @@
       <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
   
   
-  <span class="sidebar-brand-text">SPDL 0.9.0 documentation</span>
+  <span class="sidebar-brand-text">SPDL 0.10.0 documentation</span>
   
 </a><form class="sidebar-search-container" method="get" action="search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -245,15 +245,16 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="io/index.html">IO Module</a><input class="toctree-checkbox" id="toctree-checkbox-4" name="toctree-checkbox-4" role="switch" type="checkbox"/><label for="toctree-checkbox-4"><div class="visually-hidden">Toggle navigation of IO Module</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="io/basic.html">High-Level Loading Functions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="io/gpu_decoding.html">Decoding on the GPU</a></li>
+<li class="toctree-l2"><a class="reference internal" href="io/numpy_arrays.html">Loading NumPy Arrays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="io/fusion.html">Fusing Your Own IO Calls</a></li>
 <li class="toctree-l2"><a class="reference internal" href="io/decoding_overview.html">Decoding Process Overview</a></li>
 <li class="toctree-l2"><a class="reference internal" href="io/packets_frames_concepts.html">Packets and Frames</a></li>
 <li class="toctree-l2"><a class="reference internal" href="io/filtering.html">Filter Graphs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="io/color_space.html">Video Color Space</a></li>
 <li class="toctree-l2"><a class="reference internal" href="io/advanced_filtering.html">Advanced Filter Graphs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="io/streaming_decoding.html">Streaming Decoding</a></li>
-<li class="toctree-l2"><a class="reference internal" href="io/fusion.html">Fusing IO Calls</a></li>
-<li class="toctree-l2"><a class="reference internal" href="io/gpu_decoding.html">Hardware-Accelerated Video Decoding</a></li>
-<li class="toctree-l2"><a class="reference internal" href="io/numpy_arrays.html">Loading NumPy Arrays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="io/nvdec_details.html">NVDEC Video Decoding in Detail</a></li>
 <li class="toctree-l2"><a class="reference internal" href="io/encoding.html">Media Encoding</a></li>
 <li class="toctree-l2"><a class="reference internal" href="io/ffmpeg_cheatsheet.html">FFmpeg CLI Cheat Sheet</a></li>
 </ul>
@@ -303,6 +304,7 @@
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="optimization_techniques/index.html">Optimization Techniques</a><input class="toctree-checkbox" id="toctree-checkbox-7" name="toctree-checkbox-7" role="switch" type="checkbox"/><label for="toctree-checkbox-7"><div class="visually-hidden">Toggle navigation of Optimization Techniques</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="optimization_techniques/dedicated_stage_threads.html">Dedicated thread pools for stages</a></li>
+<li class="toctree-l2"><a class="reference internal" href="optimization_techniques/jemalloc.html">Understanding jemalloc</a></li>
 <li class="toctree-l2"><a class="reference internal" href="optimization_techniques/shared_memory_arenas.html">Shared-memory arenas</a></li>
 <li class="toctree-l2"><a class="reference internal" href="optimization_techniques/transparent_region_arenas.html">Explicit caller-owned process-region arenas</a></li>
 <li class="toctree-l2"><a class="reference internal" href="optimization_techniques/direct_allocations.html">Direct allocations for collation</a></li>
@@ -315,6 +317,7 @@
 <li class="toctree-l2"><a class="reference internal" href="case_studies/data_format.html">Data Format and Performance</a></li>
 <li class="toctree-l2"><a class="reference internal" href="case_studies/inference.html">Building an inference pipeline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="case_studies/page_faults.html">Debugging the kernel time of a cached loader</a></li>
+<li class="toctree-l2"><a class="reference internal" href="case_studies/jemalloc.html">jemalloc settings in three loaders</a></li>
 </ul>
 </li>
 <li class="toctree-l1 has-children"><a class="reference internal" href="knowledge_base/index.html">Knowledge Base</a><input class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><div class="visually-hidden">Toggle navigation of Knowledge Base</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
@@ -327,17 +330,10 @@
 <li class="toctree-l2"><a class="reference internal" href="knowledge_base/_generated/_categories/startup-audit.html">Startup audit</a></li>
 </ul>
 </li>
-<li class="toctree-l1 has-children"><a class="reference internal" href="autoresearch/index.html">Autoresearch</a><input class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><div class="visually-hidden">Toggle navigation of Autoresearch</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
-<li class="toctree-l2"><a class="reference internal" href="autoresearch/autoresearch.html">How It Works</a></li>
-<li class="toctree-l2"><a class="reference internal" href="autoresearch/autoresearch_example.html">Example: Video Classification</a></li>
-<li class="toctree-l2"><a class="reference internal" href="autoresearch/autoresearch_example_v2.html">Example: Video Classification (MTP + Concurrency Tuning)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="autoresearch/autoresearch_architecture.html">Architecture</a></li>
-</ul>
-</li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">API References</span></p>
 <ul>
-<li class="toctree-l1 has-children"><a class="reference internal" href="api.html">API Reference</a><input class="toctree-checkbox" id="toctree-checkbox-11" name="toctree-checkbox-11" role="switch" type="checkbox"/><label for="toctree-checkbox-11"><div class="visually-hidden">Toggle navigation of API Reference</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="api.html">API Reference</a><input class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><div class="visually-hidden">Toggle navigation of API Reference</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="generated/spdl.pipeline.html">spdl.pipeline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="generated/spdl.pipeline.defs.html">spdl.pipeline.defs</a></li>
 <li class="toctree-l2"><a class="reference internal" href="generated/spdl.pipeline.config.html">spdl.pipeline.config</a></li>
@@ -349,46 +345,70 @@
 <li class="toctree-l2"><a class="reference internal" href="generated/spdl.source.html">spdl.source</a></li>
 </ul>
 </li>
-<li class="toctree-l1 has-children"><a class="reference internal" href="cpp.html">API Reference (C++)</a><input class="toctree-checkbox" id="toctree-checkbox-12" name="toctree-checkbox-12" role="switch" type="checkbox"/><label for="toctree-checkbox-12"><div class="visually-hidden">Toggle navigation of API Reference (C++)</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="cpp.html">API Reference (C++)</a><input class="toctree-checkbox" id="toctree-checkbox-11" name="toctree-checkbox-11" role="switch" type="checkbox"/><label for="toctree-checkbox-11"><div class="visually-hidden">Toggle navigation of API Reference (C++)</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="generated/libspdl/libspdl_class.html">Class List</a></li>
 <li class="toctree-l2"><a class="reference internal" href="generated/libspdl/libspdl_file.html">File List</a></li>
-<li class="toctree-l2 has-children"><a class="reference internal" href="generated/libspdl/libspdl_api.html">API</a><input class="toctree-checkbox" id="toctree-checkbox-13" name="toctree-checkbox-13" role="switch" type="checkbox"/><label for="toctree-checkbox-13"><div class="visually-hidden">Toggle navigation of API</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2 has-children"><a class="reference internal" href="generated/libspdl/libspdl_api.html">API</a><input class="toctree-checkbox" id="toctree-checkbox-12" name="toctree-checkbox-12" role="switch" type="checkbox"/><label for="toctree-checkbox-12"><div class="visually-hidden">Toggle navigation of API</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/namespace_spdl.html">Namespace spdl</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/namespace_spdl__core.html">Namespace spdl::core</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/namespace_spdl__core__detail.html">Namespace spdl::core::detail</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/namespace_std.html">Namespace std</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1Codec_1_1Properties.html">Struct Codec::Properties</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1ColorTags.html">Struct ColorTags</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1CPUBuffer.html">Struct CPUBuffer</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1DecodeConfig.html">Struct DecodeConfig</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1DecodersStats.html">Struct DecodersStats</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1DemuxConfig.html">Struct DemuxConfig</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase.html">Template Struct EncodeConfigBase</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase_3_01MediaType_1_1Audio_01_4.html">Template Struct EncodeConfigBase&lt; MediaType::Audio &gt;</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase_3_01MediaType_1_1Video_01_4.html">Template Struct EncodeConfigBase&lt; MediaType::Video &gt;</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1FramesMetadata.html">Struct FramesMetadata</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1Future_1_1State.html">Struct Future::State</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1Generator.html">Template Struct Generator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1Generator_1_1iterator.html">Struct Generator::iterator</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1Generator_1_1promise__type.html">Struct Generator::promise_type</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1Packets.html">Template Struct Packets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1Rational.html">Struct Rational</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1RawPacketData.html">Struct RawPacketData</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1SamplePlan.html">Struct SamplePlan</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1Storage.html">Struct Storage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/structspdl_1_1core_1_1YuvToRgb.html">Struct YuvToRgb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/classspdl_1_1core_1_1Codec.html">Template Class Codec</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/classspdl_1_1core_1_1CompletionQueue.html">Class CompletionQueue</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/classspdl_1_1core_1_1CPUStorage.html">Class CPUStorage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/classspdl_1_1core_1_1Future.html">Template Class Future</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/classspdl_1_1core_1_1InternalError.html">Class InternalError</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/classspdl_1_1core_1_1PacketSeries.html">Class PacketSeries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/classspdl_1_1core_1_1StorageTooSmallError.html">Class StorageTooSmallError</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/classspdl_1_1core_1_1TracingSession.html">Class TracingSession</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/enum_types_8h_1a5422694500d2203e301dc182e5f63d22.html">Enum CodecID</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/enum_color_8h_1adbee2c449dd9ca29993e067747de313c.html">Enum ColorMatrix</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9.html">Enum ColorRange</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/enum_types_8h_1adb4e1adb2b3a59148c2797f903ead06f.html">Enum ElemClass</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/enum_types_8h_1ac22438cfd069f0b1b6a736e73e8d244c.html">Enum MediaType</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_buffer_8h_1abb668d9a68635211e5e07bd5038df4aa.html">Function spdl::core::cpu_buffer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_future_8h_1a687d51b1b10c98d8ed5a01f72a0e6d69.html">Function spdl::core::detail::next_future_id</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab.html">Function spdl::core::get_decoding_groups</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_sample__plan_8h_1aea360cbbc0408496c60bbe897f9a7f5a.html">Function spdl::core::get_output_slot</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_color_8h_1a45f40b5709ab66f68e89c18271b4697a.html">Function spdl::core::get_yuv_to_rgb</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_logging_8h_1af82c781c7484afbad6cbac32ff925793.html">Function spdl::core::init_glog</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_tracing_8h_1abbebef003881d8734c12e03a47814732.html">Function spdl::core::init_tracing</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_rational__utils_8h_1ad2261ff34cb13e16d886d6629ccc7ff7.html">Function spdl::core::is_within_window</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_rational__utils_8h_1a471d41ab59aa4991181e401a18e23a74.html">Function spdl::core::make_rational</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_rational__utils_8h_1a9c0393752063e772087a10aa052270a3.html">Function spdl::core::operator&lt;&lt;</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_sample__plan_8h_1a1d8676a4c6533f6feffba861f30ef60c.html">Function spdl::core::plan_sample_decode</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_color_8h_1a9df7378e8db4af478f261fba3087e865.html">Function spdl::core::resolve_color</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_sample__plan_8h_1ae78478ad5c432e5b2c7ded6146303f13.html">Function spdl::core::sort_frame_indices</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_frames__metadata_8h_1abeeadf0b5cfd3f0cb210cff9ec5d584c.html">Function spdl::core::timestamps_in_seconds</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_color_8h_1aa3dff1acef28d3fa4d624de2bb70fd2f.html">Function spdl::core::to_color_matrix</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_color_8h_1a58455db211830b5e6d8bca22ee45bf82.html">Function spdl::core::to_color_range</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_rational__utils_8h_1a14aa39c30ba418319ac13a94fea74420.html">Function spdl::core::to_double</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_sample__plan_8h_1a00e623af972168466f9a82ba56b6c6f6.html">Template Function spdl::core::to_output_order</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_rational__utils_8h_1a7a439114de303090f89dcc44f8c62d6d.html">Function spdl::core::to_rational</a></li>
-<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_tracing_8h_1a893d39670b4169063d8f6e3723f4bc11.html">Template Function spdl::core::trace_counter</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_tracing_8h_1a47313d39075a5c9d6a0cc031cd99703d.html">Template Function spdl::core::trace_counter</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_tracing_8h_1ae27a1cc3e5bfd9997090eb40711cc6c6.html">Function spdl::core::trace_event_begin</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/function_tracing_8h_1a8f29c25b417b77e9dfb5a769b418c169.html">Function spdl::core::trace_event_end</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/variable_buffer_8h_1a26d8424af701394bfefb3afabe742aaf.html">Variable spdl::core::kCPUBufferTailPadding</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/define_types_8h_1a3a6c4d7f842d451acf8717ce734385f2.html">Define SPDL_DEFAULT_BUFFER_SIZE</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/typedef_packets_8h_1ac39ed67e74a726de6b86fbcc91e57971.html">Typedef spdl::core::AnyPackets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/typedef_codec_8h_1a9098e05b01da4afd02090b0d6d7624ba.html">Typedef spdl::core::AudioCodec</a></li>
@@ -396,6 +416,7 @@
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/typedef_packets_8h_1a9644f8aa13f0e4db02d8ab60673563a3.html">Typedef spdl::core::AudioPackets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/typedef_packets_8h_1ab2cc72fb6b931466960bd4b9f812784c.html">Typedef spdl::core::AudioPacketsPtr</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/typedef_buffer_8h_1ab6e5b43497adbd35e9fbc35cf5be7101.html">Typedef spdl::core::CPUBufferPtr</a></li>
+<li class="toctree-l3"><a class="reference internal" href="generated/libspdl/typedef_frames__metadata_8h_1aa14de50d0382c308c9e2484dacd45ed3.html">Typedef spdl::core::FramesMetadataPtr</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/typedef_codec_8h_1a606d432c7b033a787f653c4992937e6f.html">Typedef spdl::core::ImageCodec</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/typedef_packets_8h_1af018ade1cd38831c342686abbcb787a8.html">Typedef spdl::core::ImagePackets</a></li>
 <li class="toctree-l3"><a class="reference internal" href="generated/libspdl/typedef_packets_8h_1a8b9c8b08fcbf891fa939700ecd807ce1.html">Typedef spdl::core::ImagePacketsPtr</a></li>
@@ -415,12 +436,15 @@
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Development Notes</span></p>
 <ul>
-<li class="toctree-l1 has-children"><a class="reference internal" href="notes/index.html">Development Notes</a><input class="toctree-checkbox" id="toctree-checkbox-14" name="toctree-checkbox-14" role="switch" type="checkbox"/><label for="toctree-checkbox-14"><div class="visually-hidden">Toggle navigation of Development Notes</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="notes/index.html">Development Notes</a><input class="toctree-checkbox" id="toctree-checkbox-13" name="toctree-checkbox-13" role="switch" type="checkbox"/><label for="toctree-checkbox-13"><div class="visually-hidden">Toggle navigation of Development Notes</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
 <li class="toctree-l2"><a class="reference internal" href="notes/pipeline_impl.html">Implementation detail of Pipeline</a></li>
 <li class="toctree-l2"><a class="reference internal" href="notes/remote_iterable_protocol.html">Remote Iterable Protocol</a></li>
 <li class="toctree-l2"><a class="reference internal" href="notes/pytorch_cuda_race_condition.html">PyTorch CUDA Race Condition in Multi-threading</a></li>
 <li class="toctree-l2"><a class="reference internal" href="notes/packets_and_frames_lifecycle.html">Lifecycle Management of Packets and Frames</a></li>
 <li class="toctree-l2"><a class="reference internal" href="notes/shared_memory_ownership.html">Why shared arena outputs keep storage alive</a></li>
+<li class="toctree-l2"><a class="reference internal" href="notes/gpu_video_decoding.html">GPU Video Decoding: <code class="docutils literal notranslate"><span class="pre">CudaVideoDecoders</span></code> and <code class="docutils literal notranslate"><span class="pre">RocmVideoDecoders</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="notes/gpu_jpeg_decoding.html">GPU JPEG Decoding: <code class="docutils literal notranslate"><span class="pre">CudaJpegDecoders</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="notes/performance_0_10.html">Performance of SPDL 0.10.0 Compared with 0.9.0</a></li>
 </ul>
 </li>
 </ul>
@@ -443,6 +467,7 @@
     <ul>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/main">dev</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/latest">latest-release</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.10.0">0.10.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.9.0">0.9.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.8.0">0.8.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.7.0">0.7.0</a></li>
@@ -542,6 +567,26 @@ dependencies, then it builds SPDL and its binding code.</p>
 <li><p><code class="docutils literal notranslate"><span class="pre">SPDL_USE_NVCODEC=1</span></code>: Enable
 <a class="reference external" href="https://developer.nvidia.com/video-codec-sdk">NVIDIA VIDEO CODEC</a>
 integration, i.e. GPU video decoder and direct CUDA memory placement</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">SPDL_USE_NVJPEG=1</span></code>: Enable GPU JPEG decoding with nvJPEG. It needs the
+headers of nvJPEG at build time. It is used by the separate libraries
+<code class="docutils literal notranslate"><span class="pre">libspdl_nvjpeg</span></code> and <code class="docutils literal notranslate"><span class="pre">_spdl_nvjpeg</span></code>
+(see <a class="reference internal" href="#installation-nvjpeg"><span class="std std-ref">GPU JPEG decoding</span></a>).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">SPDL_LINK_STATIC_NVJPEG=1</span></code>: Link nvJPEG statically on Linux
+(<code class="docutils literal notranslate"><span class="pre">libnvjpeg_static.a</span></code> and <code class="docutils literal notranslate"><span class="pre">libculibos.a</span></code> of the CUDA Toolkit). Then
+<code class="docutils literal notranslate"><span class="pre">libspdl_nvjpeg</span></code> does not need the nvJPEG library at run time, and it does
+not export the symbols of nvJPEG. The Linux CUDA wheels are built with it.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">SPDL_USE_ROCM=1</span></code>: Enable the AMD GPU video decoder
+(<a class="reference internal" href="generated/spdl.io.rocm_video_decoders.html#spdl.io.rocm_video_decoders" title="spdl.io.rocm_video_decoders"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.rocm_video_decoders()</span></code></a>). It needs the HIP SDK and rocDecode’s
+headers at build time (ROCm, or TheRock’s <code class="docutils literal notranslate"><span class="pre">rocm-sdk-devel</span></code>), and links the
+HIP runtime; rocDecode, libva and Mesa’s VA-API driver are loaded at run
+time. Build it for the ROCm major version of the PyTorch it is used with.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">SPDL_USE_WEBP=0</span></code>: Do not decode WebP images with
+<a class="reference external" href="https://developers.google.com/speed/webp">libwebp</a>. By default, the build
+downloads libwebp and links its decoder statically into the separate library
+<code class="docutils literal notranslate"><span class="pre">libspdl_webp</span></code>, and SPDL decodes still WebP images with it instead of
+FFmpeg’s WebP decoder.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">SPDL_USE_SYSTEM_LIBWEBP=1</span></code>: With <code class="docutils literal notranslate"><span class="pre">SPDL_USE_WEBP</span></code>, link the libwebp of
+the environment (for example, conda-forge <code class="docutils literal notranslate"><span class="pre">libwebp</span></code>) instead of building it.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">SPDL_USE_TRACING=1</span></code>: Enable <a class="reference external" href="https://perfetto.dev/">Perfetto</a>
 integration for performance profiling.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">SPDL_USE_FFMPEG_VERSION</span></code>: Specify the version of FFmpeg you want to use
@@ -562,9 +607,10 @@ for the up-to-date available options.</p>
 <li><p>Supported OS: Linux (aarch64, x64), macOS, Windows</p></li>
 <li><dl class="simple">
 <dt>Build requirements</dt><dd><ul>
-<li><p>C++20 compiler (Tested on GCC 11 and Clang 15)</p></li>
+<li><p>C++20 compiler with <cite>std::format</cite> support (Tested on GCC 14 and Clang 17)</p></li>
 <li><p>CMake, Ninja</p></li>
 <li><p>(Optional) CUDA Toolkit</p></li>
+<li><p>(Optional) ROCm SDK, for the AMD GPU video decoder (Linux x64)</p></li>
 </ul>
 </dd>
 </dl>
@@ -577,18 +623,74 @@ for the up-to-date available options.</p>
 <li><p>(Optional) Numba</p></li>
 <li><p>(Optional) Jax</p></li>
 <li><p>(Optional) CUDA runtime</p></li>
+<li><p>(Optional) nvJPEG, for GPU JPEG decoding (see
+<a class="reference internal" href="#installation-nvjpeg"><span class="std std-ref">GPU JPEG decoding</span></a>)</p></li>
+<li><p>(Optional) HIP runtime, rocDecode, libva and Mesa’s VA-API driver, for
+the AMD GPU video decoder (see <a class="reference internal" href="#installation-amd-gpus"><span class="std std-ref">AMD GPUs</span></a>)</p></li>
 </ul>
 </dd>
 </dl>
 </li>
 </ul>
 </section>
+<section id="gpu-jpeg-decoding-nvjpeg">
+<span id="installation-nvjpeg"></span><h2>GPU JPEG decoding (nvJPEG)<a class="headerlink" href="#gpu-jpeg-decoding-nvjpeg" title="Link to this heading">¶</a></h2>
+<p><a class="reference internal" href="generated/spdl.io.decode_image_nvjpeg.html#spdl.io.decode_image_nvjpeg" title="spdl.io.decode_image_nvjpeg"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.decode_image_nvjpeg()</span></code></a>, <a class="reference internal" href="generated/spdl.io.load_image_batch_nvjpeg.html#spdl.io.load_image_batch_nvjpeg" title="spdl.io.load_image_batch_nvjpeg"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.load_image_batch_nvjpeg()</span></code></a>
+and <a class="reference internal" href="generated/spdl.io.cuda_jpeg_decoders.html#spdl.io.cuda_jpeg_decoders" title="spdl.io.cuda_jpeg_decoders"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.cuda_jpeg_decoders()</span></code></a> decode JPEG images on NVIDIA GPUs with
+nvJPEG.</p>
+<ul class="simple">
+<li><p>The Linux CUDA wheels include nvJPEG (linked statically). Nothing more is
+necessary.</p></li>
+<li><p>The Windows CUDA wheels do not include nvJPEG. It is used only by the
+extension module <code class="docutils literal notranslate"><span class="pre">_spdl_nvjpeg</span></code>, which SPDL imports when it decodes the
+first image. So the other functions of SPDL work without it.</p></li>
+<li><p>On Windows, or for a build from source without <code class="docutils literal notranslate"><span class="pre">SPDL_LINK_STATIC_NVJPEG</span></code>,
+install nvJPEG of the CUDA major version of SPDL:
+<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;nvidia-nvjpeg==13.*&quot;</span></code> for CUDA 13, or
+<code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">nvidia-nvjpeg-cu12</span></code> for CUDA 12.
+SPDL finds the library of this package in the same <code class="docutils literal notranslate"><span class="pre">site-packages</span></code>
+directory. The library of the CUDA Toolkit also works, if it is in the
+search path of the dynamic linker (for example, <code class="docutils literal notranslate"><span class="pre">LD_LIBRARY_PATH</span></code>).</p></li>
+<li><p>On Windows, the pip package installs <code class="docutils literal notranslate"><span class="pre">nvjpeg64_13.dll</span></code> in
+<code class="docutils literal notranslate"><span class="pre">site-packages\nvidia\cu13\bin\x86_64</span></code> (CUDA 13), and
+<code class="docutils literal notranslate"><span class="pre">nvidia-nvjpeg-cu12</span></code> installs <code class="docutils literal notranslate"><span class="pre">nvjpeg64_12.dll</span></code> in
+<code class="docutils literal notranslate"><span class="pre">site-packages\nvidia\nvjpeg\bin</span></code> (CUDA 12). The CUDA Toolkit has the DLL
+in <code class="docutils literal notranslate"><span class="pre">%CUDA_PATH%\bin\x64</span></code> (CUDA 13) or <code class="docutils literal notranslate"><span class="pre">%CUDA_PATH%\bin</span></code> (CUDA 12).
+Windows does not use <code class="docutils literal notranslate"><span class="pre">PATH</span></code> to find the DLLs of Python extension modules,
+so SPDL adds these directories to the DLL search path
+(<code class="docutils literal notranslate"><span class="pre">os.add_dll_directory</span></code>) before it imports <code class="docutils literal notranslate"><span class="pre">_spdl_nvjpeg</span></code>.
+To use the DLL in another directory, set <code class="docutils literal notranslate"><span class="pre">SPDL_NVJPEG_DLL_DIR</span></code> to that
+directory. Then SPDL adds only that directory.</p></li>
+<li><p>If the library is not found, the nvJPEG functions raise <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code>
+with the name of the package to install.</p></li>
+</ul>
+</section>
+<section id="amd-gpus-rocm">
+<span id="installation-amd-gpus"></span><h2>AMD GPUs (ROCm)<a class="headerlink" href="#amd-gpus-rocm" title="Link to this heading">¶</a></h2>
+<p><a class="reference internal" href="generated/spdl.io.rocm_video_decoders.html#spdl.io.rocm_video_decoders" title="spdl.io.rocm_video_decoders"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.rocm_video_decoders()</span></code></a> decodes H.264, HEVC, VP9 and AV1 video
+(8- and 10-bit 4:2:0) on the video decode engines of AMD GPUs, on Linux x64.
+It was tested on AMD Instinct MI300X.</p>
+<ul class="simple">
+<li><p>Build: set <code class="docutils literal notranslate"><span class="pre">SPDL_USE_ROCM=1</span></code> and make the ROCm SDK (HIP, and the headers of
+rocDecode) visible to CMake, for example with <code class="docutils literal notranslate"><span class="pre">ROCM_PATH</span></code> and
+<code class="docutils literal notranslate"><span class="pre">CMAKE_PREFIX_PATH</span></code>. The SDK can be a ROCm installation or TheRock’s
+<code class="docutils literal notranslate"><span class="pre">rocm[devel]</span></code> Python package (<code class="docutils literal notranslate"><span class="pre">rocm-sdk</span> <span class="pre">path</span> <span class="pre">--root</span></code> prints its root).
+Like PyTorch’s ROCm wheels, a build is for one ROCm major version: build
+for the ROCm version of the PyTorch you use it with.</p></li>
+<li><p>Run time: the decoder uses the HIP runtime of the process (the ROCm build of
+PyTorch brings it), and loads rocDecode’s bitstream parser, libva and Mesa’s
+VA-API driver for AMD GPUs when the first clip is decoded. It looks for them
+first in TheRock’s <code class="docutils literal notranslate"><span class="pre">rocm</span></code> Python package (<code class="docutils literal notranslate"><span class="pre">rocm-sdk-core</span></code>, which ships
+all three), then in the system’s library paths. <code class="docutils literal notranslate"><span class="pre">LIBVA_DRIVERS_PATH</span></code>
+overrides where the VA-API driver is looked up.</p></li>
+<li><p><a class="reference internal" href="generated/spdl.io.utils.built_with_rocm.html#spdl.io.utils.built_with_rocm" title="spdl.io.utils.built_with_rocm"><code class="xref py py-func docutils literal notranslate"><span class="pre">spdl.io.utils.built_with_rocm()</span></code></a> tells whether the installed SPDL was
+built with the decoder. It loads no GPU runtime.</p></li>
+</ul>
+</section>
 <section id="dependencies">
 <h2>Dependencies<a class="headerlink" href="#dependencies" title="Link to this heading">¶</a></h2>
 <p>The libspdl uses the following third party libraries, which are fetched and built automatically during the build process.</p>
 <ul class="simple">
-<li><p><a class="reference external" href="https://github.com/fmtlib/fmt">{fmt}</a> (<a class="reference external" href="https://github.com/fmtlib/fmt/blob/10.1.1/LICENSE.rst">MIT</a>)</p></li>
-<li><p><a class="reference external" href="https://github.com/google/glog">glog</a> (<a class="reference external" href="https://github.com/google/glog/blob/v0.5.0/COPYING">BSD-3</a>)</p></li>
 <li><p><a class="reference external" href="https://www.zlib.net/">zlib</a> (<a class="reference external" href="https://www.zlib.net/zlib_license.html">Zlib</a>)</p></li>
 <li><p><a class="reference external" href="https://github.com/wjakob/nanobind">nanobind</a> (<a class="reference external" href="https://github.com/wjakob/nanobind/blob/v2.0.0/LICENSE">BSD-3</a>) and its dependency <a class="reference external" href="https://github.com/Tessil/robin-map/">robin-map</a> (<a class="reference external" href="https://github.com/Tessil/robin-map/blob/v1.3.0/LICENSE">MIT</a>)</p></li>
 <li><p><a class="reference external" href="https://github.com/FFmpeg/FFmpeg">FFmpeg</a> (<a class="reference external" href="https://github.com/FFmpeg/FFmpeg/blob/master/COPYING.LGPLv2.1">LGPL</a> †)</p></li>
@@ -610,11 +712,16 @@ change the condition for redistribution of your application.</p>
 <section id="optional-dependencies">
 <h2>Optional Dependencies<a class="headerlink" href="#optional-dependencies" title="Link to this heading">¶</a></h2>
 <ul>
+<li><p><a class="reference external" href="https://github.com/webmproject/libwebp">libwebp</a> (<a class="reference external" href="https://github.com/webmproject/libwebp/blob/v1.6.0/COPYING">BSD-3</a>,
+with an <a class="reference external" href="https://github.com/webmproject/libwebp/blob/v1.6.0/PATENTS">additional patent grant</a>)</p>
+<p>The decoder of libwebp is fetched, built and linked statically when SPDL is
+built with <code class="docutils literal notranslate"><span class="pre">SPDL_USE_WEBP</span></code> (the default). The wheels include it, and its
+license files are installed with SPDL.</p>
+</li>
 <li><p><a class="reference external" href="https://perfetto.dev/docs/instrumentation/tracing-sdk">Perfetto</a> (<a class="reference external" href="https://github.com/google/perfetto/blob/v41.0/LICENSE">Apache 2.0</a>)</p></li>
 <li><dl class="simple">
 <dt><a class="reference external" href="https://developer.nvidia.com/cuda-toolkit">CUDA Toolkit</a> †† (<a class="reference external" href="https://docs.nvidia.com/cuda/eula/index.html">CUDA Toolkit EULA</a>) and the following family of libraries covered by the same EULA</dt><dd><ul class="simple">
 <li><p><a class="reference external" href="https://docs.nvidia.com/cuda/nvjpeg/index.html">nvJPEG</a></p></li>
-<li><p><a class="reference external" href="https://developer.nvidia.com/npp">NPP</a></p></li>
 </ul>
 </dd>
 </dl>
@@ -623,6 +730,12 @@ change the condition for redistribution of your application.</p>
 <p>The header files of video codec SDK (<code class="docutils literal notranslate"><span class="pre">nvcuvid.h</span></code> and <code class="docutils literal notranslate"><span class="pre">cuviddec.h</span></code>),
 which are distributed under MIT license, is used when compiling SPDL with
 hardware video decoder enabled.</p>
+</li>
+<li><p>The header files of <a class="reference external" href="https://github.com/ROCm/rocDecode">rocDecode</a> (<a class="reference external" href="https://github.com/ROCm/rocDecode/blob/develop/LICENSE">MIT</a>) and <a class="reference external" href="https://github.com/intel/libva">libva</a> (<a class="reference external" href="https://github.com/intel/libva/blob/master/COPYING">MIT</a>)</p>
+<p>They are used when compiling SPDL with the AMD GPU video decoder enabled
+(<code class="docutils literal notranslate"><span class="pre">SPDL_USE_ROCM</span></code>). At run time, the decoder loads rocDecode’s bitstream
+parser, libva and Mesa’s VA-API driver from ROCm’s Python packages or the
+system; they are not distributed with SPDL.</p>
 </li>
 </ul>
 <ul style="list-style-type: '†† ';">
@@ -698,6 +811,8 @@ FT-aware nanobind is released.</p>
 <li><a class="reference internal" href="#from-pypi">From PyPI</a></li>
 <li><a class="reference internal" href="#from-source">From source</a></li>
 <li><a class="reference internal" href="#requirements">Requirements</a></li>
+<li><a class="reference internal" href="#gpu-jpeg-decoding-nvjpeg">GPU JPEG decoding (nvJPEG)</a></li>
+<li><a class="reference internal" href="#amd-gpus-rocm">AMD GPUs (ROCm)</a></li>
 <li><a class="reference internal" href="#dependencies">Dependencies</a></li>
 <li><a class="reference internal" href="#optional-dependencies">Optional Dependencies</a></li>
 <li><a class="reference internal" href="#building-with-free-threaded-python">Building with Free-Threaded Python</a></li>
@@ -713,7 +828,7 @@ FT-aware nanobind is released.</p>
     </aside>
   </div>
 </div>
-    <script src="_static/js/custom.js"></script><script src="_static/documentation_options.js?v=a82ae3da"></script>
+    <script src="_static/js/custom.js"></script><script src="_static/documentation_options.js?v=7e54ce6f"></script>
     <script src="_static/doctools.js?v=9a2dae69"></script>
     <script src="_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="_static/scripts/furo.js?v=5fa4622c"></script>

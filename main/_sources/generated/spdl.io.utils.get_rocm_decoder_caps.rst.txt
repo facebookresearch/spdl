@@ -1,0 +1,6 @@
+spdl.io.utils.get\_rocm\_decoder\_caps
+======================================
+
+.. currentmodule:: spdl.io.utils
+
+.. autofunction:: get_rocm_decoder_caps

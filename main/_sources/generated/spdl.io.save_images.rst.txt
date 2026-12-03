@@ -1,0 +1,6 @@
+spdl.io.save\_images
+====================
+
+.. currentmodule:: spdl.io
+
+.. autofunction:: save_images

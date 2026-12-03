@@ -27,6 +27,8 @@ Includes
 
 - ``cstdint``
 
+- ``functional``
+
 - ``libspdl/core/codec.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_codec.h`)
 
 - ``libspdl/core/generator.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_generator.h`)
@@ -46,6 +48,14 @@ Includes
 - ``vector``
 
 
+
+Included By
+-----------
+
+
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_async_decoders.h`
+
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_sample_plan.h`
 
 
 
@@ -70,6 +80,13 @@ Classes
 - :ref:`exhale_struct_structspdl_1_1core_1_1RawPacketData`
 
 - :ref:`exhale_class_classspdl_1_1core_1_1PacketSeries`
+
+
+Functions
+---------
+
+
+- :ref:`exhale_function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab`
 
 
 Typedefs

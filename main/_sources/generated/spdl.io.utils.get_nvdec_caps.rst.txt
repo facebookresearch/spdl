@@ -1,0 +1,6 @@
+spdl.io.utils.get\_nvdec\_caps
+==============================
+
+.. currentmodule:: spdl.io.utils
+
+.. autofunction:: get_nvdec_caps

@@ -1,0 +1,6 @@
+spdl.io.cuda\_video\_decoders
+=============================
+
+.. currentmodule:: spdl.io
+
+.. autofunction:: cuda_video_decoders
