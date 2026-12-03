@@ -29,6 +29,7 @@ from spdl.pipeline._iter_utils._common import (
 from spdl.pipeline._iter_utils._subprocess import (
     _ipc,
     _iterate_results_until_closed,
+    _JOIN_POLL_INTERVAL,
 )
 
 
@@ -183,7 +184,7 @@ class IterateInSubprocessLifecycleTest(unittest.TestCase):
                 interface.terminate()
 
         drain.assert_called_once_with(data_q)
-        process.join.assert_called_once_with(3)
+        process.join.assert_called_once_with(_JOIN_POLL_INTERVAL)
         arena.close.assert_called_once_with()
         arena.unlink.assert_called_once_with()
         for ipc_queue in (cmd_q, data_q):
@@ -209,7 +210,7 @@ class IterateInSubprocessLifecycleTest(unittest.TestCase):
 
         arena.shutdown_arena.assert_called_once_with()
         drain.assert_called_once_with(data_q)
-        process.join.assert_called_once_with(3)
+        process.join.assert_called_once_with(_JOIN_POLL_INTERVAL)
         arena.close.assert_called_once_with()
         arena.unlink.assert_called_once_with()
         for ipc_queue in (cmd_q, data_q):
@@ -480,7 +481,7 @@ class IterateInSubprocessLifecycleTest(unittest.TestCase):
         ):
             interface.terminate()
 
-        process.join.assert_called_once_with(3)
+        process.join.assert_called_once_with(_JOIN_POLL_INTERVAL)
         self.assertIsNone(interface.cmd_q)
         self.assertIsNone(interface.data_q)
         for ipc_queue in (cmd_q, data_q):

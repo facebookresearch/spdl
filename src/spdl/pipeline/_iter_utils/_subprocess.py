@@ -18,6 +18,7 @@ import multiprocessing as mp
 import queue
 import sys
 import threading
+import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass, field
@@ -54,16 +55,40 @@ _JOIN_TIMEOUT: float = 3
 # Additional time a worker that has consumed ABORT gets to release its
 # resources, e.g. to stop a Pipeline whose sink is full.
 _SHUTDOWN_TIMEOUT: float = 30
+_JOIN_POLL_INTERVAL: float = 0.1
+
+
+def _wait(
+    process: BaseProcess, timeout: float, drain: Callable[[], None] | None
+) -> None:
+    """Join the worker, draining its output so that it is not blocked on a put."""
+    deadline = time.monotonic() + timeout
+    while (remaining := deadline - time.monotonic()) > 0:
+        process.join(min(remaining, _JOIN_POLL_INTERVAL))
+        if process.exitcode is not None:
+            return
+        if drain is not None:
+            drain()
 
 
 def _join(
-    process: BaseProcess, abort_received: Callable[[], bool] | None = None
+    process: BaseProcess,
+    abort_received: Callable[[], bool] | None = None,
+    drain: Callable[[], None] | None = None,
 ) -> None:
-    process.join(_JOIN_TIMEOUT)
+    try:
+        _wait(process, _JOIN_TIMEOUT, drain)
+        if process.exitcode is None and abort_received is not None and abort_received():
+            _wait(process, _SHUTDOWN_TIMEOUT, drain)
+    except BaseException:
+        # Draining failed. Still give the worker the time to exit on its own.
+        _wait(process, _JOIN_TIMEOUT, None)
+        raise
+    finally:
+        _reap(process)
 
-    if process.exitcode is None and abort_received is not None and abort_received():
-        process.join(_SHUTDOWN_TIMEOUT)
 
+def _reap(process: BaseProcess) -> None:
     if process.exitcode is None:
         _LG.warning("Terminating the worker process.")
         process.terminate()
@@ -142,7 +167,12 @@ class _IPCResourceCleanup:
         if self._arena is not None:
             self._cleanup.push(self._retire_arena)
         if self._process_started:
-            self._cleanup.callback(_join, self._interface.process, self._abort_received)
+            self._cleanup.callback(
+                _join,
+                self._interface.process,
+                self._abort_received,
+                self._drain_data_queue,
+            )
         return self
 
     def __exit__(
@@ -165,6 +195,14 @@ class _IPCResourceCleanup:
 
     def _abort_received(self) -> bool:
         return self._interface.abort_sent and self._cmd_q.empty()
+
+    def _drain_data_queue(self) -> None:
+        try:
+            _drain(self._data_q)
+        except (EOFError, OSError, RuntimeError, ValueError):
+            _LG.debug(
+                "Ignoring an unread subprocess payload during join.", exc_info=True
+            )
 
     def _retire_arena(
         self,
