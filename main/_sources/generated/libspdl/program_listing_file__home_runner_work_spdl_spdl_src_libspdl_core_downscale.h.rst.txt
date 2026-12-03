@@ -1,0 +1,54 @@
+
+.. _program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_downscale.h:
+
+Program Listing for File downscale.h
+====================================
+
+|exhale_lsh| :ref:`Return to documentation for file <file__home_runner_work_spdl_spdl_src_libspdl_core_downscale.h>` (``/home/runner/work/spdl/spdl/src/libspdl/core/downscale.h``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+.. code-block:: cpp
+
+   /*
+    * Copyright (c) Meta Platforms, Inc. and affiliates.
+    * All rights reserved.
+    *
+    * This source code is licensed under the BSD-style license found in the
+    * LICENSE file in the root directory of this source tree.
+    */
+   
+   #pragma once
+   
+   #include <cstddef>
+   #include <cstdint>
+   #include <vector>
+   
+   namespace spdl::core {
+   
+   struct ImageView {
+     const uint8_t* data = nullptr;
+     size_t height = 0;
+     size_t width = 0;
+     size_t channels = 0;
+     size_t row_stride = 0;
+   };
+   
+   void downscale_area(
+       const ImageView& src,
+       int factor_height,
+       int factor_width,
+       uint8_t* dst);
+   
+   struct DownscaleJob {
+     ImageView src;
+     uint8_t* dst = nullptr;
+   };
+   
+   void downscale_area_batch(
+       const std::vector<DownscaleJob>& jobs,
+       int factor_height,
+       int factor_width,
+       int num_threads);
+   
+   } // namespace spdl::core

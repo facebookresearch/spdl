@@ -1,0 +1,20 @@
+spdl.io.CudaVideoDecoders
+=========================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: CudaVideoDecoders
+   :members:
+
+   .. rubric:: Methods
+
+   .. autosummary::
+      ~CudaVideoDecoders.decode
+      ~CudaVideoDecoders.decode_async
+      ~CudaVideoDecoders.decode_future
+      ~CudaVideoDecoders.sample_decode
+      ~CudaVideoDecoders.sample_decode_async
+      ~CudaVideoDecoders.sample_decode_future
+      ~CudaVideoDecoders.shutdown
+      ~CudaVideoDecoders.stats
+      ~CudaVideoDecoders.supports

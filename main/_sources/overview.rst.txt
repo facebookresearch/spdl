@@ -9,6 +9,14 @@ efficient data preprocessing pipeline, primarily aimed at ML/AI applications.
 It was created by a group of engineers/researchers who work on
 improving the efficiency of GPU workloads at Meta.
 
+SPDL does not depend on any ML framework.
+The pipeline package (``spdl-core``) has no dependencies, and the
+I/O package (``spdl-io``) needs only NumPy.
+The functions for PyTorch, JAX and Numba (such as
+:py:func:`spdl.io.to_torch`) import those libraries only when you call them.
+:doc:`getting_started/pytorch` uses PyTorch's ``DataLoader`` only as the
+starting point of a migration.
+
 Core Concept
 ~~~~~~~~~~~~
 

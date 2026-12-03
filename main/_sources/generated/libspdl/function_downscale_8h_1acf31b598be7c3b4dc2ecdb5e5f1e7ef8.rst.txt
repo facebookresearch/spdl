@@ -1,0 +1,14 @@
+.. _exhale_function_downscale_8h_1acf31b598be7c3b4dc2ecdb5e5f1e7ef8:
+
+Function spdl::core::downscale_area_batch
+=========================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_downscale.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::downscale_area_batch(const std::vector<DownscaleJob>&, int, int, int)
+   :project: libspdl

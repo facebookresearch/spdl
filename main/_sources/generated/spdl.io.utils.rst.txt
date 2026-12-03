@@ -69,6 +69,16 @@ built\_with\_nvjpeg
    built_with_nvjpeg
 
 
+built\_with\_rocm
+^^^^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   built_with_rocm
+
+
 get\_ffmpeg\_filters
 ^^^^^^^^^^^^^^^^^^^^
 .. autosummary::
@@ -97,6 +107,36 @@ get\_ffmpeg\_versions
    :hide_from_toctree:
 
    get_ffmpeg_versions
+
+
+get\_nvdec\_caps
+^^^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   get_nvdec_caps
+
+
+get\_nvjpeg\_caps
+^^^^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   get_nvjpeg_caps
+
+
+get\_rocm\_decoder\_caps
+^^^^^^^^^^^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+
+   get_rocm_decoder_caps
 
 
 set\_ffmpeg\_log\_level
@@ -168,6 +208,32 @@ tracing
 
 
 
+.. rubric:: Classes
+
+
+NvJpegCaps
+^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   NvJpegCaps
+
+
+VideoDecoderCaps
+^^^^^^^^^^^^^^^^
+.. autosummary::
+   :toctree:
+   :nosignatures:
+   :hide_from_toctree:
+   :template: _custom_autosummary_class.rst
+
+   VideoDecoderCaps
+
+
+
 
 
 ..
@@ -192,6 +258,12 @@ tracing
    ############################################################################
    Others
    ############################################################################
+
+
+
+
+
+
 
 
 

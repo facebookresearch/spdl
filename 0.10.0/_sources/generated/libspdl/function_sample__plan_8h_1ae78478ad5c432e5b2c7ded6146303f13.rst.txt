@@ -1,0 +1,14 @@
+.. _exhale_function_sample__plan_8h_1ae78478ad5c432e5b2c7ded6146303f13:
+
+Function spdl::core::sort_frame_indices
+=======================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_sample_plan.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::sort_frame_indices(std::vector<int64_t>&)
+   :project: libspdl

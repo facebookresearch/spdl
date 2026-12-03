@@ -1,0 +1,14 @@
+.. _exhale_function_png__encoding_8h_1a5e2965a44e330444a332aa81e44857dc:
+
+Function spdl::core::encode_png
+===============================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_png_encoding.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::encode_png(const PngImage&, const PngEncodeConfig&, Writer&)
+   :project: libspdl

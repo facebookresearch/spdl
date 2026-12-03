@@ -1,0 +1,14 @@
+.. _exhale_typedef_frames__metadata_8h_1aa14de50d0382c308c9e2484dacd45ed3:
+
+Typedef spdl::core::FramesMetadataPtr
+=====================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_frames_metadata.h`
+
+
+Typedef Documentation
+---------------------
+
+
+.. doxygentypedef:: spdl::core::FramesMetadataPtr
+   :project: libspdl

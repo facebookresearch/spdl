@@ -1,0 +1,26 @@
+spdl.pipeline.SystemStats
+=========================
+
+.. currentmodule:: spdl.pipeline
+
+.. autoclass:: SystemStats
+   :members:
+
+   .. rubric:: Methods
+
+   .. autosummary::
+      ~SystemStats.summary
+      ~SystemStats.to_dict
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~SystemStats.backend
+      ~SystemStats.sample_time
+      ~SystemStats.timestamp
+      ~SystemStats.interval
+      ~SystemStats.root_pid
+      ~SystemStats.processes
+      ~SystemStats.threads
+      ~SystemStats.cgroup
+      ~SystemStats.host_pressure

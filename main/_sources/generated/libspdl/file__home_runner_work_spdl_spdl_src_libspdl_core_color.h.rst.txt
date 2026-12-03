@@ -1,0 +1,81 @@
+
+.. _file__home_runner_work_spdl_spdl_src_libspdl_core_color.h:
+
+File color.h
+============
+
+|exhale_lsh| :ref:`Parent directory <dir__home_runner_work_spdl_spdl_src_libspdl_core>` (``/home/runner/work/spdl/spdl/src/libspdl/core``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+Definition (``/home/runner/work/spdl/spdl/src/libspdl/core/color.h``)
+---------------------------------------------------------------------
+
+
+.. toctree::
+   :maxdepth: 1
+
+   program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_color.h.rst
+
+
+
+
+
+Includes
+--------
+
+
+- ``string_view``
+
+- ``utility``
+
+
+
+Included By
+-----------
+
+
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_codec.h`
+
+
+
+
+Namespaces
+----------
+
+
+- :ref:`namespace_spdl`
+
+- :ref:`namespace_spdl__core`
+
+
+Classes
+-------
+
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1ColorTags`
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1YuvToRgb`
+
+
+Enums
+-----
+
+
+- :ref:`exhale_enum_color_8h_1adbee2c449dd9ca29993e067747de313c`
+
+- :ref:`exhale_enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9`
+
+
+Functions
+---------
+
+
+- :ref:`exhale_function_color_8h_1a45f40b5709ab66f68e89c18271b4697a`
+
+- :ref:`exhale_function_color_8h_1a9df7378e8db4af478f261fba3087e865`
+
+- :ref:`exhale_function_color_8h_1aa3dff1acef28d3fa4d624de2bb70fd2f`
+
+- :ref:`exhale_function_color_8h_1a58455db211830b5e6d8bca22ee45bf82`
+

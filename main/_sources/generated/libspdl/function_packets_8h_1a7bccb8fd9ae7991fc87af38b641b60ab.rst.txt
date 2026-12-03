@@ -1,0 +1,14 @@
+.. _exhale_function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab:
+
+Function spdl::core::get_decoding_groups
+========================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_packets.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::get_decoding_groups(const VideoPackets&)
+   :project: libspdl

@@ -1,0 +1,20 @@
+spdl.io.RocmVideoDecoders
+=========================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: RocmVideoDecoders
+   :members:
+
+   .. rubric:: Methods
+
+   .. autosummary::
+      ~RocmVideoDecoders.decode
+      ~RocmVideoDecoders.decode_async
+      ~RocmVideoDecoders.decode_future
+      ~RocmVideoDecoders.sample_decode
+      ~RocmVideoDecoders.sample_decode_async
+      ~RocmVideoDecoders.sample_decode_future
+      ~RocmVideoDecoders.shutdown
+      ~RocmVideoDecoders.stats
+      ~RocmVideoDecoders.supports

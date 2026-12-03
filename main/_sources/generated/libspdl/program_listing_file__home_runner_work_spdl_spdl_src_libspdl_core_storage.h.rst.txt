@@ -24,8 +24,17 @@ Program Listing for File storage.h
    
    #include <cstddef>
    #include <cstdint>
+   #include <stdexcept>
    
    namespace spdl::core {
+   class StorageTooSmallError : public std::invalid_argument {
+    public:
+     StorageTooSmallError(size_t needed, size_t available);
+   
+     size_t needed;
+     size_t available;
+   };
+   
    struct Storage {
      virtual void* data() const = 0;
    
@@ -73,6 +82,9 @@ Program Listing for File storage.h
      CPUStorage& operator=(CPUStorage&&) noexcept;
    
      ~CPUStorage() override;
+   
+    protected:
+     CPUStorage(void* data, size_t size) noexcept;
    };
    
    } // namespace spdl::core

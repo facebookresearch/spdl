@@ -1,0 +1,7 @@
+spdl.io.ROCmConfig
+==================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: ROCmConfig
+   :members:

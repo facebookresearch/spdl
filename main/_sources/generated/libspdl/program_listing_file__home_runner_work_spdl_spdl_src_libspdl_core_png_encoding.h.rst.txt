@@ -1,0 +1,73 @@
+
+.. _program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_png_encoding.h:
+
+Program Listing for File png_encoding.h
+=======================================
+
+|exhale_lsh| :ref:`Return to documentation for file <file__home_runner_work_spdl_spdl_src_libspdl_core_png_encoding.h>` (``/home/runner/work/spdl/spdl/src/libspdl/core/png_encoding.h``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+.. code-block:: cpp
+
+   /*
+    * Copyright (c) Meta Platforms, Inc. and affiliates.
+    * All rights reserved.
+    *
+    * This source code is licensed under the BSD-style license found in the
+    * LICENSE file in the root directory of this source tree.
+    */
+   
+   #pragma once
+   
+   #include <libspdl/core/writer.h>
+   
+   #include <cstddef>
+   #include <cstdint>
+   #include <functional>
+   #include <span>
+   #include <string>
+   #include <utility>
+   #include <vector>
+   
+   namespace spdl::core {
+   
+   enum class PngFilter { None, Sub, Up, Average, Paeth, Adaptive };
+   
+   struct PngEncodeConfig {
+     int compression_level = 3;
+     PngFilter filter = PngFilter::None;
+   };
+   
+   void validate(const PngEncodeConfig& config);
+   
+   struct PngImage {
+     const uint8_t* data = nullptr;
+     int height = 0;
+     int width = 0;
+     int channels = 3;
+   };
+   
+   size_t
+   encode_png(const PngImage& image, const PngEncodeConfig& config, Writer& out);
+   
+   std::vector<int64_t> encode_png_batch(
+       std::span<const PngImage> images,
+       const PngEncodeConfig& config,
+       int num_threads,
+       Writer& out);
+   
+   void encode_png_batch(
+       std::span<const PngImage> images,
+       const PngEncodeConfig& config,
+       int num_threads,
+       std::span<Writer* const> outs,
+       const std::function<void(size_t)>& done);
+   
+   void save_png_batch(
+       std::span<const PngImage> images,
+       std::span<const std::string> paths,
+       const PngEncodeConfig& config,
+       int num_threads);
+   
+   } // namespace spdl::core

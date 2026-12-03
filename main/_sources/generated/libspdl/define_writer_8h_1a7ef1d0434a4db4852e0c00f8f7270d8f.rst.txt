@@ -1,0 +1,14 @@
+.. _exhale_define_writer_8h_1a7ef1d0434a4db4852e0c00f8f7270d8f:
+
+Define SPDL_WRITER_EXCEPTION
+============================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_writer.h`
+
+
+Define Documentation
+--------------------
+
+
+.. doxygendefine:: SPDL_WRITER_EXCEPTION
+   :project: libspdl

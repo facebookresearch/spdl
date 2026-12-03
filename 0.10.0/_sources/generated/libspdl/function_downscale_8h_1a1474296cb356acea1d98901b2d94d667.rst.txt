@@ -1,0 +1,14 @@
+.. _exhale_function_downscale_8h_1a1474296cb356acea1d98901b2d94d667:
+
+Function spdl::core::downscale_area
+===================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_downscale.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::downscale_area(const ImageView&, int, int, uint8_t *)
+   :project: libspdl

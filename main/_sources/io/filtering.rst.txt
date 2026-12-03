@@ -4,6 +4,10 @@ Filter Graphs
 This section explains how to use filters to customize the decoding process in SPDL.
 Filters allow you to transform media data during decoding, which can be more efficient than post-processing.
 
+Some examples on this page give the filter to :py:func:`~spdl.io.decode_packets` to show
+how the filter works. The high-level functions, such as :py:func:`~spdl.io.load_image` and
+:py:func:`~spdl.io.load_video`, take the same ``filter_desc`` argument and are faster.
+
 FFmpeg Filters Overview
 -----------------------
 
@@ -132,7 +136,7 @@ get_video_filter_desc
 
    # Extract 30 frames at 30fps, scale and crop
    filter_desc = spdl.io.get_video_filter_desc(
-       frame_rate=30,
+       frame_rate=(30, 1),
        scale_width=256,
        scale_height=256,
        crop_width=224,
@@ -347,10 +351,8 @@ The following example shows how to change augmentation values dynamically.
 
    def load_image_with_augmentation(image_path):
        """Load and augment an image."""
-       packets = spdl.io.demux_image(image_path)
        filter_desc = get_random_augmentation_filter()
-       frames = spdl.io.decode_packets(packets, filter_desc=filter_desc)
-       buffer = spdl.io.convert_frames(frames)
+       buffer = spdl.io.load_image(image_path, filter_desc=filter_desc)
        return spdl.io.to_torch(buffer)
 
    # Use in training loop

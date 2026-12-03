@@ -1,0 +1,24 @@
+spdl.io.CudaJpegDecoders
+========================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: CudaJpegDecoders
+   :members:
+
+   .. rubric:: Methods
+
+   .. autosummary::
+      ~CudaJpegDecoders.decode
+      ~CudaJpegDecoders.decode_image
+      ~CudaJpegDecoders.shutdown
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~CudaJpegDecoders.backend
+      ~CudaJpegDecoders.decode_buffer_bytes
+      ~CudaJpegDecoders.device_index
+      ~CudaJpegDecoders.has_hardware
+      ~CudaJpegDecoders.max_batch_size
+      ~CudaJpegDecoders.num_states

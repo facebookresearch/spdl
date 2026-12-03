@@ -1,0 +1,6 @@
+spdl.io.RocDecUnsupportedStreamError
+====================================
+
+.. currentmodule:: spdl.io
+
+.. autoexception:: RocDecUnsupportedStreamError

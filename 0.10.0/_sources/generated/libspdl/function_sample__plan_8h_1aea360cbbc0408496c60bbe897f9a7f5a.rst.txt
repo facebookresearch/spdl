@@ -1,0 +1,14 @@
+.. _exhale_function_sample__plan_8h_1aea360cbbc0408496c60bbe897f9a7f5a:
+
+Function spdl::core::get_output_slot
+====================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_sample_plan.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::get_output_slot(const std::vector<size_t>&, size_t)
+   :project: libspdl

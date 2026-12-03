@@ -102,7 +102,11 @@ own pool with `executor=ThreadPoolExecutor(n)`: each worker builds a dedicated p
 of `n` threads for it, and the stage is left out of the shared pool's size. Do not
 use this by default: try it when synchronous work in an async stage, or a CPU-heavy
 stage, competes with other stages for the shared pool and you have measured that
-this costs time. The executor must be freshly constructed; process
+this costs time, or when a stage that allocates and frees large per-item or
+per-batch buffers (decode, transform, collate) shows high page faults or kernel
+time on the shared pool. On its own threads, such a stage reuses the memory its
+previous call freed under allocators that keep freed memory per thread or per
+arena, such as jemalloc: {ref}`Thread pools and arenas <jemalloc-thread-pools>`. The executor must be freshly constructed; process
 pools and other executor types are rejected at build time. When this helps and what it
 costs: {ref}`Dedicated thread pools for stages <dedicated-stage-threads>`.
 

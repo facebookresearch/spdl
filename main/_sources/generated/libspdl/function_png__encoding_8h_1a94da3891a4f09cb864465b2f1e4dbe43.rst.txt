@@ -1,0 +1,14 @@
+.. _exhale_function_png__encoding_8h_1a94da3891a4f09cb864465b2f1e4dbe43:
+
+Function spdl::core::validate
+=============================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_png_encoding.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::validate(const PngEncodeConfig&)
+   :project: libspdl

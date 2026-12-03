@@ -1,0 +1,87 @@
+
+.. _file__home_runner_work_spdl_spdl_src_libspdl_core_png_encoding.h:
+
+File png_encoding.h
+===================
+
+|exhale_lsh| :ref:`Parent directory <dir__home_runner_work_spdl_spdl_src_libspdl_core>` (``/home/runner/work/spdl/spdl/src/libspdl/core``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+Definition (``/home/runner/work/spdl/spdl/src/libspdl/core/png_encoding.h``)
+----------------------------------------------------------------------------
+
+
+.. toctree::
+   :maxdepth: 1
+
+   program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_png_encoding.h.rst
+
+
+
+
+
+Includes
+--------
+
+
+- ``cstddef``
+
+- ``cstdint``
+
+- ``functional``
+
+- ``libspdl/core/writer.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_writer.h`)
+
+- ``span``
+
+- ``string``
+
+- ``utility``
+
+- ``vector``
+
+
+
+
+
+
+Namespaces
+----------
+
+
+- :ref:`namespace_spdl`
+
+- :ref:`namespace_spdl__core`
+
+
+Classes
+-------
+
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1PngEncodeConfig`
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1PngImage`
+
+
+Enums
+-----
+
+
+- :ref:`exhale_enum_png__encoding_8h_1af92b210d1cbb8f72afb3c6d51c3256c5`
+
+
+Functions
+---------
+
+
+- :ref:`exhale_function_png__encoding_8h_1a5e2965a44e330444a332aa81e44857dc`
+
+- :ref:`exhale_function_png__encoding_8h_1a45ca5b59bce2ce8547104a6771521564`
+
+- :ref:`exhale_function_png__encoding_8h_1a20c018406b52885e1be52b143a5cd1c5`
+
+- :ref:`exhale_function_png__encoding_8h_1a191645c922d29efab01b6fb307b2be8a`
+
+- :ref:`exhale_function_png__encoding_8h_1a94da3891a4f09cb864465b2f1e4dbe43`
+

@@ -1,0 +1,40 @@
+spdl.pipeline.ProcessStats
+==========================
+
+.. currentmodule:: spdl.pipeline
+
+.. autoclass:: ProcessStats
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~ProcessStats.anonymous
+      ~ProcessStats.private
+      ~ProcessStats.pss
+      ~ProcessStats.pss_anon
+      ~ProcessStats.pid
+      ~ProcessStats.ppid
+      ~ProcessStats.name
+      ~ProcessStats.new
+      ~ProcessStats.minflt
+      ~ProcessStats.majflt
+      ~ProcessStats.utime
+      ~ProcessStats.stime
+      ~ProcessStats.cminflt
+      ~ProcessStats.cmajflt
+      ~ProcessStats.cutime
+      ~ProcessStats.cstime
+      ~ProcessStats.voluntary_ctxt_switches
+      ~ProcessStats.nonvoluntary_ctxt_switches
+      ~ProcessStats.rchar
+      ~ProcessStats.wchar
+      ~ProcessStats.read_bytes
+      ~ProcessStats.write_bytes
+      ~ProcessStats.num_threads
+      ~ProcessStats.rss
+      ~ProcessStats.rss_anon
+      ~ProcessStats.rss_file
+      ~ProcessStats.rss_shmem
+      ~ProcessStats.peak_rss
+      ~ProcessStats.swap

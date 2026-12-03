@@ -1,0 +1,64 @@
+
+.. _program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_sample_plan.h:
+
+Program Listing for File sample_plan.h
+======================================
+
+|exhale_lsh| :ref:`Return to documentation for file <file__home_runner_work_spdl_spdl_src_libspdl_core_sample_plan.h>` (``/home/runner/work/spdl/spdl/src/libspdl/core/sample_plan.h``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+.. code-block:: cpp
+
+   /*
+    * Copyright (c) Meta Platforms, Inc. and affiliates.
+    * All rights reserved.
+    *
+    * This source code is licensed under the BSD-style license found in the
+    * LICENSE file in the root directory of this source tree.
+    */
+   
+   #pragma once
+   
+   #include <libspdl/core/packets.h>
+   
+   #include <cstddef>
+   #include <cstdint>
+   #include <optional>
+   #include <utility>
+   #include <vector>
+   
+   namespace spdl::core {
+   
+   struct SamplePlan {
+     std::vector<std::pair<size_t, size_t>> ranges;
+     std::vector<size_t> range_frames;
+     std::vector<int64_t> selected_pts;
+   };
+   
+   std::optional<SamplePlan> plan_sample_decode(
+       const VideoPackets& packets,
+       const std::vector<int64_t>& frame_indices);
+   
+   std::vector<size_t> sort_frame_indices(std::vector<int64_t>& frame_indices);
+   
+   inline size_t get_output_slot(const std::vector<size_t>& slots, size_t n) {
+     return slots.empty() ? n : slots[n];
+   }
+   
+   template <typename T>
+   std::vector<T> to_output_order(
+       std::vector<T> values,
+       const std::vector<size_t>& slots) {
+     // A partial output (an error path) is left as is.
+     if (slots.size() != values.size()) {
+       return values;
+     }
+     std::vector<T> ret(values.size());
+     for (size_t n = 0; n < values.size(); ++n) {
+       ret[slots[n]] = std::move(values[n]);
+     }
+     return ret;
+   }
+   
+   } // namespace spdl::core

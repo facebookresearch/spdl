@@ -68,19 +68,19 @@ Here's a basic example using FilterGraph for a simple passthrough:
    # Process frames
    buffers = []
    for packets in demuxer.streaming_demux(duration=1):
-       frames = decoder.decode(packets)
+       for frames in decoder.streaming_decode_packets(packets):
 
-       # Add frames to filter graph
-       filter_graph.add_frames(frames)
+           # Add frames to filter graph
+           filter_graph.add_frames(frames)
 
-       # Get filtered frames
-       filtered_frames = filter_graph.get_frames()
-       if filtered_frames is not None:
-           buffer = spdl.io.convert_frames(filtered_frames)
-           buffers.append(spdl.io.to_numpy(buffer))
+           # Get filtered frames
+           filtered_frames = filter_graph.get_frames()
+           if filtered_frames is not None:
+               buffer = spdl.io.convert_frames(filtered_frames)
+               buffers.append(spdl.io.to_numpy(buffer))
 
    # Flush remaining frames
-   if (frames := decoder.flush()) is not None:
+   for frames in decoder.flush():
        filter_graph.add_frames(frames)
 
    filter_graph.flush()
@@ -143,20 +143,20 @@ Side-by-Side Video Example
 
    buffers = []
    for packets in demuxer.streaming_demux(duration=1):
-       frames = decoder.decode(packets)
+       for frames in decoder.streaming_decode_packets(packets):
 
-       # Add the same frames to both inputs (creates duplicate)
-       filter_graph.add_frames(frames.clone(), key="buffer@in0")
-       filter_graph.add_frames(frames, key="buffer@in1")
+           # Add the same frames to both inputs (creates duplicate)
+           filter_graph.add_frames(frames.clone(), key="buffer@in0")
+           filter_graph.add_frames(frames, key="buffer@in1")
 
-       # Get stacked output
-       filtered_frames = filter_graph.get_frames()
-       if filtered_frames is not None:
-           buffer = spdl.io.convert_frames(filtered_frames)
-           buffers.append(spdl.io.to_numpy(buffer))
+           # Get stacked output
+           filtered_frames = filter_graph.get_frames()
+           if filtered_frames is not None:
+               buffer = spdl.io.convert_frames(filtered_frames)
+               buffers.append(spdl.io.to_numpy(buffer))
 
    # Flush
-   if (frames := decoder.flush()) is not None:
+   for frames in decoder.flush():
        filter_graph.add_frames(frames.clone(), key="buffer@in0")
        filter_graph.add_frames(frames, key="buffer@in1")
 
@@ -268,23 +268,23 @@ Multi-Resolution Output Example
    buffers_256, buffers_128 = [], []
 
    for packets in demuxer.streaming_demux(duration=1):
-       frames = decoder.decode(packets)
-       filter_graph.add_frames(frames)
+       for frames in decoder.streaming_decode_packets(packets):
+           filter_graph.add_frames(frames)
 
-       # Get frames from first output (256x256)
-       frames_256 = filter_graph.get_frames(key="buffersink@out0")
-       if frames_256 is not None:
-           buffer = spdl.io.convert_frames(frames_256)
-           buffers_256.append(spdl.io.to_numpy(buffer))
+           # Get frames from first output (256x256)
+           frames_256 = filter_graph.get_frames(key="buffersink@out0")
+           if frames_256 is not None:
+               buffer = spdl.io.convert_frames(frames_256)
+               buffers_256.append(spdl.io.to_numpy(buffer))
 
-       # Get frames from second output (128x128)
-       frames_128 = filter_graph.get_frames(key="buffersink@out1")
-       if frames_128 is not None:
-           buffer = spdl.io.convert_frames(frames_128)
-           buffers_128.append(spdl.io.to_numpy(buffer))
+           # Get frames from second output (128x128)
+           frames_128 = filter_graph.get_frames(key="buffersink@out1")
+           if frames_128 is not None:
+               buffer = spdl.io.convert_frames(frames_128)
+               buffers_128.append(spdl.io.to_numpy(buffer))
 
    # Flush
-   if (frames := decoder.flush()) is not None:
+   for frames in decoder.flush():
        filter_graph.add_frames(frames)
 
    filter_graph.flush()
@@ -361,19 +361,19 @@ The ``showwaves`` filter converts audio waveforms to video:
 
    video_buffers = []
    for packets in demuxer.streaming_demux(duration=1):
-       audio_frames = decoder.decode(packets)
+       for audio_frames in decoder.streaming_decode_packets(packets):
 
-       # Add audio frames
-       filter_graph.add_frames(audio_frames)
+           # Add audio frames
+           filter_graph.add_frames(audio_frames)
 
-       # Get video frames
-       video_frames = filter_graph.get_frames()
-       if video_frames is not None:
-           buffer = spdl.io.convert_frames(video_frames)
-           video_buffers.append(spdl.io.to_numpy(buffer))
+           # Get video frames
+           video_frames = filter_graph.get_frames()
+           if video_frames is not None:
+               buffer = spdl.io.convert_frames(video_frames)
+               video_buffers.append(spdl.io.to_numpy(buffer))
 
    # Flush
-   if (frames := decoder.flush()) is not None:
+   for frames in decoder.flush():
        filter_graph.add_frames(frames)
 
    filter_graph.flush()
@@ -435,26 +435,26 @@ Process two video streams differently and combine them:
        f"{buf1} [in1]",
        "[in0] hflip,scale=320:240 [left]",
        "[in1] vflip,scale=320:240 [right]",
-       "[left][right] hstack",
-       "buffersink"
+       "[left][right] hstack [out]",
+       "[out] buffersink"
    ])
 
    filter_graph = spdl.io.FilterGraph(filter_desc)
 
    buffers = []
    for packets in demuxer.streaming_demux(duration=1):
-       frames = decoder.decode(packets)
+       for frames in decoder.streaming_decode_packets(packets):
 
-       filter_graph.add_frames(frames.clone(), key="buffer@in0")
-       filter_graph.add_frames(frames, key="buffer@in1")
+           filter_graph.add_frames(frames.clone(), key="buffer@in0")
+           filter_graph.add_frames(frames, key="buffer@in1")
 
-       filtered_frames = filter_graph.get_frames()
-       if filtered_frames is not None:
-           buffer = spdl.io.convert_frames(filtered_frames)
-           buffers.append(spdl.io.to_numpy(buffer))
+           filtered_frames = filter_graph.get_frames()
+           if filtered_frames is not None:
+               buffer = spdl.io.convert_frames(filtered_frames)
+               buffers.append(spdl.io.to_numpy(buffer))
 
    # Flush
-   if (frames := decoder.flush()) is not None:
+   for frames in decoder.flush():
        filter_graph.add_frames(frames.clone(), key="buffer@in0")
        filter_graph.add_frames(frames, key="buffer@in1")
 
@@ -491,24 +491,24 @@ Create a thumbnail grid from a single video:
        "[tmp3] scale=160:120,hflip,vflip [br]",
        "[tl][tr] hstack [top]",
        "[bl][br] hstack [bottom]",
-       "[top][bottom] vstack",
-       "buffersink"
+       "[top][bottom] vstack [out]",
+       "[out] buffersink"
    ])
 
    filter_graph = spdl.io.FilterGraph(filter_desc)
 
    buffers = []
    for packets in demuxer.streaming_demux(duration=1):
-       frames = decoder.decode(packets)
-       filter_graph.add_frames(frames)
+       for frames in decoder.streaming_decode_packets(packets):
+           filter_graph.add_frames(frames)
 
-       filtered_frames = filter_graph.get_frames()
-       if filtered_frames is not None:
-           buffer = spdl.io.convert_frames(filtered_frames)
-           buffers.append(spdl.io.to_numpy(buffer))
+           filtered_frames = filter_graph.get_frames()
+           if filtered_frames is not None:
+               buffer = spdl.io.convert_frames(filtered_frames)
+               buffers.append(spdl.io.to_numpy(buffer))
 
    # Flush
-   if (frames := decoder.flush()) is not None:
+   for frames in decoder.flush():
        filter_graph.add_frames(frames)
 
    filter_graph.flush()

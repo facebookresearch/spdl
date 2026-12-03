@@ -25,6 +25,7 @@ Program Listing for File packets.h
    #include <libspdl/core/types.h>
    
    #include <cstdint>
+   #include <functional>
    #include <memory>
    #include <optional>
    #include <string>
@@ -37,6 +38,8 @@ Program Listing for File packets.h
    namespace spdl::core {
    namespace detail {
    struct ContainerAccess;
+   struct SeriesCache;
+   struct PayloadSource;
    } // namespace detail
    
    template <MediaType media>
@@ -60,9 +63,10 @@ Program Listing for File packets.h
    using PacketSeriesPtr = std::unique_ptr<PacketSeries>;
    
    struct RawPacketData {
-     uint8_t* data;
-     int size;
-     int64_t pts;
+     uint8_t* data = nullptr;
+     int size = 0;
+     int64_t pts = 0;
+     bool decode_only = false;
    };
    
    class PacketSeries {
@@ -70,6 +74,11 @@ Program Listing for File packets.h
    
      // Opaque to libspdl_core. Owned through libspdl_ffmpeg.
      std::vector<AVPacket*> container_ = {};
+     // Results of analyses of the packets, shared by the copies of the series.
+     std::shared_ptr<detail::SeriesCache> cache_;
+   
+     // Discard the cached results, when a packet is added.
+     void reset_cache();
    
     public:
      PacketSeries();
@@ -88,6 +97,10 @@ Program Listing for File packets.h
    
      PacketSeries clone_range(size_t start, size_t end) const;
    
+     std::shared_ptr<const void> get_cached(
+         const std::string& key,
+         const std::function<std::shared_ptr<const void>()>& compute) const;
+   
      Generator<RawPacketData> iter_data() const;
    };
    
@@ -104,6 +117,8 @@ Program Listing for File packets.h
      std::optional<Codec<media>> codec;
    
      bool is_view{false};
+   
+     std::shared_ptr<detail::PayloadSource> payload_source;
    
      Packets() = default;
    
@@ -131,5 +146,8 @@ Program Listing for File packets.h
    
      ~Packets() = default;
    };
+   
+   std::vector<std::tuple<size_t, size_t, size_t>> get_decoding_groups(
+       const VideoPackets& packets);
    
    } // namespace spdl::core

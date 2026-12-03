@@ -1,0 +1,14 @@
+.. _exhale_variable_buffer_8h_1a26d8424af701394bfefb3afabe742aaf:
+
+Variable spdl::core::kCPUBufferTailPadding
+==========================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_buffer.h`
+
+
+Variable Documentation
+----------------------
+
+
+.. doxygenvariable:: spdl::core::kCPUBufferTailPadding
+   :project: libspdl

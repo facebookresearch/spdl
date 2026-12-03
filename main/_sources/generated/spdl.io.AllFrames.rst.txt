@@ -1,0 +1,15 @@
+spdl.io.AllFrames
+=================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: AllFrames
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~AllFrames.end
+      ~AllFrames.frame_rate
+      ~AllFrames.frame_selection
+      ~AllFrames.start

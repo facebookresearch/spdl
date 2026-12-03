@@ -1,0 +1,14 @@
+.. _exhale_function_frames__metadata_8h_1abeeadf0b5cfd3f0cb210cff9ec5d584c:
+
+Function spdl::core::timestamps_in_seconds
+==========================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_frames_metadata.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::timestamps_in_seconds(const FramesMetadata&)
+   :project: libspdl

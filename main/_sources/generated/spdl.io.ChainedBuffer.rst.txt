@@ -1,0 +1,16 @@
+spdl.io.ChainedBuffer
+=====================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: ChainedBuffer
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~ChainedBuffer.flush
+      ~ChainedBuffer.getvalue
+      ~ChainedBuffer.read
+      ~ChainedBuffer.tell
+      ~ChainedBuffer.write

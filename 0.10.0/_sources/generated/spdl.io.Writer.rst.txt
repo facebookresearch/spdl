@@ -1,0 +1,13 @@
+spdl.io.Writer
+==============
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: Writer
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~Writer.flush
+      ~Writer.write

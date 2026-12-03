@@ -92,6 +92,9 @@ The relationship between high-level and low-level functions can be expressed as:
    # Optionally:
    buffer = spdl.io.transfer_buffer(buffer, device_config=device_config)
 
+The output is the same, but the high-level functions are faster than this chain. They run
+the steps in one native call and take the fast paths that :doc:`index` describes.
+
 Using low-level functions is useful when you need to:
 
 - Inspect or modify packets/frames between steps
@@ -145,6 +148,40 @@ Demuxing identifies the boundaries between these packets and extracts them one b
    # Demux audio packets for a specific time window
    packets = spdl.io.demux_audio("audio.mp3", timestamp=(5.0, 10.0))
 
+Finding the codec parameters
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+When SPDL opens a source, it must know the codec parameters of each stream,
+such as the pixel format, the frame size and the color tags.
+The container does not always store all of them.
+Thus FFmpeg reads the first packets and decodes them to find the missing
+parameters (``avformat_find_stream_info``).
+This step is the *stream-info probe*.
+It can take more time than the rest of the demuxing.
+
+An H.264 stream in MP4 or MOV usually has its sequence and picture parameter
+sets in the ``avcC`` box of the container.
+These parameter sets contain the codec parameters that the probe finds.
+When an MP4 or MOV source has one video stream, and the stream is H.264,
+SPDL reads the parameters from the ``avcC`` box and does not run the probe.
+The codec parameters, the timestamps and the frames are the same as with the probe.
+
+SPDL runs the probe as usual in these conditions:
+
+- The source is not MP4 or MOV, has more than one video stream, or the video
+  stream is not H.264.
+- The ``avcC`` box has more than one sequence or picture parameter set, or a
+  value that SPDL cannot read with certainty (for example, interlaced frames,
+  or a pixel format other than 8-bit or 10-bit 4:2:0, 4:2:2 and 4:4:4).
+- The first sample of the stream has a parameter set that is different from
+  the one in the ``avcC`` box, or a message that changes a codec parameter.
+
+When you demux audio from such a source, SPDL runs the probe for the audio
+stream at that time.
+
+To run the probe for all sources, set the environment variable
+``SPDL_SKIP_H264_PROBE=0`` before the first source is opened.
+
 Stage 2: Decoding
 ------------------
 
@@ -170,6 +207,22 @@ The decoder reverses this process to produce **frames**.
    # Demux and decode
    packets = spdl.io.demux_video("video.mp4")
    frames = spdl.io.decode_packets(packets)
+
+Freeing the decoders
+~~~~~~~~~~~~~~~~~~~~
+
+A video decoder can decode with frame threads (the ``threads`` decoder option).
+When SPDL frees such a decoder, it must wait for the frames that are still in
+the threads, then stop the threads.
+This takes a few milliseconds.
+Thus SPDL frees the decoders on two background threads, and the decoding call
+returns at once.
+When eight decoders already wait for these threads, the decoding call frees
+the decoder itself.
+At exit, the background threads free the decoders that wait, and stop.
+
+To free the decoders on the calling thread, set the environment variable
+``SPDL_FREE_DECODERS_IN_BACKGROUND=0`` before the first decoding.
 
 Stage 3: Filtering
 -------------------
@@ -274,6 +327,9 @@ This is less commonly used but necessary for certain scenarios.
        device_config=spdl.io.cuda_config(device_index=0)
    )
 
+To decode many clips on the GPU, use :py:class:`~spdl.io.CudaVideoDecoders` instead
+(see :doc:`gpu_decoding`).
+
 Complete Example
 ----------------
 
@@ -302,7 +358,6 @@ Here's a complete example showing all stages:
 
    # Stage 4: Buffer Conversion
    buffer = spdl.io.convert_frames(frames)
-   print(f"Buffer shape: {buffer.shape}")
 
    # Convert to array
    tensor = spdl.io.to_torch(buffer)
@@ -330,6 +385,248 @@ Here's a complete example showing all stages:
       tensor = spdl.io.to_torch(buffer)
 
    This performs stages 1-4 internally and returns the final buffer ready for conversion.
+
+.. _rgb-conversion:
+
+Conversion to RGB
+-----------------
+
+When the filter graph only converts the pixel format to RGB24 (the default of
+:py:func:`~spdl.io.get_video_filter_desc`), and the frames are decoded into one buffer
+(:py:func:`~spdl.io.load_video`, a fused ``convert_frames(decode_packets(...))`` or
+``convert_frames(sample_decode_video(...))``, and streaming), SPDL converts 8-bit and 10-bit
+planar YUV frames (4:2:0, 4:2:2 and 4:4:4, limited or full range, BT.601, BT.709 or BT.2020) to RGB
+with its own kernel, straight into the buffer. Other formats, other filters and other paths use the
+filter graph (FFmpeg's ``swscale``). 10-bit frames with an odd width (4:2:0 and 4:2:2) or an odd
+height (4:2:0) also use the filter graph, because ``swscale`` scales their chroma.
+
+The kernel has several implementations. They give the same bytes, which the tests check for
+every implementation against a scalar reference, and every value is within 1 of the exact
+floating-point conversion. Compared with the filter graph, an 8-bit value can differ by up to 3,
+because ``swscale`` rounds less precisely.
+
+For 8-bit 4:2:0 frames, the kernel uses the chroma of a 2x2 block for each of its pixels, as the
+8-bit path of ``swscale`` does. For 10-bit 4:2:0 frames, the kernel interpolates the chroma rows,
+as the filter graph of FFmpeg 5 and later does for them. Each chroma row is midway between its two
+rows of pixels, and each row of pixels takes the 4 nearest chroma rows, with the weights of the
+bicubic filter of ``swscale`` (B = 0, C = 0.6). In a row, two pixels side by side use the same
+chroma.
+
+Compared with the filter graph of FFmpeg 5 and later, a 10-bit value can differ by up to 13, and by
+about 1 on average. The cause is in the filter graph: it rounds the 10-bit samples to 8 bits before
+it applies the color matrix. The kernel keeps the 10 bits until the end, so its values are closer
+to the exact conversion. To convert 10-bit frames with the filter graph instead, set the environment
+variable ``SPDL_YUV_TO_RGB_10BIT=0`` before the first decoding in the process.
+
+The scale filter of FFmpeg 4 uses the bilinear filter of ``swscale``, not the bicubic one. With
+FFmpeg 4, a 10-bit 4:2:0 value of the kernel can differ from the filter graph's by more than 100
+at the edges of colors.
+
+When the decoder uses more than one thread, the kernel converts the frames on worker threads, while
+the decoder works on the next frames. A decoding starts with one worker thread. When 8 frames wait
+for conversion, it adds a thread, up to 4 threads, and the threads convert different frames at the
+same time. The environment variable ``SPDL_YUV_TO_RGB_THREADS`` (1 to 16, read once per process)
+sets the largest number of threads.
+
+The fastest implementation that the CPU supports is chosen at run time:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Platform
+     - Implementation
+   * - x86-64 with AVX-512 (BW, VBMI)
+     - AVX-512, about 0.2 ns per pixel per core
+   * - x86-64 with AVX2
+     - AVX2, about 0.3 to 0.4 ns per pixel
+   * - AArch64 (Linux, macOS, Windows)
+     - NEON, about 0.1 to 0.3 ns per pixel
+   * - x86-64 without AVX2, other architectures
+     - Portable C++, about 1 to 1.5 ns per pixel: 3 to 5 times slower than the SIMD
+       implementations, and slower than ``swscale`` for 4:2:0 and 4:2:2
+
+On Windows, MSVC builds include the AVX2, AVX-512 and NEON implementations too. MSVC does not
+vectorize the portable C++ implementation, so there it is about 4 ns per pixel. The numbers are
+for one core, 8-bit 4:2:0, and vary with the CPU. The interpolation of the chroma rows of 10-bit
+4:2:0 frames makes the conversion up to two times slower.
+
+.. _decoding-selected-frames:
+
+Decoding Selected Frames
+------------------------
+
+When only some frames of a video are needed, give them to :py:func:`~spdl.io.sample_decode_video`
+with ``sampling_config``, and it decodes only what they need. The argument says which frames to
+output, the same way as ``sampling_config`` of :py:meth:`~spdl.io.CudaVideoDecoders.sample_decode` on
+the GPU:
+
+- :py:class:`~spdl.io.AllFrames`: every frame.
+- :py:class:`~spdl.io.IndexSampling`, or a plain list of indices: the frames at these indices.
+- :py:class:`~spdl.io.TimestampSampling`: the frame displayed at each time (in seconds).
+
+The indices and times can be in any order and repeat. The frames are output in the order given, and
+each frame is decoded once, in display order, so the order costs nothing in decoding.
+- :py:class:`~spdl.io.ClipSampling`: ``num_clips`` clips of ``frames_per_clip`` frames each,
+  placed at random (with a seed, for reproducible clips) or regularly, with frames ``step``
+  frames apart.
+
+.. code-block:: python
+
+   packets = spdl.io.demux_video("video.mp4")
+   frames = spdl.io.sample_decode_video(packets.clone(), sampling_config=[0, 30, 60])
+   frames = spdl.io.sample_decode_video(
+       packets.clone(), sampling_config=spdl.io.TimestampSampling([1.0, 2.5])
+   )
+   # 4 clips of 8 frames, 2 frames apart: 32 frames, clip by clip.
+   frames = spdl.io.sample_decode_video(
+       packets.clone(), sampling_config=spdl.io.ClipSampling(4, 8, step=2, seed=0)
+   )
+
+Each frame is decoded once, also when clips overlap; a frame output several times is a copy.
+
+Resampling and trimming
+~~~~~~~~~~~~~~~~~~~~~~~
+
+Every config selects on a timeline, which these common options build:
+
+- ``frame_rate``: ticks at this rate instead of the frames of the video. Frames are dropped or
+  repeated to fill the ticks.
+- ``frame_selection``: the frame of each tick. ``"displayed"`` (the default) is the frame displayed
+  at the tick's time, as :py:class:`~spdl.io.TimestampSampling` selects. ``"nearest"`` is the frame
+  that FFmpeg's ``fps`` filter outputs at the tick, so the frames are the same as with
+  ``filter_desc="fps=..."``.
+- ``start`` and ``end``: keep the frames (or ticks) whose time is at or after ``start`` and before
+  ``end`` (seconds).
+
+Indices then count the frames of the timeline, ``step`` counts them too, and with ``frame_rate`` a
+time is snapped to the nearest tick. The timeline is computed from the timestamps of the packets,
+so only the frames that the ticks use are decoded, and a frame on several ticks is decoded once.
+
+The two values of ``frame_selection`` differ when the ticks fall between frames. For example, for
+a video at 10 frames per second (frames at 0.0, 0.1, 0.2, ... seconds) and ``frame_rate=4``
+(ticks at 0, 0.25 and 0.5 seconds):
+
+.. list-table::
+   :header-rows: 1
+
+   * - Tick
+     - ``"displayed"`` (default)
+     - ``"nearest"`` (``fps`` filter)
+   * - 0 s
+     - frame at 0.0 s
+     - frame at 0.1 s
+   * - 0.25 s
+     - frame at 0.2 s
+     - frame at 0.3 s
+   * - 0.5 s
+     - frame at 0.5 s
+     - frame at 0.6 s
+
+.. code-block:: python
+
+   # The video at 15 frames per second, the frame displayed at each tick.
+   frames = spdl.io.sample_decode_video(
+       packets.clone(), sampling_config=spdl.io.AllFrames(frame_rate=15)
+   )
+   # The same frames as decoding all the frames with filter_desc="fps=15",
+   # but only the frames used are decoded and converted.
+   frames = spdl.io.sample_decode_video(
+       packets.clone(),
+       sampling_config=spdl.io.AllFrames(frame_rate=15, frame_selection="nearest"),
+   )
+   # The frames between 2 and 5 seconds.
+   frames = spdl.io.sample_decode_video(
+       packets.clone(), sampling_config=spdl.io.AllFrames(start=2.0, end=5.0)
+   )
+   # 2 clips of 16 frames, 0.1 seconds apart (10 frames per second).
+   frames = spdl.io.sample_decode_video(
+       packets.clone(),
+       sampling_config=spdl.io.ClipSampling(2, 16, policy="regular", frame_rate=10),
+   )
+
+Filters
+~~~~~~~
+
+Only the selected frames go through ``filter_desc``, each once, in display order. For a filter
+that processes each frame on its own, this gives the same frames as filtering the whole video and
+selecting. Other filters see only the selected frames, not the video, so their output differs.
+They emit a ``UserWarning``, and then run on the selected frames:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 45 35
+
+   * - Kind
+     - Filters
+     - With sample decoding
+   * - Per frame
+     - ``format``, ``scale``, ``crop``, ``pad``, ``transpose``, ``hflip``, ``vflip``, ``rotate``,
+       ``colorspace``, ``eq``, ``lut*``, ``setsar``, ``setdar``, ``null``, ``copy``, ``setparams``;
+       ``fade`` by time (``st``, ``d``) and ``drawtext`` without the frame number
+     - Same frames as filtering all and selecting. No warning. The default filter and the
+       resizing and cropping of :py:func:`~spdl.io.get_video_filter_desc` are per frame.
+   * - Timing
+     - ``fps``, ``framestep``, ``select``, ``thumbnail``, ``mpdecimate``, ``trim``, ``setpts``,
+       ``minterpolate``, ``reverse``, ``loop``, ``tpad``, telecine
+     - Warning. They count and time the selected frames: e.g. ``fps=5`` on frames one second apart
+       repeats each about five times. Use ``frame_rate``, ``start`` and ``end`` instead. ``fade`` by
+       frame number and ``drawtext`` with the frame number (``%{n}``) count the selected frames
+       too.
+   * - Temporal
+     - Deinterlacing (``yadif``, ``bwdif``), temporal denoising (``hqdn3d``, ``atadenoise``),
+       ``tmix``, stabilization (``deshake``)
+     - Warning. Neighboring frames are the neighboring selected frames.
+   * - Unknown
+     - Any other filter
+     - Warning, since it may be timing or temporal.
+
+When a filter changes the number of frames, the output is the frames that it outputs, not one frame
+per selected index: the frames of a selection with repeated indices or overlapping clips go
+through the filter once each, in display order.
+
+.. _sample-decoding-from-source:
+
+Reading only the decoded groups
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Demuxing a video reads all of its packets into memory. For a few frames of a long video, most of
+this is not used: one frame of a 5-minute 1080p video needs one group of pictures, but demuxing
+reads the whole file (about 300 MB).
+
+In a function fused with :py:func:`~spdl.io.fuse`, ``sample_decode_video(demux_video(src), ...)``
+does not read the whole file. Demuxing reads only the metadata of the packets (their timestamps,
+positions and sizes), and sample decoding reads only the payloads of the groups that it decodes.
+The frames are the same as without fusion.
+
+.. code-block:: python
+
+   @spdl.io.fuse
+   def sample(src):
+       packets = spdl.io.demux_video(src)
+       frames = spdl.io.sample_decode_video(packets, sampling_config=[0, 3000])
+       return spdl.io.convert_frames(frames)
+
+   # Reads the metadata, and the groups of frames 0 and 3000 only.
+   buffer = sample("video.mp4")
+
+This applies when the whole video stream is demuxed (no time window or bit-stream filter), the
+demuxer is closed, and sample decoding is the only use of the packets other than their metadata
+(e.g. ``codec``). Packets that other operations use (e.g. ``clone()`` or another decoding), or
+whose values Python needs before sample decoding (e.g. ``len(packets)`` in a condition), are
+demuxed in full.
+
+Only MP4 and MOV files with a complete sample index skip the payloads. All other sources are
+demuxed in full, as without fusion. These include other containers (e.g. MPEG-TS and Matroska),
+fragmented MP4, edit lists that drop or repeat samples, encrypted samples, codecs for which
+demuxing parses the payloads (other than H.264, HEVC and VP9), URLs, and local files on Windows.
+For short videos, the difference is small, since most of the file is decoded anyway.
+
+Deprecated arguments
+~~~~~~~~~~~~~~~~~~~~
+
+The positional ``indices`` of :py:func:`~spdl.io.sample_decode_video` still works, with a
+``DeprecationWarning``: ``sample_decode_video(packets, indices)`` is
+``sample_decode_video(packets, sampling_config=indices)``.
 
 Decoding to Different Color Formats
 ------------------------------------

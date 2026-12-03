@@ -1,0 +1,14 @@
+.. _exhale_enum_writer_8h_1a178d363e730f01e4b2ed5270c4ce5106:
+
+Enum FileCacheMode
+==================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_writer.h`
+
+
+Enum Documentation
+------------------
+
+
+.. doxygenenum:: spdl::core::FileCacheMode
+   :project: libspdl

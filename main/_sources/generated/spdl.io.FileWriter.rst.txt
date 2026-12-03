@@ -1,0 +1,17 @@
+spdl.io.FileWriter
+==================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: FileWriter
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~FileWriter.close
+      ~FileWriter.closed
+      ~FileWriter.flush
+      ~FileWriter.mode
+      ~FileWriter.tell
+      ~FileWriter.write

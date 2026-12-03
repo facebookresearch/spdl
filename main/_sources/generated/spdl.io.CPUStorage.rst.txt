@@ -5,3 +5,8 @@ spdl.io.CPUStorage
 
 .. autoclass:: CPUStorage
    :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~CPUStorage.size

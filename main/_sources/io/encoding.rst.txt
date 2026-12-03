@@ -156,7 +156,9 @@ Here's a complete example of encoding audio to a WAV file:
 Video Encoding
 ~~~~~~~~~~~~~~
 
-Here's a complete example of encoding video to an MP4 file:
+Here's a complete example of encoding video to an MP4 file. The default video encoder of MP4,
+the H.264 encoder (libx264), takes YUV frames, not RGB frames, so the example converts the RGB
+array with a filter graph before it encodes the frames:
 
 .. code-block:: python
 
@@ -172,13 +174,21 @@ Here's a complete example of encoding video to an MP4 file:
    shape = (num_frames, height, width, 3)
    video_data = np.random.randint(0, 255, size=shape, dtype=np.uint8)
 
+   # The H.264 encoder (libx264) takes YUV frames, not RGB.
+   # This filter graph converts the RGB frames to YUV 4:2:0.
+   filter_graph = spdl.io.FilterGraph(
+       f"buffer=width={width}:height={height}:pix_fmt=rgb24:"
+       f"time_base={frame_rate[1]}/{frame_rate[0]}:sar=1/1,"
+       "format=yuv420p,buffersink"
+   )
+
    # Create muxer and encoder
    muxer = spdl.io.Muxer("output.mp4")
    encoder = muxer.add_encode_stream(
        config=spdl.io.video_encode_config(
            height=height,
            width=width,
-           pix_fmt="rgb24",
+           pix_fmt="yuv420p",
            frame_rate=frame_rate,
        ),
    )
@@ -194,11 +204,17 @@ Here's a complete example of encoding video to an MP4 file:
                pts=start,
            )
 
-           # Encode frames
+           # Convert to YUV, then encode
+           filter_graph.add_frames(frames)
+           if (frames := filter_graph.get_frames()) is not None:
+               if (packets := encoder.encode(frames)) is not None:
+                   muxer.write(0, packets)
+
+       # Flush the filter graph and the encoder
+       filter_graph.flush()
+       if (frames := filter_graph.get_frames()) is not None:
            if (packets := encoder.encode(frames)) is not None:
                muxer.write(0, packets)
-
-       # Flush encoder
        if (packets := encoder.flush()) is not None:
            muxer.write(0, packets)
 
@@ -224,7 +240,7 @@ Basic Usage
        config=spdl.io.video_encode_config(
            height=240,
            width=320,
-           pix_fmt="rgb24",
+           pix_fmt="yuv420p",  # The pixel format of the frames you encode
            frame_rate=(30, 1),
        ),
    )
@@ -239,44 +255,66 @@ The muxer automatically flushes and closes when used as a context manager.
 Multiple Streams (Audio + Video)
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-You can write both audio and video streams to a single file:
+You can write both audio and video streams to a single file. The AAC encoder takes planar
+32-bit float samples (``"fltp"``) in frames of a fixed number of samples
+(:py:attr:`~spdl.io.AudioEncoder.frame_size`), so the example gives it the samples in parts:
 
 .. code-block:: python
 
    import numpy as np
    import spdl.io
 
+   sample_rate = 44100
+   height, width = 240, 320
+   frame_rate = (30, 1)
+
    # Create audio and video data
-   audio_data = np.random.randint(-32768, 32767, size=(44100 * 3, 2), dtype=np.int16)
-   video_data = np.random.randint(0, 255, size=(90, 240, 320, 3), dtype=np.uint8)
+   # The AAC encoder takes planar float32 samples ("fltp"), as (channel, time).
+   audio_data = np.random.uniform(-1, 1, size=(2, sample_rate * 3)).astype(np.float32)
+   video_data = np.random.randint(0, 255, size=(90, height, width, 3), dtype=np.uint8)
 
    # Create muxer with both audio and video streams
    muxer = spdl.io.Muxer("output.mp4")
    audio_encoder = muxer.add_encode_stream(
        config=spdl.io.audio_encode_config(
-           num_channels=2, sample_rate=44100, sample_fmt="s16"
+           num_channels=2, sample_rate=sample_rate, sample_fmt="fltp"
        ),
        encoder="aac",
    )
    video_encoder = muxer.add_encode_stream(
        config=spdl.io.video_encode_config(
-           height=240, width=320, pix_fmt="rgb24", frame_rate=(30, 1)
+           height=height, width=width, pix_fmt="yuv420p", frame_rate=frame_rate
        ),
    )
 
+   # The H.264 encoder takes YUV frames. Convert the RGB frames.
+   filter_graph = spdl.io.FilterGraph(
+       f"buffer=width={width}:height={height}:pix_fmt=rgb24:"
+       f"time_base={frame_rate[1]}/{frame_rate[0]}:sar=1/1,"
+       "format=yuv420p,buffersink"
+   )
+
    with muxer.open():
-       # Write audio to stream 0
-       audio_frames = spdl.io.create_reference_audio_frame(
-           array=audio_data, sample_fmt="s16", sample_rate=44100, pts=0
-       )
-       if (packets := audio_encoder.encode(audio_frames)) is not None:
-           muxer.write(0, packets)
+       # Write audio to stream 0.
+       # The AAC encoder takes a fixed number of samples per frame.
+       frame_size = audio_encoder.frame_size
+       for start in range(0, audio_data.shape[1], frame_size):
+           audio_frames = spdl.io.create_reference_audio_frame(
+               array=np.ascontiguousarray(audio_data[:, start:start + frame_size]),
+               sample_fmt="fltp",
+               sample_rate=sample_rate,
+               pts=start,
+           )
+           if (packets := audio_encoder.encode(audio_frames)) is not None:
+               muxer.write(0, packets)
 
        # Write video to stream 1
        video_frames = spdl.io.create_reference_video_frame(
-           array=video_data, pix_fmt="rgb24", frame_rate=(30, 1), pts=0
+           array=video_data, pix_fmt="rgb24", frame_rate=frame_rate, pts=0
        )
-       if (packets := video_encoder.encode(video_frames)) is not None:
+       filter_graph.add_frames(video_frames)
+       filter_graph.flush()
+       if (packets := video_encoder.encode(filter_graph.get_frames())) is not None:
            muxer.write(1, packets)
 
        # Flush both encoders
@@ -381,11 +419,11 @@ This is useful for preprocessing (e.g., scaling, color correction, audio normali
        array=video_data, pix_fmt="rgb24", frame_rate=frame_rate, pts=0
    )
 
-   # Apply scaling filter
+   # Apply scaling filter, and convert to YUV 4:2:0 for the H.264 encoder
    filter_desc = (
        f"buffer=width={width}:height={height}:pix_fmt=rgb24:"
        f"time_base={frame_rate[1]}/{frame_rate[0]}:sar=1/1,"
-       "scale=640:480,buffersink"
+       "scale=640:480,format=yuv420p,buffersink"
    )
    filter_graph = spdl.io.FilterGraph(filter_desc)
    filter_graph.add_frames(frames)
@@ -396,7 +434,7 @@ This is useful for preprocessing (e.g., scaling, color correction, audio normali
    muxer = spdl.io.Muxer("output.mp4")
    encoder = muxer.add_encode_stream(
        config=spdl.io.video_encode_config(
-           height=480, width=640, pix_fmt="rgb24", frame_rate=frame_rate
+           height=480, width=640, pix_fmt="yuv420p", frame_rate=frame_rate
        )
    )
    with muxer.open():

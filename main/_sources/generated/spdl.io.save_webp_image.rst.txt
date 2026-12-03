@@ -1,0 +1,6 @@
+spdl.io.save\_webp\_image
+=========================
+
+.. currentmodule:: spdl.io
+
+.. autofunction:: save_webp_image

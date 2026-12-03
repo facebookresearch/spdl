@@ -1,0 +1,14 @@
+.. _exhale_enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9:
+
+Enum ColorRange
+===============
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_color.h`
+
+
+Enum Documentation
+------------------
+
+
+.. doxygenenum:: spdl::core::ColorRange
+   :project: libspdl

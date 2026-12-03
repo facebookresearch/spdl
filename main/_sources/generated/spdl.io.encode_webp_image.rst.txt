@@ -1,0 +1,6 @@
+spdl.io.encode\_webp\_image
+===========================
+
+.. currentmodule:: spdl.io
+
+.. autofunction:: encode_webp_image

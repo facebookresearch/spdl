@@ -27,6 +27,8 @@ Includes
 
 - ``cstdint``
 
+- ``libspdl/core/color.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_color.h`)
+
 - ``libspdl/core/types.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_types.h`)
 
 - ``string``
@@ -36,6 +38,8 @@ Includes
 Included By
 -----------
 
+
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_async_decoders.h`
 
 - :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_packets.h`
 

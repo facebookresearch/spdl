@@ -1,0 +1,14 @@
+.. _exhale_enum_png__encoding_8h_1af92b210d1cbb8f72afb3c6d51c3256c5:
+
+Enum PngFilter
+==============
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_png_encoding.h`
+
+
+Enum Documentation
+------------------
+
+
+.. doxygenenum:: spdl::core::PngFilter
+   :project: libspdl

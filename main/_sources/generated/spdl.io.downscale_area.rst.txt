@@ -1,0 +1,6 @@
+spdl.io.downscale\_area
+=======================
+
+.. currentmodule:: spdl.io
+
+.. autofunction:: downscale_area

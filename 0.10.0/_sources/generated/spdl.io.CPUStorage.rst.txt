@@ -1,0 +1,12 @@
+spdl.io.CPUStorage
+==================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: CPUStorage
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~CPUStorage.size

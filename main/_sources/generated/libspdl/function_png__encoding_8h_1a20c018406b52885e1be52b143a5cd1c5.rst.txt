@@ -1,0 +1,14 @@
+.. _exhale_function_png__encoding_8h_1a20c018406b52885e1be52b143a5cd1c5:
+
+Function spdl::core::encode_png_batch(std::span<const PngImage>, const PngEncodeConfig&, int, Writer&)
+======================================================================================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_png_encoding.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::encode_png_batch(std::span<const PngImage>, const PngEncodeConfig&, int, Writer&)
+   :project: libspdl

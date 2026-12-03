@@ -1,0 +1,14 @@
+.. _exhale_function_color_8h_1a45f40b5709ab66f68e89c18271b4697a:
+
+Function spdl::core::get_yuv_to_rgb
+===================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_color.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::get_yuv_to_rgb(ColorMatrix, ColorRange)
+   :project: libspdl

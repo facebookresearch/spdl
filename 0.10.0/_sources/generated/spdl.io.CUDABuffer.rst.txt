@@ -1,0 +1,14 @@
+spdl.io.CUDABuffer
+==================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: CUDABuffer
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~CUDABuffer.device_index
+      ~CUDABuffer.metadata
+      ~CUDABuffer.synchronize

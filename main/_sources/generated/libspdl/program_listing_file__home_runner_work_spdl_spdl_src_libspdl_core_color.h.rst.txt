@@ -1,0 +1,54 @@
+
+.. _program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_color.h:
+
+Program Listing for File color.h
+================================
+
+|exhale_lsh| :ref:`Return to documentation for file <file__home_runner_work_spdl_spdl_src_libspdl_core_color.h>` (``/home/runner/work/spdl/spdl/src/libspdl/core/color.h``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+.. code-block:: cpp
+
+   /*
+    * Copyright (c) Meta Platforms, Inc. and affiliates.
+    * All rights reserved.
+    *
+    * This source code is licensed under the BSD-style license found in the
+    * LICENSE file in the root directory of this source tree.
+    */
+   
+   #pragma once
+   
+   #include <string_view>
+   #include <utility>
+   
+   namespace spdl::core {
+   
+   enum class ColorMatrix { Auto, BT601, BT709, BT2020 };
+   
+   enum class ColorRange { Auto, Limited, Full };
+   
+   ColorMatrix to_color_matrix(std::string_view name);
+   
+   ColorRange to_color_range(std::string_view name);
+   
+   struct YuvToRgb {
+     float m[3][3];
+     float y_offset;
+   };
+   
+   YuvToRgb get_yuv_to_rgb(ColorMatrix matrix, ColorRange range);
+   
+   struct ColorTags {
+     int matrix = 2;
+     int range = 0;
+   };
+   
+   std::pair<ColorMatrix, ColorRange> resolve_color(
+       ColorMatrix matrix,
+       ColorRange range,
+       const ColorTags& container,
+       const ColorTags& bitstream);
+   
+   } // namespace spdl::core

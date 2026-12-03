@@ -1,0 +1,12 @@
+spdl.io.CPUBuffer
+=================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: CPUBuffer
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~CPUBuffer.metadata

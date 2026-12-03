@@ -1,0 +1,188 @@
+
+.. _program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_writer.h:
+
+Program Listing for File writer.h
+=================================
+
+|exhale_lsh| :ref:`Return to documentation for file <file__home_runner_work_spdl_spdl_src_libspdl_core_writer.h>` (``/home/runner/work/spdl/spdl/src/libspdl/core/writer.h``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+.. code-block:: cpp
+
+   /*
+    * Copyright (c) Meta Platforms, Inc. and affiliates.
+    * All rights reserved.
+    *
+    * This source code is licensed under the BSD-style license found in the
+    * LICENSE file in the root directory of this source tree.
+    */
+   
+   #pragma once
+   
+   #include <cstddef>
+   #include <cstdint>
+   #include <filesystem>
+   #include <memory>
+   #include <mutex>
+   #include <stdexcept>
+   #include <string>
+   #include <system_error>
+   #include <utility>
+   #include <vector>
+   
+   namespace spdl::core {
+   
+   class Writer {
+    public:
+     Writer() = default;
+     virtual ~Writer() = default;
+     Writer(const Writer&) = delete;
+     Writer& operator=(const Writer&) = delete;
+     Writer(Writer&&) = delete;
+     Writer& operator=(Writer&&) = delete;
+   
+     virtual void write(const uint8_t* data, size_t size) = 0;
+   
+     virtual void flush() {}
+   };
+   
+   // The exception types that the bindings catch by type have default visibility
+   // and a destructor defined in `writer.cpp`. Then the type information exists
+   // once, in this library, and the extension modules (built with hidden
+   // visibility) use it. Otherwise, each module has its own copy, and on macOS a
+   // `catch` in another module does not match it.
+   #if defined(_WIN32)
+   #define SPDL_WRITER_EXCEPTION
+   #else
+   #define SPDL_WRITER_EXCEPTION __attribute__((visibility("default")))
+   #endif
+   
+   class SPDL_WRITER_EXCEPTION BufferExportedError : public std::runtime_error {
+    public:
+     using std::runtime_error::runtime_error;
+     ~BufferExportedError() override;
+   };
+   
+   class SPDL_WRITER_EXCEPTION FileError : public std::system_error {
+    public:
+     using std::system_error::system_error;
+     ~FileError() override;
+   };
+   
+   class ChainedBuffer : public Writer {
+    public:
+     static constexpr size_t kFirstBlockSize = 16 * 1024;
+     static constexpr size_t kMaxBlockSize = 4 * 1024 * 1024;
+   
+     ChainedBuffer() = default;
+     ~ChainedBuffer() override = default;
+   
+     void write(const uint8_t* data, size_t size) override;
+   
+     size_t size() const;
+   
+     size_t written() const;
+   
+     std::string read(int64_t n = -1);
+   
+     size_t read_to(uint8_t* dst, size_t capacity);
+   
+     std::string copy() const;
+   
+     size_t copy_to(uint8_t* dst, size_t capacity) const;
+   
+     std::pair<const uint8_t*, size_t> export_view();
+     void release_view();
+     size_t num_exports() const;
+   
+     // The blocks: their address, capacity and the number of bytes in each.
+     // For tests.
+     struct BlockInfo {
+       const uint8_t* data;
+       size_t capacity;
+       size_t used;
+     };
+     std::vector<BlockInfo> blocks() const;
+   
+    private:
+     struct Block {
+       std::unique_ptr<uint8_t[]> data;
+       size_t capacity = 0;
+       size_t used = 0;
+     };
+     void append_block(size_t min_size);
+     void check_not_exported() const;
+   
+     mutable std::mutex mutex_;
+     std::vector<Block> blocks_;
+     // The read position: bytes of `blocks_.front()` that are already read.
+     size_t front_offset_ = 0;
+     size_t size_ = 0;
+     size_t written_ = 0;
+     size_t next_block_size_ = kFirstBlockSize;
+     size_t exports_ = 0;
+   };
+   
+   enum class FileCacheMode {
+     Buffered,
+     Direct,
+     DontNeed,
+     NoCache,
+   };
+   
+   const char* to_string(FileCacheMode mode);
+   
+   struct FileWriterOptions {
+     bool append = false;
+     bool direct = true;
+     bool force_fallback = false;
+   };
+   
+   class FileWriter : public Writer {
+    public:
+     explicit FileWriter(
+         const std::filesystem::path& path,
+         FileWriterOptions options = {});
+     ~FileWriter() override;
+   
+     void write(const uint8_t* data, size_t size) override;
+     void flush() override;
+   
+     void close();
+     bool closed() const;
+   
+     size_t written() const;
+   
+     FileCacheMode mode() const;
+   
+     size_t alignment() const;
+     size_t buffer_size() const;
+   
+    private:
+     void check_open() const;
+     void write_buffer(bool all);
+     void write_buffered(bool all = false);
+     void write_at(const uint8_t* data, size_t size, int64_t offset);
+     void drop_cache(bool all);
+     void close_fd();
+   
+     mutable std::mutex mutex_;
+     int fd_ = -1;
+     FileCacheMode mode_ = FileCacheMode::Buffered;
+     size_t alignment_ = 1;
+     // The buffer: `used_` bytes, which go to the file at `buffer_offset_`.
+     struct AlignedDeleter {
+       void operator()(uint8_t* p) const;
+     };
+     std::unique_ptr<uint8_t, AlignedDeleter> buffer_;
+     size_t buffer_size_ = 0;
+     size_t used_ = 0;
+     int64_t buffer_offset_ = 0;
+     // `DontNeed`: the bytes before this offset are dropped from the page cache.
+     [[maybe_unused]] int64_t dropped_ = 0;
+     size_t written_ = 0;
+     bool failed_ = false;
+   };
+   
+   } // namespace spdl::core

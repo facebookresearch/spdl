@@ -1,0 +1,100 @@
+
+.. _file__home_runner_work_spdl_spdl_src_libspdl_core_writer.h:
+
+File writer.h
+=============
+
+|exhale_lsh| :ref:`Parent directory <dir__home_runner_work_spdl_spdl_src_libspdl_core>` (``/home/runner/work/spdl/spdl/src/libspdl/core``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+Definition (``/home/runner/work/spdl/spdl/src/libspdl/core/writer.h``)
+----------------------------------------------------------------------
+
+
+.. toctree::
+   :maxdepth: 1
+
+   program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_writer.h.rst
+
+
+
+
+
+Includes
+--------
+
+
+- ``cstddef``
+
+- ``cstdint``
+
+- ``filesystem``
+
+- ``memory``
+
+- ``mutex``
+
+- ``stdexcept``
+
+- ``string``
+
+- ``system_error``
+
+- ``utility``
+
+- ``vector``
+
+
+
+Included By
+-----------
+
+
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_png_encoding.h`
+
+
+
+
+Namespaces
+----------
+
+
+- :ref:`namespace_spdl`
+
+- :ref:`namespace_spdl__core`
+
+
+Classes
+-------
+
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1FileWriterOptions`
+
+- :ref:`exhale_class_classspdl_1_1core_1_1ChainedBuffer`
+
+- :ref:`exhale_class_classspdl_1_1core_1_1FileWriter`
+
+- :ref:`exhale_class_classspdl_1_1core_1_1Writer`
+
+
+Enums
+-----
+
+
+- :ref:`exhale_enum_writer_8h_1a178d363e730f01e4b2ed5270c4ce5106`
+
+
+Functions
+---------
+
+
+- :ref:`exhale_function_writer_8h_1a6f1b1bfc13280b24ae4b3092aab22db5`
+
+
+Defines
+-------
+
+
+- :ref:`exhale_define_writer_8h_1a7ef1d0434a4db4852e0c00f8f7270d8f`
+

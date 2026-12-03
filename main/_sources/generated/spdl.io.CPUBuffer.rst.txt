@@ -5,3 +5,8 @@ spdl.io.CPUBuffer
 
 .. autoclass:: CPUBuffer
    :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~CPUBuffer.metadata

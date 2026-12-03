@@ -1,0 +1,6 @@
+spdl.io.NvDecUnsupportedStreamError
+===================================
+
+.. currentmodule:: spdl.io
+
+.. autoexception:: NvDecUnsupportedStreamError
