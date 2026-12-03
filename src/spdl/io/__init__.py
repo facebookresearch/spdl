@@ -63,6 +63,7 @@ _LIBSPDL_ITEMS = [
     "FilterGraph",
     "DemuxConfig",
     "DecodeConfig",
+    "DecodersStats",
     "VideoEncodeConfig",
     "AudioEncodeConfig",
 ]
