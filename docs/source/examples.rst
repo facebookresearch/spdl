@@ -31,3 +31,4 @@ Examples
    benchmark_pinned_arena
    benchmark_ipc_dataloader
    benchmark_transfer_overlap
+   benchmark_video_training
