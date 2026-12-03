@@ -1,5 +1,7 @@
 # spdl.autoresearch
 
+> **Deprecated (0.9.0):** `spdl.autoresearch` will be removed in a future release. Do not add features to it. Coding agents should use the SPDL Knowledge Base in `tools/skills/` instead.
+
 Pluggable framework for automated, LLM-driven experiment workflows.
 
 ## Code Structure

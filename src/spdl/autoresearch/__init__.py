@@ -8,6 +8,14 @@
 
 .. versionadded:: 0.5.0
 
+.. deprecated:: 0.9.0
+
+   ``spdl.autoresearch`` is deprecated and will be removed in a future
+   release. General-purpose coding agents now handle iterative improvement
+   well on their own, so SPDL focuses on providing the knowledge they need.
+   Give a coding agent the SPDL Knowledge Base (``tools/skills/`` in the
+   SPDL repository) instead. See :ref:`working-with-agents`.
+
 Autoresearch is an automated experiment engine that uses a coding agent
 to analyze metrics, identify bottlenecks, propose parameter and code
 changes, and iterate toward an objective (for the SPDL pipeline
@@ -75,5 +83,16 @@ Layout
 - :py:mod:`~spdl.autoresearch.pipeline_optimization`: concrete
   workflow implementation for SPDL data loading pipeline optimization.
 """
+
+import warnings
+
+warnings.warn(
+    "`spdl.autoresearch` is deprecated and will be removed in a future release. "
+    "Give a coding agent the SPDL Knowledge Base (`tools/skills/` in the SPDL "
+    "repository) instead. See "
+    "https://facebookresearch.github.io/spdl/main/agents.html",
+    FutureWarning,
+    stacklevel=2,
+)
 
 __all__: list[str] = []
