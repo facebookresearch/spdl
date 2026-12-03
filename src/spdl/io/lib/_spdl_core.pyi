@@ -55,6 +55,142 @@ def video_encode_config(*, height: int, width: int, frame_rate: tuple[int, int] 
 class InternalError(AssertionError):
     pass
 
+class DecodersStats:
+    """
+    Counters of a bulk hardware video decoder, for performance analysis.
+
+    Returned by the ``stats()`` method of the bulk hardware video decoders, which
+    decode many clips concurrently on worker threads (lanes) with a pool of
+    hardware decoder sessions.
+
+    Counters and times (``*_ns``, summed over the lanes) only increase: take two
+    snapshots and divide the differences by the elapsed wall time (times also by
+    :py:attr:`num_lanes`) to get rates and fractions of lane time. The other
+    fields are gauges of the current state. A backend leaves the fields that do
+    not apply to it at zero.
+
+    How to read them:
+
+    - **Starved**: a large share of :py:attr:`idle_ns`. The producer (demuxing,
+      submission) is the bottleneck, or too few clips are in flight.
+    - **Saturated**: :py:attr:`queue_wait_ns` and :py:attr:`queued` grow. Clips
+      are submitted faster than they are decoded.
+    - **Engine-bound**: :py:attr:`sync_ns` is close to :py:attr:`busy_ns`. More
+      lanes do not help.
+    - **Setup-bound**: a large :py:attr:`setup_ns` with many :py:attr:`misses`.
+      The decoder cache (``max_memory_bytes``) is too small, or the clip sizes
+      are too varied for the ``size_buckets``.
+    - **Copy-bound**: a large :py:attr:`copy_wait_ns`. ``frames_in_flight`` is too
+      low.
+
+    The rest of :py:attr:`busy_ns` is bitstream parsing and submission to the
+    driver (CPU).
+
+    .. versionadded:: 0.10.0
+    """
+
+    @property
+    def num_lanes(self) -> int:
+        """Number of lanes (worker threads)."""
+
+    @property
+    def engines(self) -> int:
+        """Number of hardware decode engines of the device."""
+
+    @property
+    def queued(self) -> int:
+        """Clips waiting for a lane now. Their outputs are already allocated."""
+
+    @property
+    def running(self) -> int:
+        """Clips being decoded now."""
+
+    @property
+    def clips(self) -> int:
+        """Clips decoded."""
+
+    @property
+    def frames(self) -> int:
+        """Frames output."""
+
+    @property
+    def failed(self) -> int:
+        """Clips that failed, including :py:attr:`unsupported`."""
+
+    @property
+    def unsupported(self) -> int:
+        """Clips the hardware cannot decode. Decode them on the CPU."""
+
+    @property
+    def idle_ns(self) -> int:
+        """Time the lanes waited for a clip."""
+
+    @property
+    def queue_wait_ns(self) -> int:
+        """
+        Time the clips spent queued before a lane took them. Divide by ``clips + failed`` for the mean.
+        """
+
+    @property
+    def busy_ns(self) -> int:
+        """
+        Time the lanes spent decoding clips. ``busy_ns / (num_lanes * wall)`` is the lane utilization.
+        """
+
+    @property
+    def sync_ns(self) -> int:
+        """
+        Part of :py:attr:`busy_ns` spent waiting for the decode engine: for a decoded frame to be ready, or for a free decode surface.
+        """
+
+    @property
+    def copy_wait_ns(self) -> int:
+        """
+        Part of :py:attr:`busy_ns` spent waiting for older frames to be copied out before taking another one.
+        """
+
+    @property
+    def setup_ns(self) -> int:
+        """
+        Part of :py:attr:`busy_ns` spent on per-clip setup: the parser, and leasing and reconfiguring a decoder. Includes :py:attr:`alloc_ns`.
+        """
+
+    @property
+    def alloc_ns(self) -> int:
+        """Time spent creating decoders on cache misses."""
+
+    @property
+    def hits(self) -> int:
+        """Decoder leases served by a cached decoder."""
+
+    @property
+    def misses(self) -> int:
+        """Decoder leases that created a decoder."""
+
+    @property
+    def evictions(self) -> int:
+        """Idle decoders released under ``max_memory_bytes``."""
+
+    @property
+    def decoders(self) -> int:
+        """Cached decoders now, idle or in use."""
+
+    @property
+    def idle_decoders(self) -> int:
+        """Cached decoders not in use now."""
+
+    @property
+    def memory_bytes(self) -> int:
+        """Estimated GPU memory of the cached decoders now."""
+
+    @property
+    def pending_destroys(self) -> int:
+        """Evicted decoders waiting for destruction in the background."""
+
+    @property
+    def destroy_ns(self) -> int:
+        """Time spent destroying decoders in the background."""
+
 def init_glog(arg: str, /) -> None: ...
 
 class TracingSession:

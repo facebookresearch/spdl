@@ -26,6 +26,7 @@ from spdl.io.lib._spdl_core import (
     CPUBuffer as CPUBuffer,
     CPUStorage as CPUStorage,
     DecodeConfig as DecodeConfig,
+    DecodersStats as DecodersStats,
     DemuxConfig as DemuxConfig,
     ImageCodec as ImageCodec,
     ImagePackets as ImagePackets,

@@ -8,6 +8,7 @@
 
 #include "register_spdl_core_extensions.h"
 
+#include <libspdl/core/decoders_stats.h>
 #include <libspdl/core/types.h>
 
 #include <nanobind/nanobind.h>
@@ -137,5 +138,128 @@ void register_types(nb::module_& m) {
 
   nb::exception<spdl::core::InternalError>(
       m, "InternalError", PyExc_AssertionError);
+
+  nb::class_<DecodersStats>(
+      m,
+      "DecodersStats",
+      R"(Counters of a bulk hardware video decoder, for performance analysis.
+
+Returned by the ``stats()`` method of the bulk hardware video decoders, which
+decode many clips concurrently on worker threads (lanes) with a pool of
+hardware decoder sessions.
+
+Counters and times (``*_ns``, summed over the lanes) only increase: take two
+snapshots and divide the differences by the elapsed wall time (times also by
+:py:attr:`num_lanes`) to get rates and fractions of lane time. The other
+fields are gauges of the current state. A backend leaves the fields that do
+not apply to it at zero.
+
+How to read them:
+
+- **Starved**: a large share of :py:attr:`idle_ns`. The producer (demuxing,
+  submission) is the bottleneck, or too few clips are in flight.
+- **Saturated**: :py:attr:`queue_wait_ns` and :py:attr:`queued` grow. Clips
+  are submitted faster than they are decoded.
+- **Engine-bound**: :py:attr:`sync_ns` is close to :py:attr:`busy_ns`. More
+  lanes do not help.
+- **Setup-bound**: a large :py:attr:`setup_ns` with many :py:attr:`misses`.
+  The decoder cache (``max_memory_bytes``) is too small, or the clip sizes
+  are too varied for the ``size_buckets``.
+- **Copy-bound**: a large :py:attr:`copy_wait_ns`. ``frames_in_flight`` is too
+  low.
+
+The rest of :py:attr:`busy_ns` is bitstream parsing and submission to the
+driver (CPU).
+
+.. versionadded:: 0.10.0
+)")
+      .def_ro(
+          "num_lanes",
+          &DecodersStats::num_lanes,
+          "Number of lanes (worker threads).")
+      .def_ro(
+          "engines",
+          &DecodersStats::engines,
+          "Number of hardware decode engines of the device.")
+      .def_ro(
+          "queued",
+          &DecodersStats::queued,
+          "Clips waiting for a lane now. Their outputs are already allocated.")
+      .def_ro("running", &DecodersStats::running, "Clips being decoded now.")
+      .def_ro("clips", &DecodersStats::clips, "Clips decoded.")
+      .def_ro("frames", &DecodersStats::frames, "Frames output.")
+      .def_ro(
+          "failed",
+          &DecodersStats::failed,
+          "Clips that failed, including :py:attr:`unsupported`.")
+      .def_ro(
+          "unsupported",
+          &DecodersStats::unsupported,
+          "Clips the hardware cannot decode. Decode them on the CPU.")
+      .def_ro(
+          "idle_ns",
+          &DecodersStats::idle_ns,
+          "Time the lanes waited for a clip.")
+      .def_ro(
+          "queue_wait_ns",
+          &DecodersStats::queue_wait_ns,
+          "Time the clips spent queued before a lane took them. Divide by "
+          "``clips + failed`` for the mean.")
+      .def_ro(
+          "busy_ns",
+          &DecodersStats::busy_ns,
+          "Time the lanes spent decoding clips. "
+          "``busy_ns / (num_lanes * wall)`` is the lane utilization.")
+      .def_ro(
+          "sync_ns",
+          &DecodersStats::sync_ns,
+          "Part of :py:attr:`busy_ns` spent waiting for the decode engine: "
+          "for a decoded frame to be ready, or for a free decode surface.")
+      .def_ro(
+          "copy_wait_ns",
+          &DecodersStats::copy_wait_ns,
+          "Part of :py:attr:`busy_ns` spent waiting for older frames to be "
+          "copied out before taking another one.")
+      .def_ro(
+          "setup_ns",
+          &DecodersStats::setup_ns,
+          "Part of :py:attr:`busy_ns` spent on per-clip setup: the parser, and "
+          "leasing and reconfiguring a decoder. Includes :py:attr:`alloc_ns`.")
+      .def_ro(
+          "alloc_ns",
+          &DecodersStats::alloc_ns,
+          "Time spent creating decoders on cache misses.")
+      .def_ro(
+          "hits",
+          &DecodersStats::hits,
+          "Decoder leases served by a cached decoder.")
+      .def_ro(
+          "misses",
+          &DecodersStats::misses,
+          "Decoder leases that created a decoder.")
+      .def_ro(
+          "evictions",
+          &DecodersStats::evictions,
+          "Idle decoders released under ``max_memory_bytes``.")
+      .def_ro(
+          "decoders",
+          &DecodersStats::decoders,
+          "Cached decoders now, idle or in use.")
+      .def_ro(
+          "idle_decoders",
+          &DecodersStats::idle_decoders,
+          "Cached decoders not in use now.")
+      .def_ro(
+          "memory_bytes",
+          &DecodersStats::memory_bytes,
+          "Estimated GPU memory of the cached decoders now.")
+      .def_ro(
+          "pending_destroys",
+          &DecodersStats::pending_destroys,
+          "Evicted decoders waiting for destruction in the background.")
+      .def_ro(
+          "destroy_ns",
+          &DecodersStats::destroy_ns,
+          "Time spent destroying decoders in the background.");
 }
 } // namespace spdl::core::ext
