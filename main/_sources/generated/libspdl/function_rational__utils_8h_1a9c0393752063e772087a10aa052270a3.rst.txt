@@ -1,0 +1,14 @@
+.. _exhale_function_rational__utils_8h_1a9c0393752063e772087a10aa052270a3:
+
+Function spdl::core::operator<<
+===============================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_rational_utils.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::operator<<(std::ostream&, const Rational&)
+   :project: libspdl

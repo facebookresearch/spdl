@@ -47,6 +47,8 @@ Included By
 
 - :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_codec.h`
 
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_frames_metadata.h`
+
 - :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_packets.h`
 
 - :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_rational_utils.h`

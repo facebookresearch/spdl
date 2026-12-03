@@ -16,8 +16,12 @@ Directory core
 Files
 -----
 
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_async_decoders.h`
 - :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_buffer.h`
 - :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_codec.h`
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_decoders_stats.h`
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_frames_metadata.h`
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_future.h`
 - :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_generator.h`
 - :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_logging.h`
 - :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_packets.h`

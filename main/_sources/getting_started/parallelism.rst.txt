@@ -428,6 +428,13 @@ each worker builds its own pool with the same ``max_workers`` and shuts it down
 when the worker exits, stages given the same executor object share one pool per
 worker, and the stage is left out of the shared pool's size.
 
+A dedicated pool can also cut page faults, kernel time and memory in stages that
+allocate and free large per-item or per-batch buffers, such as decode, transform
+and collate. The stage then runs on the same threads every time, and allocators
+that keep freed memory per thread or per arena, such as jemalloc, let each call
+reuse the memory the previous call freed. Use it for those stages, not for every
+stage, and measure the effect; see :ref:`jemalloc-thread-pools`.
+
 .. code-block::
 
    item_pool = ThreadPoolExecutor(max_workers=4)

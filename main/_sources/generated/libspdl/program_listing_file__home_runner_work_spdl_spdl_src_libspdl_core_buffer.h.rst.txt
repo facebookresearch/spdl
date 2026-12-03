@@ -20,6 +20,7 @@ Program Listing for File buffer.h
    
    #pragma once
    
+   #include <libspdl/core/frames_metadata.h>
    #include <libspdl/core/storage.h>
    #include <libspdl/core/types.h>
    
@@ -38,6 +39,10 @@ Program Listing for File buffer.h
      ElemClass elem_class = ElemClass::UInt;
    
      size_t depth = sizeof(uint8_t);
+   
+     std::vector<FramesMetadataPtr> metadata{};
+   
+     bool batch_metadata = false;
    
      void* data();
    

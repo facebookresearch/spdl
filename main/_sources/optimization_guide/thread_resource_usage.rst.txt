@@ -419,6 +419,9 @@ measuring as arms of their own, with memory reported next to the counters.
 
 :ref:`case-page-faults` shows how these signals were used to debug a production loader.
 
+:ref:`understanding-jemalloc` explains jemalloc's settings and how to change them, and
+:ref:`case-jemalloc` shows three loaders where changing one helped.
+
 How the monitor works
 ---------------------
 

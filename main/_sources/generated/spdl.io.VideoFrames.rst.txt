@@ -13,6 +13,7 @@ spdl.io.VideoFrames
       ~VideoFrames.get_pts
       ~VideoFrames.get_timestamps
       ~VideoFrames.height
+      ~VideoFrames.metadata
       ~VideoFrames.num_frames
       ~VideoFrames.num_planes
       ~VideoFrames.pix_fmt

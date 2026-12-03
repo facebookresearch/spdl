@@ -30,12 +30,32 @@ Files
 .. toctree::
    :maxdepth: 5
 
+   file__home_runner_work_spdl_spdl_src_libspdl_core_async_decoders.h.rst
+
+.. toctree::
+   :maxdepth: 5
+
    file__home_runner_work_spdl_spdl_src_libspdl_core_buffer.h.rst
 
 .. toctree::
    :maxdepth: 5
 
    file__home_runner_work_spdl_spdl_src_libspdl_core_codec.h.rst
+
+.. toctree::
+   :maxdepth: 5
+
+   file__home_runner_work_spdl_spdl_src_libspdl_core_decoders_stats.h.rst
+
+.. toctree::
+   :maxdepth: 5
+
+   file__home_runner_work_spdl_spdl_src_libspdl_core_frames_metadata.h.rst
+
+.. toctree::
+   :maxdepth: 5
+
+   file__home_runner_work_spdl_spdl_src_libspdl_core_future.h.rst
 
 .. toctree::
    :maxdepth: 5

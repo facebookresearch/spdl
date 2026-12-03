@@ -23,6 +23,7 @@ Program Listing for File rational_utils.h
    #include <libspdl/core/types.h>
    
    #include <cstdint>
+   #include <iosfwd>
    #include <tuple>
    
    namespace spdl::core {
@@ -37,5 +38,7 @@ Program Listing for File rational_utils.h
    Rational make_rational(const std::tuple<int64_t, int64_t>& val);
    
    double to_double(const Rational& val);
+   
+   std::ostream& operator<<(std::ostream& os, const Rational& val);
    
    } // namespace spdl::core

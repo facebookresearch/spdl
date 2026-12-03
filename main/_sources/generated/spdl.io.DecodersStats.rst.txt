@@ -1,0 +1,35 @@
+spdl.io.DecodersStats
+=====================
+
+.. currentmodule:: spdl.io
+
+.. autoclass:: DecodersStats
+   :members:
+
+   .. rubric:: Attributes
+
+   .. autosummary::
+      ~DecodersStats.alloc_ns
+      ~DecodersStats.busy_ns
+      ~DecodersStats.clips
+      ~DecodersStats.copy_wait_ns
+      ~DecodersStats.decoders
+      ~DecodersStats.destroy_ns
+      ~DecodersStats.engines
+      ~DecodersStats.evictions
+      ~DecodersStats.failed
+      ~DecodersStats.frames
+      ~DecodersStats.hits
+      ~DecodersStats.idle_decoders
+      ~DecodersStats.idle_ns
+      ~DecodersStats.memory_bytes
+      ~DecodersStats.misses
+      ~DecodersStats.num_lanes
+      ~DecodersStats.pending_destroys
+      ~DecodersStats.queue_wait_ns
+      ~DecodersStats.queued
+      ~DecodersStats.running
+      ~DecodersStats.setup_ns
+      ~DecodersStats.skipped_pictures
+      ~DecodersStats.sync_ns
+      ~DecodersStats.unsupported

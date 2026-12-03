@@ -1,0 +1,88 @@
+
+.. _file__home_runner_work_spdl_spdl_src_libspdl_core_future.h:
+
+File future.h
+=============
+
+|exhale_lsh| :ref:`Parent directory <dir__home_runner_work_spdl_spdl_src_libspdl_core>` (``/home/runner/work/spdl/spdl/src/libspdl/core``)
+
+.. |exhale_lsh| unicode:: U+021B0 .. UPWARDS ARROW WITH TIP LEFTWARDS
+
+Definition (``/home/runner/work/spdl/spdl/src/libspdl/core/future.h``)
+----------------------------------------------------------------------
+
+
+.. toctree::
+   :maxdepth: 1
+
+   program_listing_file__home_runner_work_spdl_spdl_src_libspdl_core_future.h.rst
+
+
+
+
+
+Includes
+--------
+
+
+- ``chrono``
+
+- ``cmath``
+
+- ``condition_variable``
+
+- ``cstdint``
+
+- ``exception``
+
+- ``memory``
+
+- ``mutex``
+
+- ``optional``
+
+- ``stdexcept``
+
+- ``utility``
+
+- ``vector``
+
+
+
+Included By
+-----------
+
+
+- :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_async_decoders.h`
+
+
+
+
+Namespaces
+----------
+
+
+- :ref:`namespace_spdl`
+
+- :ref:`namespace_spdl__core`
+
+- :ref:`namespace_spdl__core__detail`
+
+
+Classes
+-------
+
+
+- :ref:`exhale_struct_structspdl_1_1core_1_1Future_1_1State`
+
+- :ref:`exhale_class_classspdl_1_1core_1_1CompletionQueue`
+
+- :ref:`exhale_class_classspdl_1_1core_1_1Future`
+
+
+Functions
+---------
+
+
+- :ref:`exhale_function_future_8h_1a687d51b1b10c98d8ed5a01f72a0e6d69`
+

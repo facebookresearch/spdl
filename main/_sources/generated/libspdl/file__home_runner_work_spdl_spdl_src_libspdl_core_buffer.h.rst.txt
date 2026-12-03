@@ -27,6 +27,8 @@ Includes
 
 - ``cstddef``
 
+- ``libspdl/core/frames_metadata.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_frames_metadata.h`)
+
 - ``libspdl/core/storage.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_storage.h`)
 
 - ``libspdl/core/types.h`` (:ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_types.h`)

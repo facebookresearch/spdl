@@ -1,0 +1,916 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="../">
+  <head><meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width,initial-scale=1"/>
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="Shared-memory arenas" href="shared_memory_arenas.html" /><link rel="prev" title="Dedicated thread pools for stages" href="dedicated_stage_threads.html" />
+
+    <!-- Generated with Sphinx 7.4.7 and Furo 2024.07.18 -->
+        <title>Understanding jemalloc - SPDL 0.10.0 documentation</title>
+      <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=613ab9ff" />
+    <link rel="stylesheet" type="text/css" href="../_static/collapsible-lists/css/tree_view.css?v=a885cde7" />
+    <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=302659d7" />
+    <link rel="stylesheet" type="text/css" href="../_static/css/custom.css?v=a8e03d5d" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f8f8f8;
+  --color-code-foreground: black;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style>
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-SNXS50Q2E3"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+
+  gtag('config', 'G-SNXS50Q2E3');
+</script>
+</head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc">
+<label class="overlay sidebar-overlay" for="__navigation">
+  <div class="visually-hidden">Hide navigation sidebar</div>
+</label>
+<label class="overlay toc-overlay" for="__toc">
+  <div class="visually-hidden">Hide table of contents sidebar</div>
+</label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <div class="visually-hidden">Toggle site navigation sidebar</div>
+        <i class="icon"><svg><use href="#svg-menu"></use></svg></i>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="../index.html"><div class="brand">SPDL 0.10.0 documentation</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle">
+          <div class="visually-hidden">Toggle Light / Dark / Auto color theme</div>
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon" for="__toc">
+        <div class="visually-hidden">Toggle table of contents sidebar</div>
+        <i class="icon"><svg><use href="#svg-toc"></use></svg></i>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
+  
+  
+  <span class="sidebar-brand-text">SPDL 0.10.0 documentation</span>
+  
+</a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <ul>
+<li class="toctree-l1"><a class="reference internal" href="../index.html">Home</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Contents</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../overview.html">Overview</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../installation.html">Installation</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../getting_started/index.html">Getting Started</a><input class="toctree-checkbox" id="toctree-checkbox-1" name="toctree-checkbox-1" role="switch" type="checkbox"/><label for="toctree-checkbox-1"><div class="visually-hidden">Toggle navigation of Getting Started</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../getting_started/intro.html">Building and Running Pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../getting_started/stages.html">Pipeline Stages</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../getting_started/concurrency.html">Concurrency</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../getting_started/parallelism.html">Pipeline Parallelism</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../getting_started/execution_models.html">Execution Models: MT, MTP, and MP</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../getting_started/gil.html">Working Around the GIL</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../getting_started/logging.html">Collecting Runtime Statistics</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../getting_started/pytorch.html">Building High-Performance DataLoaders</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../getting_started/best_practice.html">Design and best practices</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../agents.html">Working with Agents</a></li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../migration/index.html">Migration Guide</a><input class="toctree-checkbox" id="toctree-checkbox-2" name="toctree-checkbox-2" role="switch" type="checkbox"/><label for="toctree-checkbox-2"><div class="visually-hidden">Toggle navigation of Migration Guide</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../migration/paradigm_shift.html">Paradigm Shift</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../migration/pytorch.html">Migrating from PyTorch DataLoader</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../migration/grain.html">Migrating from Grain</a></li>
+</ul>
+</li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../async/index.html">Introduction to Async I/O</a><input class="toctree-checkbox" id="toctree-checkbox-3" name="toctree-checkbox-3" role="switch" type="checkbox"/><label for="toctree-checkbox-3"><div class="visually-hidden">Toggle navigation of Introduction to Async I/O</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../async/problem.html">Implementing an Orchestration Mechanism</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../async/event_loop.html">The Event Loop</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../async/unit.html">The <code class="docutils literal notranslate"><span class="pre">async</span></code> and <code class="docutils literal notranslate"><span class="pre">await</span></code> keywords</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../async/sync.html">Running Synchronous Functions</a></li>
+</ul>
+</li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../io/index.html">IO Module</a><input class="toctree-checkbox" id="toctree-checkbox-4" name="toctree-checkbox-4" role="switch" type="checkbox"/><label for="toctree-checkbox-4"><div class="visually-hidden">Toggle navigation of IO Module</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../io/basic.html">High-Level Loading Functions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/decoding_overview.html">Decoding Process Overview</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/packets_frames_concepts.html">Packets and Frames</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/filtering.html">Filter Graphs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/color_space.html">Video Color Space</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/advanced_filtering.html">Advanced Filter Graphs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/streaming_decoding.html">Streaming Decoding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/fusion.html">Fusing IO Calls</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/gpu_decoding.html">Hardware-Accelerated Video Decoding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/numpy_arrays.html">Loading NumPy Arrays</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/encoding.html">Media Encoding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../io/ffmpeg_cheatsheet.html">FFmpeg CLI Cheat Sheet</a></li>
+</ul>
+</li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../examples.html">Examples</a><input class="toctree-checkbox" id="toctree-checkbox-5" name="toctree-checkbox-5" role="switch" type="checkbox"/><label for="toctree-checkbox-5"><div class="visually-hidden">Toggle navigation of Examples</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../generated/llm_finetune.llm_finetuning.html">Llm finetuning</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/image_dataloading.html">Image dataloading</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/video_dataloading.html">Video dataloading</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/imagenet_classification.html">Imagenet classification</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/multi_thread_preprocessing.html">Multi thread preprocessing</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/streaming_nvdec_decoding.html">Streaming nvdec decoding</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/streaming_video_processing.html">Streaming video processing</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/performance_analysis.html">Performance analysis</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/performance_simulation.html">Performance simulation</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/hydra_integration.html">Hydra integration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/pipeline_definitions.html">Pipeline definitions</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/pipeline_profiling.html">Pipeline profiling</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_utils.html">Benchmark utils</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_numpy.html">Benchmark numpy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_wav.html">Benchmark wav</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_tarfile.html">Benchmark tarfile</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_video.html">Benchmark video</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_thread_output_queue.html">Benchmark thread output queue</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_arena_transport.html">Benchmark arena transport</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_region_arena.html">Benchmark region arena</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_direct_output.html">Benchmark direct output</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_pinned_arena.html">Benchmark pinned arena</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_ipc_dataloader.html">Benchmark ipc dataloader</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_transfer_overlap.html">Benchmark transfer overlap</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/benchmark_video_training.html">Benchmark video training</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Optimization</span></p>
+<ul class="current">
+<li class="toctree-l1 has-children"><a class="reference internal" href="../optimization_guide/index.html">Optimization Workflow</a><input class="toctree-checkbox" id="toctree-checkbox-6" name="toctree-checkbox-6" role="switch" type="checkbox"/><label for="toctree-checkbox-6"><div class="visually-hidden">Toggle navigation of Optimization Workflow</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_guide/headspace_analysis.html">Headspace Analysis</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_guide/noisy_neighbour.html">Noisy Neighbour</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_guide/setup.html">Composition of Pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_guide/analysis.html">Analyzing the Performance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_guide/stats.html">Understanding the performance statistics</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_guide/thread_resource_usage.html">Monitoring CPU, page faults, memory and pressure of a data loader</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_guide/fleet_metrics.html">Metrics across Ranks</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_guide/straggler.html">The Straggler</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../optimization_guide/resolution.html">Resolving the Bottleneck</a></li>
+</ul>
+</li>
+<li class="toctree-l1 current has-children"><a class="reference internal" href="index.html">Optimization Techniques</a><input checked="" class="toctree-checkbox" id="toctree-checkbox-7" name="toctree-checkbox-7" role="switch" type="checkbox"/><label for="toctree-checkbox-7"><div class="visually-hidden">Toggle navigation of Optimization Techniques</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="dedicated_stage_threads.html">Dedicated thread pools for stages</a></li>
+<li class="toctree-l2 current current-page"><a class="current reference internal" href="#">Understanding jemalloc</a></li>
+<li class="toctree-l2"><a class="reference internal" href="shared_memory_arenas.html">Shared-memory arenas</a></li>
+<li class="toctree-l2"><a class="reference internal" href="transparent_region_arenas.html">Explicit caller-owned process-region arenas</a></li>
+<li class="toctree-l2"><a class="reference internal" href="direct_allocations.html">Direct allocations for collation</a></li>
+</ul>
+</li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../case_studies/index.html">Case Studies</a><input class="toctree-checkbox" id="toctree-checkbox-8" name="toctree-checkbox-8" role="switch" type="checkbox"/><label for="toctree-checkbox-8"><div class="visually-hidden">Toggle navigation of Case Studies</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../case_studies/parallelism.html">Parallelism and Performance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../case_studies/ipc.html">The Cost of Inter-Process Communication</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../case_studies/shared_memory_arena.html">Shared-memory arena transport benchmark</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../case_studies/data_format.html">Data Format and Performance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../case_studies/inference.html">Building an inference pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../case_studies/page_faults.html">Debugging the kernel time of a cached loader</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../case_studies/jemalloc.html">jemalloc settings in three loaders</a></li>
+</ul>
+</li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../knowledge_base/index.html">Knowledge Base</a><input class="toctree-checkbox" id="toctree-checkbox-9" name="toctree-checkbox-9" role="switch" type="checkbox"/><label for="toctree-checkbox-9"><div class="visually-hidden">Toggle navigation of Knowledge Base</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../knowledge_base/_generated/optimization/_categories/technique-catalog.html">Technique catalog</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../knowledge_base/_generated/optimization/techniques/_categories/techniques-by-area.html">Techniques by area</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../knowledge_base/_generated/optimization/_categories/optimization-guidance.html">Optimization guidance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../knowledge_base/_generated/optimization/model_techniques/_categories/model-optimization.html">Model optimization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../knowledge_base/_generated/migration/_categories/migration-guidance.html">Migration guidance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../knowledge_base/_generated/authoring/_categories/pipeline-authoring.html">Pipeline authoring</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../knowledge_base/_generated/_categories/startup-audit.html">Startup audit</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">API References</span></p>
+<ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../api.html">API Reference</a><input class="toctree-checkbox" id="toctree-checkbox-10" name="toctree-checkbox-10" role="switch" type="checkbox"/><label for="toctree-checkbox-10"><div class="visually-hidden">Toggle navigation of API Reference</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../generated/spdl.pipeline.html">spdl.pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/spdl.pipeline.defs.html">spdl.pipeline.defs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/spdl.pipeline.config.html">spdl.pipeline.config</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/spdl.io.html">spdl.io</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/spdl.io.utils.html">spdl.io.utils</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/spdl.autoresearch.html">spdl.autoresearch</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/spdl.autoresearch.core.html">spdl.autoresearch.core</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/spdl.dataloader.html">spdl.dataloader</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/spdl.source.html">spdl.source</a></li>
+</ul>
+</li>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../cpp.html">API Reference (C++)</a><input class="toctree-checkbox" id="toctree-checkbox-11" name="toctree-checkbox-11" role="switch" type="checkbox"/><label for="toctree-checkbox-11"><div class="visually-hidden">Toggle navigation of API Reference (C++)</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../generated/libspdl/libspdl_class.html">Class List</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../generated/libspdl/libspdl_file.html">File List</a></li>
+<li class="toctree-l2 has-children"><a class="reference internal" href="../generated/libspdl/libspdl_api.html">API</a><input class="toctree-checkbox" id="toctree-checkbox-12" name="toctree-checkbox-12" role="switch" type="checkbox"/><label for="toctree-checkbox-12"><div class="visually-hidden">Toggle navigation of API</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_spdl.html">Namespace spdl</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_spdl__core.html">Namespace spdl::core</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_spdl__core__detail.html">Namespace spdl::core::detail</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/namespace_std.html">Namespace std</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Codec_1_1Properties.html">Struct Codec::Properties</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1CPUBuffer.html">Struct CPUBuffer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1DecodeConfig.html">Struct DecodeConfig</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1DecodersStats.html">Struct DecodersStats</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1DemuxConfig.html">Struct DemuxConfig</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase.html">Template Struct EncodeConfigBase</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase_3_01MediaType_1_1Audio_01_4.html">Template Struct EncodeConfigBase&lt; MediaType::Audio &gt;</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1EncodeConfigBase_3_01MediaType_1_1Video_01_4.html">Template Struct EncodeConfigBase&lt; MediaType::Video &gt;</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1FramesMetadata.html">Struct FramesMetadata</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Future_1_1State.html">Struct Future::State</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Generator.html">Template Struct Generator</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Generator_1_1iterator.html">Struct Generator::iterator</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Generator_1_1promise__type.html">Struct Generator::promise_type</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Packets.html">Template Struct Packets</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Rational.html">Struct Rational</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1RawPacketData.html">Struct RawPacketData</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/structspdl_1_1core_1_1Storage.html">Struct Storage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1Codec.html">Template Class Codec</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1CompletionQueue.html">Class CompletionQueue</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1CPUStorage.html">Class CPUStorage</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1Future.html">Template Class Future</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1InternalError.html">Class InternalError</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1PacketSeries.html">Class PacketSeries</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1TracingSession.html">Class TracingSession</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1a5422694500d2203e301dc182e5f63d22.html">Enum CodecID</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1adb4e1adb2b3a59148c2797f903ead06f.html">Enum ElemClass</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1ac22438cfd069f0b1b6a736e73e8d244c.html">Enum MediaType</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_buffer_8h_1abb668d9a68635211e5e07bd5038df4aa.html">Function spdl::core::cpu_buffer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_future_8h_1a687d51b1b10c98d8ed5a01f72a0e6d69.html">Function spdl::core::detail::next_future_id</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_logging_8h_1af82c781c7484afbad6cbac32ff925793.html">Function spdl::core::init_glog</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1abbebef003881d8734c12e03a47814732.html">Function spdl::core::init_tracing</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1ad2261ff34cb13e16d886d6629ccc7ff7.html">Function spdl::core::is_within_window</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a471d41ab59aa4991181e401a18e23a74.html">Function spdl::core::make_rational</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a9c0393752063e772087a10aa052270a3.html">Function spdl::core::operator&lt;&lt;</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_frames__metadata_8h_1abeeadf0b5cfd3f0cb210cff9ec5d584c.html">Function spdl::core::timestamps_in_seconds</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a14aa39c30ba418319ac13a94fea74420.html">Function spdl::core::to_double</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_rational__utils_8h_1a7a439114de303090f89dcc44f8c62d6d.html">Function spdl::core::to_rational</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1a47313d39075a5c9d6a0cc031cd99703d.html">Template Function spdl::core::trace_counter</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1ae27a1cc3e5bfd9997090eb40711cc6c6.html">Function spdl::core::trace_event_begin</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_tracing_8h_1a8f29c25b417b77e9dfb5a769b418c169.html">Function spdl::core::trace_event_end</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/define_types_8h_1a3a6c4d7f842d451acf8717ce734385f2.html">Define SPDL_DEFAULT_BUFFER_SIZE</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1ac39ed67e74a726de6b86fbcc91e57971.html">Typedef spdl::core::AnyPackets</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_codec_8h_1a9098e05b01da4afd02090b0d6d7624ba.html">Typedef spdl::core::AudioCodec</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_types_8h_1a23b168da4cdf96923387b92a43f20038.html">Typedef spdl::core::AudioEncodeConfig</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1a9644f8aa13f0e4db02d8ab60673563a3.html">Typedef spdl::core::AudioPackets</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1ab2cc72fb6b931466960bd4b9f812784c.html">Typedef spdl::core::AudioPacketsPtr</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_buffer_8h_1ab6e5b43497adbd35e9fbc35cf5be7101.html">Typedef spdl::core::CPUBufferPtr</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_frames__metadata_8h_1aa14de50d0382c308c9e2484dacd45ed3.html">Typedef spdl::core::FramesMetadataPtr</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_codec_8h_1a606d432c7b033a787f653c4992937e6f.html">Typedef spdl::core::ImageCodec</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1af018ade1cd38831c342686abbcb787a8.html">Typedef spdl::core::ImagePackets</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1a8b9c8b08fcbf891fa939700ecd807ce1.html">Typedef spdl::core::ImagePacketsPtr</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_types_8h_1aa5d8175da6bbcbe93e7191461f7baa20.html">Typedef spdl::core::OptionDict</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1a331b599d0eceb00ebef166d64623c71a.html">Typedef spdl::core::PacketSeriesPtr</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1aad5761fe07714efccc2be969a4397354.html">Typedef spdl::core::PacketsPtr</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_types_8h_1a49247f362e405e358b40d1de70d44a27.html">Typedef spdl::core::TimeWindow</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_codec_8h_1ac7441badce2b2aa467eac09b35d4f81e.html">Typedef spdl::core::VideoCodec</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_types_8h_1a8b310bdb98714a971b07aa58f7403529.html">Typedef spdl::core::VideoEncodeConfig</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1a7be7c9faccc623d12fb33ec966f84b4c.html">Typedef spdl::core::VideoPackets</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/typedef_packets_8h_1aa21b44d594bfc132b4252fd2f544a691.html">Typedef spdl::core::VideoPacketsPtr</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../genindex.html">API Index</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Development Notes</span></p>
+<ul>
+<li class="toctree-l1 has-children"><a class="reference internal" href="../notes/index.html">Development Notes</a><input class="toctree-checkbox" id="toctree-checkbox-13" name="toctree-checkbox-13" role="switch" type="checkbox"/><label for="toctree-checkbox-13"><div class="visually-hidden">Toggle navigation of Development Notes</div><i class="icon"><svg><use href="#svg-arrow-right"></use></svg></i></label><ul>
+<li class="toctree-l2"><a class="reference internal" href="../notes/pipeline_impl.html">Implementation detail of Pipeline</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../notes/remote_iterable_protocol.html">Remote Iterable Protocol</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../notes/pytorch_cuda_race_condition.html">PyTorch CUDA Race Condition in Multi-threading</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../notes/packets_and_frames_lifecycle.html">Lifecycle Management of Packets and Frames</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../notes/shared_memory_ownership.html">Why shared arena outputs keep storage alive</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../notes/gpu_video_decoding.html">GPU Video Decoding: <code class="docutils literal notranslate"><span class="pre">CudaDecoders</span></code> and <code class="docutils literal notranslate"><span class="pre">RocmDecoders</span></code></a></li>
+</ul>
+</li>
+</ul>
+
+</div>
+</div>
+<div class="sidebar-tree">
+<ul>
+  <li class="toctree-l1 has-children">
+    <span class="reference">Versions</span>
+    <input class="toctree-checkbox" id="toctree-checkbox-versions" name="toctree-checkbox-versions" role="switch" type="checkbox">
+    <label for="toctree-checkbox-versions">
+      <div class="visually-hidden">Toggle navigattion of Versions</div>
+      <i class="icon">
+        <svg>
+          <use href="#svg-arrow-right"></use>
+        </svg>
+      </i>
+    </label>
+    <ul>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/main">dev</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/latest">latest-release</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.10.0">0.10.0</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.9.0">0.9.0</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.8.0">0.8.0</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.7.0">0.7.0</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.6.0">0.6.0</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.5.0">0.5.0</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.4.0">0.4.0</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.3.1">0.3.1</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.3.0">0.3.0</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.2.0">0.2.0</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.1.7">0.1.7</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.1.6">0.1.6</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.1.5">0.1.5</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.1.4">0.1.4</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.1.3">0.1.3</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.1.2">0.1.2</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.1.1">0.1.1</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.1.0">0.1.0</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.0.14">0.0.14</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.0.13">0.0.13</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.0.12">0.0.12</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.0.11">0.0.11</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.0.10">0.0.10</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.0.9">0.0.9</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.0.8">0.0.8</a></li>
+    </ul>
+  </li>
+</ul>
+</div>
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="../_sources/optimization_techniques/jemalloc.rst.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle">
+              <div class="visually-hidden">Toggle Light / Dark / Auto color theme</div>
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon" for="__toc">
+            <div class="visually-hidden">Toggle table of contents sidebar</div>
+            <i class="icon"><svg><use href="#svg-toc"></use></svg></i>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="understanding-jemalloc">
+<span id="id1"></span><h1>Understanding jemalloc<a class="headerlink" href="#understanding-jemalloc" title="Link to this heading">¶</a></h1>
+<p>A memory allocator sits between a program and the operating system. When the program needs
+memory, for example a buffer to decode a video frame into, it calls <code class="docutils literal notranslate"><span class="pre">malloc</span></code>, and when it
+is done with the memory, it calls <code class="docutils literal notranslate"><span class="pre">free</span></code>. The allocator gets memory from the operating
+system in large chunks, hands out pieces of it, and decides what to do with the memory that
+the program frees: keep it for the next request, or give it back to the operating system.</p>
+<p>These decisions usually go unnoticed, but data loaders can make them visible. A loader
+allocates and frees large buffers at a high rate: compressed media, decoded frames, collated
+batches.</p>
+<ul class="simple">
+<li><p>If the allocator gives freed memory back too early, the next buffer has to come from the
+operating system again. The first time the program touches each new page of that memory,
+the kernel handles a <em>page fault</em>. Many page faults show up as kernel CPU time, and they can
+slow the loader down.</p></li>
+<li><p>If the allocator keeps freed memory too long, the process holds memory that it does not
+use, and its <em>resident memory</em>, the physical memory it occupies, can grow far beyond what it
+needs.</p></li>
+</ul>
+<p>jemalloc is the allocator of many production binaries, and a common replacement for the
+default allocator of glibc. This page explains how jemalloc manages memory, how it interacts
+with SPDL’s thread pools, which of its settings matter for data loading, and how to change
+and check them. No prior knowledge of jemalloc is assumed; terms are introduced as they come
+up.</p>
+<p><a class="reference internal" href="../case_studies/jemalloc.html#case-jemalloc"><span class="std std-ref">jemalloc settings in three loaders</span></a> shows three production workloads where changing one setting helped. The
+measurements that reveal allocator problems (page faults, kernel CPU time and resident
+memory), and how to collect them, are described in <a class="reference internal" href="../optimization_guide/thread_resource_usage.html#thread-resource-usage"><span class="std std-ref">Monitoring CPU, page faults, memory and pressure of a data loader</span></a>.</p>
+<section id="how-jemalloc-manages-memory">
+<h2>How jemalloc manages memory<a class="headerlink" href="#how-jemalloc-manages-memory" title="Link to this heading">¶</a></h2>
+<p>The figure below shows the main parts of jemalloc and how they interact when the threads of
+a process allocate and free memory. The list after the figure describes each part.</p>
+<figure class="align-default" id="id2">
+<img alt="One process. Python calls malloc and free for buffers larger than 512 bytes. Each of four threads has its own thread cache for small sizes. On a cache miss or flush, a thread goes to the one arena it is bound to: threads 1 and 2 to arena 0, threads 3 and 4 to arena 1. Each arena holds bins for small sizes, extents for larger sizes, and its freed dirty and muzzy pages. Requests above oversize_threshold go to the oversize arena. Arenas get pages from the kernel with mmap and page faults, and return them with madvise after the decay time; the oversize arena returns them at once." src="../_images/jemalloc_architecture.png" />
+<figcaption>
+<p><span class="caption-text">Threads, thread caches, arenas and the kernel. Each arena keeps its own freed pages and
+returns them to the kernel on its own schedule.</span><a class="headerlink" href="#id2" title="Link to this image">¶</a></p>
+</figcaption>
+</figure>
+<p>The parts that matter when tuning jemalloc for a data loader:</p>
+<ul class="simple">
+<li><p><strong>Thread cache (tcache).</strong> Each thread keeps a small cache of recently freed blocks,
+grouped by size class, and serves small allocations from it without a lock. Only small
+sizes are cached (up to 32 KiB by default, <code class="docutils literal notranslate"><span class="pre">tcache_max</span></code>). In a Python process, CPython’s
+own allocator already serves objects of 512 bytes or less, so jemalloc mostly sees the
+larger buffers: bytes objects, NumPy arrays, tensor storage. Those bypass the thread cache.</p></li>
+<li><p><strong>Arenas.</strong> Requests the thread cache cannot serve go to an arena. By default jemalloc
+creates four arenas per CPU (<code class="docutils literal notranslate"><span class="pre">narenas</span></code>) and binds each thread to one arena for its
+lifetime, to reduce lock contention. Memory freed into one arena can be reused only by
+allocations from the same arena.</p></li>
+<li><p><strong>Dirty, muzzy, returned.</strong> Freed pages are not returned to the kernel at once. They stay
+<em>dirty</em> (mapped and immediately reusable) for <code class="docutils literal notranslate"><span class="pre">dirty_decay_ms</span></code>, 10 seconds by default;
+then they are <em>muzzy</em> (marked with <code class="docutils literal notranslate"><span class="pre">madvise(MADV_FREE)</span></code>, reclaimable by the kernel) for
+<code class="docutils literal notranslate"><span class="pre">muzzy_decay_ms</span></code>; then they are returned with <code class="docutils literal notranslate"><span class="pre">madvise(MADV_DONTNEED)</span></code>. A page that is
+returned and then used again costs a minor page fault and a fresh zeroed page.</p></li>
+<li><p><strong>Large allocations.</strong> Requests above <code class="docutils literal notranslate"><span class="pre">oversize_threshold</span></code> (8 MiB by default) go to a
+dedicated arena that returns freed memory immediately, so reusing that memory always
+costs page faults.</p></li>
+</ul>
+<figure class="align-default" id="id3">
+<img alt="A page in use becomes dirty when freed, muzzy after dirty_decay_ms (MADV_FREE), and returned after muzzy_decay_ms (MADV_DONTNEED). malloc reuses a dirty page without a fault, a muzzy page with a fault only if the kernel reclaimed it, and a returned page with page faults on fresh zeroed pages. Decay -1 keeps pages dirty, decay 0 skips a state, and arena.&lt;i&gt;.purge returns dirty and muzzy pages now." src="../_images/jemalloc_page_lifecycle.png" />
+<figcaption>
+<p><span class="caption-text">What happens to a page after <code class="docutils literal notranslate"><span class="pre">free()</span></code>, and the settings that control each step.</span><a class="headerlink" href="#id3" title="Link to this image">¶</a></p>
+</figcaption>
+</figure>
+<p>For data loaders, this design has two consequences:</p>
+<ul class="simple">
+<li><p>A buffer that is freed and then allocated again after more than the decay time has to be
+faulted in again every time. The page faults show up as kernel CPU time, and they cost more
+when many threads fault in and return memory at the same time.</p></li>
+<li><p>Each arena keeps its own freed pages. With many arenas, the memory a process holds can be
+several times the memory it actually uses.</p></li>
+</ul>
+</section>
+<section id="thread-pools-and-arenas">
+<span id="jemalloc-thread-pools"></span><h2>Thread pools and arenas<a class="headerlink" href="#thread-pools-and-arenas" title="Link to this heading">¶</a></h2>
+<p>By default, SPDL runs the synchronous stages of a pipeline, or of a worker in a
+<a class="reference internal" href="../generated/spdl.pipeline.PipelineBuilder.html#spdl.pipeline.PipelineBuilder.to" title="spdl.pipeline.PipelineBuilder.to"><code class="xref py py-meth docutils literal notranslate"><span class="pre">to()</span></code></a> region, on one shared thread pool: each call runs on whichever
+thread is free (see <a class="reference internal" href="dedicated_stage_threads.html#dedicated-stage-threads"><span class="std std-ref">Dedicated thread pools for stages</span></a>). Together with jemalloc’s per-thread
+state, that decides where a buffer is freed and where it can be reused:</p>
+<ul class="simple">
+<li><p><strong>The thread cache is not the part that matters for large buffers.</strong> It holds only small
+sizes, so decompressed items, collated batches and their intermediates go to the arenas
+directly. A small block freed on another thread goes into that thread’s cache and is flushed
+back to its arena later, which costs a lock, not page faults.</p></li>
+<li><p><strong>Freed memory stays in the arena that allocated it.</strong> Each thread is bound to one arena,
+and with four arenas per CPU, the few threads of a worker usually get one each. A buffer goes
+back to the arena that allocated it, whichever thread frees it, and only threads bound to
+that arena can reuse its pages.</p></li>
+<li><p><strong>On a shared pool, the next batch is usually allocated by a different thread.</strong> The steps of
+one item run on different threads, and a stage’s next call runs on whichever thread is free.
+The batch-sized buffers that one thread freed wait in its arena while another thread, bound
+to another arena, takes new pages for the next batch and faults them in. The waiting pages
+are reused only if their thread allocates the same sizes before the decay returns them.</p></li>
+<li><p><strong>On a dedicated pool, a stage runs on the same thread every time</strong> (for example
+<code class="docutils literal notranslate"><span class="pre">executor=ThreadPoolExecutor(1)</span></code>), so each batch reuses the pages that the previous batch
+freed in the same arena.</p></li>
+</ul>
+<p>The two levers add up: a dedicated thread makes freed memory land where the next batch
+allocates, and a longer decay keeps it there until then. In one production loader (loader B
+in <a class="reference internal" href="dedicated_stage_threads.html#dedicated-stage-threads"><span class="std std-ref">Dedicated thread pools for stages</span></a>, investigated in <a class="reference internal" href="../case_studies/page_faults.html#case-page-faults"><span class="std std-ref">Debugging the kernel time of a cached loader</span></a>), the transform
+took 114 page faults per row with all its stages on the worker’s shared pool, 60-63 with the
+cache reads on a pool of their own, about 29 with the transform and the collate on a thread
+each, and about 7 with a 60 s decay on top; the loader it replaced took 57. In another loader
+(loader A), running the whole per-batch work, collation included, on a 1-thread executor cut
+the transform’s faults from 152.5 to 90.3 per row and made epochs 9.6% faster. This mechanism
+fits the measurements; per-arena statistics were not collected to confirm it.</p>
+</section>
+<section id="settings-that-matter">
+<h2>Settings that matter<a class="headerlink" href="#settings-that-matter" title="Link to this heading">¶</a></h2>
+<p>jemalloc has many settings. The ones below matter most for data loading.</p>
+<div class="table-wrapper colwidths-given docutils container">
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 22.0%" />
+<col style="width: 78.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Setting</p></th>
+<th class="head"><p>Effect</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">dirty_decay_ms</span></code></p></td>
+<td><p>How long freed pages stay mapped before jemalloc starts returning them. Longer means
+fewer faults and less kernel time, and more resident memory. <code class="docutils literal notranslate"><span class="pre">-1</span></code> never returns them;
+<code class="docutils literal notranslate"><span class="pre">0</span></code> returns them immediately.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">muzzy_decay_ms</span></code></p></td>
+<td><p>The second stage of the same process. The default depends on the jemalloc version and
+build, so read it from your build (see below) instead of assuming it.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">narenas</span></code></p></td>
+<td><p>The number of automatic arenas. Fewer arenas share freed memory better and hold less
+of it, at the risk of lock contention between threads.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">percpu_arena</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">percpu</span></code> or <code class="docutils literal notranslate"><span class="pre">phycpu</span></code> binds arenas to CPUs instead of threads, so threads that run on
+the same CPU share freed memory.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">oversize_threshold</span></code></p></td>
+<td><p>Size above which requests use the dedicated arena that returns memory immediately.
+Raising it lets large buffers be reused without faults, and keeps them resident.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">background_thread</span></code></p></td>
+<td><p>Return freed memory from jemalloc’s own background threads instead of from the
+application threads that happen to call into the allocator.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">tcache</span></code>, <code class="docutils literal notranslate"><span class="pre">tcache_max</span></code></p></td>
+<td><p>Turn the thread cache off, or change the largest size it caches.</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Every setting and its exact meaning in your version is in the
+<a class="reference external" href="https://jemalloc.net/jemalloc.3.html">jemalloc manual</a>. The knowledge base lists the
+allocator techniques with their guards in
+<a class="reference internal" href="../knowledge_base/_generated/optimization/techniques/process_runtime/memory_allocators.html"><span class="doc">Memory and allocators</span></a>.
+One guard applies before any decay change: on some kernels, native code has crashed under
+memory pressure during lazy purge (<code class="docutils literal notranslate"><span class="pre">MADV_FREE</span></code>). There, purge eagerly with
+<code class="docutils literal notranslate"><span class="pre">MADV_DONTNEED</span></code> instead (in jemalloc, <code class="docutils literal notranslate"><span class="pre">muzzy_decay_ms:0</span></code>), and confirm with a system-call
+trace that the allocator no longer issues <code class="docutils literal notranslate"><span class="pre">MADV_FREE</span></code>.</p>
+</section>
+<section id="when-changing-a-setting-helps">
+<h2>When changing a setting helps<a class="headerlink" href="#when-changing-a-setting-helps" title="Link to this heading">¶</a></h2>
+<p>The production cases in <a class="reference internal" href="../case_studies/jemalloc.html#case-jemalloc"><span class="std std-ref">jemalloc settings in three loaders</span></a> changed the decay in opposite directions, and
+both helped:</p>
+<ul class="simple">
+<li><p><strong>Keeping freed memory longer</strong> (decay <code class="docutils literal notranslate"><span class="pre">-1</span></code> in one training loader, 60 s in another).
+Each batch allocated again the few hundred MB that the previous batch had freed a few
+seconds earlier. With the 10 s default, jemalloc returned those pages between batches, so
+every batch faulted them in again as fresh zeroed pages, and the faults showed up as kernel
+time. With a longer decay, every batch reused the same dirty pages without a fault. Page
+faults and kernel time fell; resident memory rose by the memory kept.</p></li>
+<li><p><strong>Returning freed memory sooner</strong> (a purge after each output file in a job that prepares a
+training dataset; a
+process-wide decay of <code class="docutils literal notranslate"><span class="pre">0</span></code> had a similar effect). Each file allocated buffers as large as
+the file, hundreds of MB, that were freed and not needed again soon, and the freed pages
+were spread across many arenas. During the 10 s decay they piled up to several times the
+live data. Returning them right after each file halved peak memory, and relieving memory
+pressure also made the job faster.</p></li>
+</ul>
+<p>The difference is how soon freed memory is needed again: keep it when the same sizes come
+back within the decay time, and return it when they do not. The signs to look for:</p>
+<ul class="simple">
+<li><p><strong>Faults and kernel time that rise while user time stays flat</strong>, in a stage that allocates
+large per-item or per-batch buffers: the allocator may be returning memory that is needed
+again. Try a longer <code class="docutils literal notranslate"><span class="pre">dirty_decay_ms</span></code>, and report resident memory next to the result.</p></li>
+<li><p><strong>Workers that differ in faults while running the same code:</strong> per-process allocator state,
+such as the timing of the purge, is a likely cause, and a longer decay can even them out.</p></li>
+<li><p><strong>A stage whose faults rise when it shares a thread pool with other stages:</strong> give it a
+dedicated executor so its allocations and frees stay on one thread and one arena
+(<a class="reference internal" href="#jemalloc-thread-pools"><span class="std std-ref">Thread pools and arenas</span></a>).</p></li>
+<li><p><strong>Resident memory far above live data</strong> (<code class="docutils literal notranslate"><span class="pre">resident</span></code> minus <code class="docutils literal notranslate"><span class="pre">active</span></code> in jemalloc’s
+statistics), in a workload whose large buffers are not reused soon: return memory sooner,
+with a shorter decay, an explicit purge after the large work, or fewer arenas.</p></li>
+<li><p><strong>A library that needs an allocator behaviour:</strong> prefer a targeted action, such as a purge
+after its own large work, to changing a process-wide setting, and leave the process-wide
+settings to the application.</p></li>
+</ul>
+</section>
+<section id="how-to-change-the-settings">
+<h2>How to change the settings<a class="headerlink" href="#how-to-change-the-settings" title="Link to this heading">¶</a></h2>
+<p>There are two ways to change jemalloc’s settings: before the process starts, with an
+environment variable, or while it runs, with jemalloc’s control interface, <code class="docutils literal notranslate"><span class="pre">mallctl</span></code>.</p>
+<section id="before-the-process-starts">
+<h3>Before the process starts<a class="headerlink" href="#before-the-process-starts" title="Link to this heading">¶</a></h3>
+<p>jemalloc reads the <code class="docutils literal notranslate"><span class="pre">MALLOC_CONF</span></code> environment variable when it
+initializes:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">MALLOC_CONF</span><span class="o">=</span><span class="n">dirty_decay_ms</span><span class="p">:</span><span class="mi">60000</span><span class="p">,</span><span class="n">muzzy_decay_ms</span><span class="p">:</span><span class="mi">60000</span> <span class="n">python</span> <span class="n">train</span><span class="o">.</span><span class="n">py</span>
+</pre></div>
+</div>
+<p>Worker processes started with <code class="docutils literal notranslate"><span class="pre">spawn</span></code> or <code class="docutils literal notranslate"><span class="pre">forkserver</span></code> inherit the environment, so the
+setting covers them too. A jemalloc built with a symbol prefix reads a prefixed variable (for
+example <code class="docutils literal notranslate"><span class="pre">JE_MALLOC_CONF</span></code>). The setting applies to the whole process, including code that is
+not part of the loader.</p>
+</section>
+<section id="while-the-process-runs">
+<h3>While the process runs<a class="headerlink" href="#while-the-process-runs" title="Link to this heading">¶</a></h3>
+<p><code class="docutils literal notranslate"><span class="pre">mallctl</span></code> reads and changes settings in a running process. From Python it is
+reachable with <code class="docutils literal notranslate"><span class="pre">ctypes</span></code> when the process’s <code class="docutils literal notranslate"><span class="pre">malloc</span></code> is jemalloc. The function below sets
+the decay times for the arenas created later (<code class="docutils literal notranslate"><span class="pre">arenas.*</span></code>) and for the existing ones
+(<code class="docutils literal notranslate"><span class="pre">arena.&lt;i&gt;.*</span></code>):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">ctypes</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">errno</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_mallctl</span><span class="p">():</span>
+    <span class="n">mallctl</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">ctypes</span><span class="o">.</span><span class="n">CDLL</span><span class="p">(</span><span class="kc">None</span><span class="p">),</span> <span class="s2">"mallctl"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>  <span class="c1"># None without jemalloc</span>
+    <span class="k">if</span> <span class="n">mallctl</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">mallctl</span><span class="o">.</span><span class="n">argtypes</span> <span class="o">=</span> <span class="p">[</span><span class="n">ctypes</span><span class="o">.</span><span class="n">c_char_p</span><span class="p">,</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">c_void_p</span><span class="p">,</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">c_void_p</span><span class="p">,</span>
+                            <span class="n">ctypes</span><span class="o">.</span><span class="n">c_void_p</span><span class="p">,</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">c_size_t</span><span class="p">]</span>
+        <span class="n">mallctl</span><span class="o">.</span><span class="n">restype</span> <span class="o">=</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">c_int</span>
+    <span class="k">return</span> <span class="n">mallctl</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">set_decay</span><span class="p">(</span><span class="n">decay_ms</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Set dirty and muzzy decay of this process; -1 keeps freed memory.</span>
+
+<span class="sd">    Returns False, changing nothing, when the process does not use jemalloc,</span>
+<span class="sd">    and raises OSError when jemalloc rejects a setting.</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="p">(</span><span class="n">mallctl</span> <span class="o">:=</span> <span class="n">_mallctl</span><span class="p">())</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="n">value</span> <span class="o">=</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">c_ssize_t</span><span class="p">(</span><span class="n">decay_ms</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">write</span><span class="p">(</span><span class="n">name</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">mallctl</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">byref</span><span class="p">(</span><span class="n">value</span><span class="p">),</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">sizeof</span><span class="p">(</span><span class="n">value</span><span class="p">))</span>
+
+    <span class="c1"># The default for arenas created later.</span>
+    <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="sa">b</span><span class="s2">"arenas.dirty_decay_ms"</span><span class="p">,</span> <span class="sa">b</span><span class="s2">"arenas.muzzy_decay_ms"</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">err</span> <span class="o">:=</span> <span class="n">write</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">OSError</span><span class="p">(</span><span class="n">err</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"mallctl </span><span class="si">{</span><span class="n">name</span><span class="o">.</span><span class="n">decode</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="c1"># The arenas that already exist.</span>
+    <span class="n">narenas</span> <span class="o">=</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">c_uint</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+    <span class="n">size</span> <span class="o">=</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">c_size_t</span><span class="p">(</span><span class="n">ctypes</span><span class="o">.</span><span class="n">sizeof</span><span class="p">(</span><span class="n">narenas</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">err</span> <span class="o">:=</span> <span class="n">mallctl</span><span class="p">(</span>
+        <span class="sa">b</span><span class="s2">"arenas.narenas"</span><span class="p">,</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">byref</span><span class="p">(</span><span class="n">narenas</span><span class="p">),</span> <span class="n">ctypes</span><span class="o">.</span><span class="n">byref</span><span class="p">(</span><span class="n">size</span><span class="p">),</span> <span class="kc">None</span><span class="p">,</span> <span class="mi">0</span>
+    <span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">OSError</span><span class="p">(</span><span class="n">err</span><span class="p">,</span> <span class="s2">"mallctl arenas.narenas"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">narenas</span><span class="o">.</span><span class="n">value</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"dirty"</span><span class="p">,</span> <span class="s2">"muzzy"</span><span class="p">):</span>
+            <span class="n">name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"arena.</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2">_decay_ms"</span><span class="o">.</span><span class="n">encode</span><span class="p">()</span>
+            <span class="c1"># EFAULT: an arena that was never created; it takes the default above.</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">err</span> <span class="o">:=</span> <span class="n">write</span><span class="p">(</span><span class="n">name</span><span class="p">))</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">errno</span><span class="o">.</span><span class="n">EFAULT</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="ne">OSError</span><span class="p">(</span><span class="n">err</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"mallctl </span><span class="si">{</span><span class="n">name</span><span class="o">.</span><span class="n">decode</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="kc">True</span>
+</pre></div>
+</div>
+<p>A setting changed at run time is inherited by <code class="docutils literal notranslate"><span class="pre">fork</span></code> children, but not by processes started
+with <code class="docutils literal notranslate"><span class="pre">spawn</span></code> or <code class="docutils literal notranslate"><span class="pre">forkserver</span></code>, so apply it in each worker. With a process region, the
+worker initializer does that:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">spdl.pipeline.defs</span><span class="w"> </span><span class="kn">import</span> <span class="n">ProcessPoolExecutorConfig</span>
+
+<span class="n">region</span> <span class="o">=</span> <span class="n">ProcessPoolExecutorConfig</span><span class="p">(</span>
+    <span class="n">max_workers</span><span class="o">=</span><span class="mi">8</span><span class="p">,</span> <span class="n">initializer</span><span class="o">=</span><span class="n">set_decay</span><span class="p">,</span> <span class="n">initargs</span><span class="o">=</span><span class="p">(</span><span class="mi">60_000</span><span class="p">,)</span>
+<span class="p">)</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">mallctl</span></code> can also act on demand. Writing to <code class="docutils literal notranslate"><span class="pre">arena.4096.purge</span></code> (4096 is
+<code class="docutils literal notranslate"><span class="pre">MALLCTL_ARENAS_ALL</span></code> in jemalloc 5) returns the freed memory of every arena right away:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">mallctl</span> <span class="o">=</span> <span class="n">_mallctl</span><span class="p">()</span>
+<span class="k">if</span> <span class="n">mallctl</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>  <span class="c1"># only when the process uses jemalloc</span>
+    <span class="n">mallctl</span><span class="p">(</span><span class="sa">b</span><span class="s2">"arena.4096.purge"</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+</section>
+<section id="checking-and-measuring">
+<h2>Checking and measuring<a class="headerlink" href="#checking-and-measuring" title="Link to this heading">¶</a></h2>
+<p>Before attributing anything to jemalloc’s settings, check that the process uses jemalloc at
+all. <code class="docutils literal notranslate"><span class="pre">_mallctl()</span></code> above returns <code class="docutils literal notranslate"><span class="pre">None</span></code> when the process’s <code class="docutils literal notranslate"><span class="pre">malloc</span></code> is not jemalloc, for
+example when CPython uses glibc’s allocator, or when a copy of jemalloc is linked into an
+extension with a symbol prefix. To use jemalloc in a program that does not link it, preload
+it with <code class="docutils literal notranslate"><span class="pre">LD_PRELOAD</span></code>.</p>
+<p>To see which settings a process runs with, <code class="docutils literal notranslate"><span class="pre">MALLOC_CONF=stats_print:true</span></code> prints the
+settings and statistics when the process exits; with many worker processes, every one of them
+prints. In a running process, <code class="docutils literal notranslate"><span class="pre">mallctl</span></code> reads <code class="docutils literal notranslate"><span class="pre">opt.dirty_decay_ms</span></code> (the value at
+start-up) and <code class="docutils literal notranslate"><span class="pre">arena.0.dirty_decay_ms</span></code> (the current value).</p>
+<p>Besides faults per item, kernel CPU and resident memory (see
+<a class="reference internal" href="../optimization_guide/thread_resource_usage.html#thread-resource-usage"><span class="std std-ref">Monitoring CPU, page faults, memory and pressure of a data loader</span></a>), jemalloc’s own statistics separate live data from freed memory
+it keeps. After writing to <code class="docutils literal notranslate"><span class="pre">epoch</span></code> to refresh them, <code class="docutils literal notranslate"><span class="pre">stats.allocated</span></code> is the memory the
+program uses, <code class="docutils literal notranslate"><span class="pre">stats.active</span></code> the pages holding it, and <code class="docutils literal notranslate"><span class="pre">stats.resident</span></code> the memory
+jemalloc has mapped and touched. <code class="docutils literal notranslate"><span class="pre">resident</span></code> minus <code class="docutils literal notranslate"><span class="pre">active</span></code> is, for the most part, freed
+memory waiting to be returned.</p>
+</section>
+<section id="what-it-costs">
+<h2>What it costs<a class="headerlink" href="#what-it-costs" title="Link to this heading">¶</a></h2>
+<p>Every change trades one resource for another. Keeping freed memory longer (a longer decay,
+<code class="docutils literal notranslate"><span class="pre">-1</span></code>, a higher <code class="docutils literal notranslate"><span class="pre">oversize_threshold</span></code>) lowers page faults and kernel time and raises resident
+memory: the processes keep their peak heap, including memory freed early in the run, and the
+effect multiplies with the number of worker processes. Returning it sooner (a shorter decay,
+an explicit purge, fewer arenas) lowers resident memory and costs page faults, kernel time
+and, for a purge, the time of the purge itself. Measure both, and compare resident memory
+with the job’s memory limit across all workers and ranks before choosing.</p>
+</section>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="shared_memory_arenas.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Shared-memory arenas</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="dedicated_stage_threads.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Dedicated thread pools for stages</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 2026, Meta Platforms, Inc.
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer">
+      
+      
+      <div class="toc-sticky toc-scroll">
+        <div class="toc-title-container">
+          <span class="toc-title">
+            On this page
+          </span>
+        </div>
+        <div class="toc-tree-container">
+          <div class="toc-tree">
+            <ul>
+<li><a class="reference internal" href="#">Understanding jemalloc</a><ul>
+<li><a class="reference internal" href="#how-jemalloc-manages-memory">How jemalloc manages memory</a></li>
+<li><a class="reference internal" href="#thread-pools-and-arenas">Thread pools and arenas</a></li>
+<li><a class="reference internal" href="#settings-that-matter">Settings that matter</a></li>
+<li><a class="reference internal" href="#when-changing-a-setting-helps">When changing a setting helps</a></li>
+<li><a class="reference internal" href="#how-to-change-the-settings">How to change the settings</a><ul>
+<li><a class="reference internal" href="#before-the-process-starts">Before the process starts</a></li>
+<li><a class="reference internal" href="#while-the-process-runs">While the process runs</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#checking-and-measuring">Checking and measuring</a></li>
+<li><a class="reference internal" href="#what-it-costs">What it costs</a></li>
+</ul>
+</li>
+</ul>
+
+          </div>
+        </div>
+      </div>
+      
+      
+    </aside>
+  </div>
+</div>
+    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=7e54ce6f"></script>
+    <script src="../_static/doctools.js?v=9a2dae69"></script>
+    <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
+    <script src="../_static/scripts/furo.js?v=5fa4622c"></script>
+    <script src="../_static/collapsible-lists/js/CollapsibleLists.compressed.js?v=73120307"></script>
+    <script src="../_static/collapsible-lists/js/apply-collapsible-lists.js?v=660e4f45"></script>
+    </body>
+</html>
