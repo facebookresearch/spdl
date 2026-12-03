@@ -337,6 +337,12 @@ class ProcessGroupStatsMonitorClassTest(unittest.TestCase):
 
 @unittest.skipUnless(sys.platform == "linux", "Requires Linux /proc filesystem")
 class ProcessGroupStatsMonitorSubprocessTest(unittest.TestCase):
+    def setUp(self) -> None:
+        # The test runner may not be a process-group leader; act as one.
+        patcher = patch(f"{_MODULE}.os.getpgrp", return_value=os.getpid())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_monitor_spawns_and_cancels_subprocess(self) -> None:
         """Verify the monitor spawns a subprocess and terminates it on cancel."""
         mock_proc = MagicMock(spec=multiprocessing.Process)
@@ -386,6 +392,22 @@ class ProcessGroupStatsMonitorSubprocessTest(unittest.TestCase):
         exit_warnings = [m for m in cm.output if "exited unexpectedly" in m]
         self.assertEqual(len(exit_warnings), 1)
         self.assertIn("exit code 1", exit_warnings[0])
+
+    def test_non_leader_skips_monitor(self) -> None:
+        """A process that is not the process-group leader does not spawn the monitor."""
+        mock_ctx: MagicMock = MagicMock()
+        monitor = ProcessGroupStatsMonitor(callback=AsyncMock(), mp_context=mock_ctx)
+
+        with (
+            patch(f"{_MODULE}.os.getpgrp", return_value=os.getpid() + 1),
+            self.assertLogs(_MODULE, level="INFO") as cm,
+        ):
+            asyncio.run(monitor.run())
+
+        mock_ctx.Process.assert_not_called()
+        self.assertTrue(
+            any("not the process-group leader" in m for m in cm.output), cm.output
+        )
 
 
 @unittest.skipUnless(sys.platform == "linux", "Requires Linux /proc filesystem")
