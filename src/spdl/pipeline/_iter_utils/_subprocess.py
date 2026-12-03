@@ -49,8 +49,20 @@ _LG: logging.Logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 
-def _join(process: BaseProcess) -> None:
-    process.join(3)
+# Time a worker gets to exit before it is terminated.
+_JOIN_TIMEOUT: float = 3
+# Additional time a worker that has consumed ABORT gets to release its
+# resources, e.g. to stop a Pipeline whose sink is full.
+_SHUTDOWN_TIMEOUT: float = 30
+
+
+def _join(
+    process: BaseProcess, abort_received: Callable[[], bool] | None = None
+) -> None:
+    process.join(_JOIN_TIMEOUT)
+
+    if process.exitcode is None and abort_received is not None and abort_received():
+        process.join(_SHUTDOWN_TIMEOUT)
 
     if process.exitcode is None:
         _LG.warning("Terminating the worker process.")
@@ -130,7 +142,7 @@ class _IPCResourceCleanup:
         if self._arena is not None:
             self._cleanup.push(self._retire_arena)
         if self._process_started:
-            self._cleanup.callback(_join, self._interface.process)
+            self._cleanup.callback(_join, self._interface.process, self._abort_received)
         return self
 
     def __exit__(
@@ -150,6 +162,9 @@ class _IPCResourceCleanup:
                 "Subprocess cleanup failed after an existing error", exc_info=True
             )
             return False
+
+    def _abort_received(self) -> bool:
+        return self._interface.abort_sent and self._cmd_q.empty()
 
     def _retire_arena(
         self,
@@ -206,6 +221,7 @@ class _ipc(Generic[T]):
     timeout: float
     arena: ArenaProtocol | None = None
     closed: threading.Event = field(default_factory=threading.Event)
+    abort_sent: bool = False
 
     def _prepare_process_for_shutdown(
         self,
@@ -225,6 +241,7 @@ class _ipc(Generic[T]):
             else:
                 try:
                     cmd_q.put_nowait(_Cmd.ABORT)
+                    self.abort_sent = True
                 except (EOFError, OSError, ValueError, queue.Full):
                     clean = False
                     _LG.debug(
