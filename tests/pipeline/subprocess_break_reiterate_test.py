@@ -66,6 +66,17 @@ class StalledSourceIterable:
         yield 1
 
 
+class SlowTeardownIterable:
+    def __iter__(self) -> Iterator[int]:
+        try:
+            i = 0
+            while True:
+                yield i
+                i += 1
+        finally:
+            time.sleep(5)
+
+
 def _raise_while_building_source() -> Iterable[int]:
     raise RuntimeError("source setup failed")
 
@@ -263,6 +274,25 @@ class TestSubprocessBreakAndReiterate(unittest.TestCase):
 
         with self.assertRaises(StopIteration):
             next(iterator)
+
+    def test_finalizer_lets_aborted_worker_finish_slow_teardown(self) -> None:
+        """A worker that consumed ABORT is not terminated during a slow teardown."""
+        src = cast(
+            _SubprocessIterable[int],
+            iterate_in_subprocess(
+                SlowTeardownIterable,
+                timeout=30,
+                mp_context="spawn",
+            ),
+        )
+        interface = src._interface
+        assert interface is not None
+        for _ in src:
+            break
+
+        src._finalizer()
+
+        self.assertEqual(interface.process.exitcode, 0)
 
     def test_retained_iterable_does_not_block_process_exit(self) -> None:
         """A retained subprocess iterable must not block interpreter shutdown."""

@@ -274,7 +274,7 @@ class IterateInSubprocessLifecycleTest(unittest.TestCase):
             ),
             patch(
                 "spdl.pipeline._iter_utils._subprocess._join",
-                side_effect=lambda _process: events.append("join"),
+                side_effect=lambda *_: events.append("join"),
             ),
             self.assertRaisesRegex(RuntimeError, "arena close failed"),
         ):
