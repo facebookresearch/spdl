@@ -543,7 +543,9 @@ class Loader:
     def close(self) -> None:
         """Stop the pipeline."""
         if self.pipeline is not None:
-            self.pipeline.stop(timeout=10)
+            # Stopping also waits for the loader subprocess to exit, which can
+            # take more than 30 seconds before it is terminated.
+            self.pipeline.stop(timeout=60)
 
 
 def _synthetic(cfg: BenchmarkConfig, device: torch.device) -> Iterator[Batch]:
