@@ -3,6 +3,14 @@
 Autoresearch
 ============
 
+.. warning::
+
+   Autoresearch is deprecated since 0.9.0 and will be removed in a future
+   release. General-purpose coding agents now handle iterative improvement
+   well on their own, so SPDL focuses on providing the knowledge they need:
+   the :ref:`Knowledge Base <optimization-knowledge-base>`.
+   See :ref:`working-with-agents` to set up the workflow with a coding agent.
+
 .. py:currentmodule:: spdl.pipeline
 
 In the :ref:`optimization workflow <optimization-guide>`, we discussed a
