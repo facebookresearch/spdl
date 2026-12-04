@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <concepts>
 #include <memory>
 #include <string>
 
@@ -69,10 +70,11 @@ class TracingSession {
 
 /// Record a counter value for tracing.
 ///
-/// @tparam Number Numeric type for the counter.
+/// @tparam Number `int` or `double`.
 /// @param i Counter ID.
 /// @param counter Counter value.
 template <typename Number>
+  requires std::same_as<Number, int> || std::same_as<Number, double>
 void trace_counter(int i, Number counter);
 
 /// Begin a trace event.

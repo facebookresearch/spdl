@@ -90,6 +90,7 @@ std::unique_ptr<TracingSession> init_tracing() {
 }
 
 template <typename Number>
+  requires std::same_as<Number, int> || std::same_as<Number, double>
 void trace_counter(int _(i), Number _(val)) {
 #ifdef SPDL_USE_TRACING
 
