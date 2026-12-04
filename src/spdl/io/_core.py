@@ -116,6 +116,10 @@ TimeValue = float | Decimal | str | Fraction
 TimeWindow = tuple[TimeValue, TimeValue]
 
 
+_INT32_MAX = 2**31 - 1
+_INT64_MAX = 2**63 - 1
+
+
 def _convert_time_window(window: TimeWindow) -> tuple[tuple[int, int], tuple[int, int]]:
     """Convert a time window to AVRational pairs.
 
@@ -128,6 +132,13 @@ def _convert_time_window(window: TimeWindow) -> tuple[tuple[int, int], tuple[int
 
     def _(val: float | Decimal | str | Fraction) -> tuple[int, int]:
         frac = Fraction(val)  # pyre-ignore[6]
+        if max(abs(frac.numerator), frac.denominator) > _INT64_MAX:
+            # The exact value of a float can need more than 64 bits (e.g.
+            # 1e-5 is n / 2**69); the native side reduces it to a 32-bit
+            # fraction anyway.
+            frac = frac.limit_denominator(_INT32_MAX)
+            if abs(frac.numerator) > _INT64_MAX:
+                raise ValueError(f"The timestamp {val} is out of range.")
         return (frac.numerator, frac.denominator)
 
     start, end = window
