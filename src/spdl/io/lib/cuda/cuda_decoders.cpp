@@ -15,10 +15,13 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
+#include <nanobind/stl/tuple.h>
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <limits>
 #include <string>
+#include <tuple>
 #endif
 
 #include <nanobind/nanobind.h>
@@ -43,6 +46,33 @@ NvDecOutputFormat to_output_format(const std::string& pix_fmt) {
   throw std::invalid_argument(
       "`pix_fmt` must be one of \"nv12\", \"rgb\" or \"bgr\". Found: \"" +
       pix_fmt + "\"");
+}
+
+CudaDecodeOptions to_options(
+    const std::string& pix_fmt,
+    std::vector<int64_t> frame_indices,
+    std::tuple<int, int, int, int> crop,
+    int scale_width,
+    int scale_height) {
+  const auto [left, top, right, bottom] = crop;
+  for (int v : {left, top, right, bottom}) {
+    if (v < 0 || v > std::numeric_limits<short>::max()) {
+      throw std::invalid_argument(
+          "The crop must be non-negative and at most 32767 pixels on each "
+          "side.");
+    }
+  }
+  return CudaDecodeOptions{
+      .format = to_output_format(pix_fmt),
+      .frame_indices = std::move(frame_indices),
+      .crop =
+          CropArea{
+              .left = (short)left,
+              .top = (short)top,
+              .right = (short)right,
+              .bottom = (short)bottom},
+      .scale_width = scale_width,
+      .scale_height = scale_height};
 }
 
 // Wait with the GIL released. Raise TimeoutError if not done in time.
@@ -146,31 +176,52 @@ void register_cuda_decoders(nb::module_& m) {
           [](CudaDecoders& self,
              spdl::core::VideoPacketsPtr packets,
              const std::string& pix_fmt,
-             std::vector<int64_t> frame_indices) {
-            auto format = to_output_format(pix_fmt);
+             std::vector<int64_t> frame_indices,
+             std::tuple<int, int, int, int> crop,
+             int scale_width,
+             int scale_height) {
+            auto options = to_options(
+                pix_fmt,
+                std::move(frame_indices),
+                crop,
+                scale_width,
+                scale_height);
             nb::gil_scoped_release release;
-            return self.decode(
-                std::move(packets), format, std::move(frame_indices));
+            return self.decode(std::move(packets), std::move(options));
           },
           nb::arg("packets"),
           nb::arg("pix_fmt"),
-          nb::arg("frame_indices"))
+          nb::arg("frame_indices"),
+          nb::arg("crop"),
+          nb::arg("scale_width"),
+          nb::arg("scale_height"))
       .def(
           "decode_future",
           [](CudaDecoders& self,
              spdl::core::VideoPacketsPtr packets,
              const std::string& pix_fmt,
              const spdl::core::CompletionQueue* queue,
-             std::vector<int64_t> frame_indices) {
-            auto format = to_output_format(pix_fmt);
+             std::vector<int64_t> frame_indices,
+             std::tuple<int, int, int, int> crop,
+             int scale_width,
+             int scale_height) {
+            auto options = to_options(
+                pix_fmt,
+                std::move(frame_indices),
+                crop,
+                scale_width,
+                scale_height);
             nb::gil_scoped_release release;
             return self.decode_future(
-                std::move(packets), format, queue, std::move(frame_indices));
+                std::move(packets), std::move(options), queue);
           },
           nb::arg("packets"),
           nb::arg("pix_fmt"),
           nb::arg("queue").none(),
-          nb::arg("frame_indices"))
+          nb::arg("frame_indices"),
+          nb::arg("crop"),
+          nb::arg("scale_width"),
+          nb::arg("scale_height"))
       .def(
           "supports",
           &CudaDecoders::supports,

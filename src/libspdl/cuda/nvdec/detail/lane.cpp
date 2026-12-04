@@ -384,9 +384,9 @@ int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
       output_format,
       decoder_->info.ulMaxWidth,
       decoder_->info.ulMaxHeight,
-      CropArea{},
-      -1,
-      -1,
+      job_->crop,
+      job_->scale_width,
+      job_->scale_height,
       frames_in_flight_);
   // `can_decode` guarantees enough surfaces; keep the count it was created
   // with.

@@ -194,6 +194,89 @@ class TestCudaDecoders(unittest.TestCase):
             buffer = decoders.decode(packets.clone(), frame_indices=[num_frames - 1])
         self.assertEqual(_num_frames(buffer), 1)
 
+    def test_crop_and_scale(self) -> None:
+        """Crop and scale, chosen per clip, match `NvDecDecoder`."""
+        cfg = _cuda_config()
+        # (pix_fmt, (left, top, right, bottom), (width, height))
+        cases: list[
+            tuple[
+                Literal["nv12", "rgb", "bgr"],
+                tuple[int, int, int, int],
+                tuple[int, int],
+            ]
+        ] = [
+            ("nv12", (16, 8, 32, 24), (-1, -1)),
+            ("rgb", (0, 0, 0, 0), (320, 240)),
+            ("rgb", (64, 0, 64, 0), (224, 224)),
+            ("nv12", (0, 0, 0, 0), (1280, 720)),
+            ("bgr", (0, 0, 0, 0), (-1, -1)),
+        ]
+        with spdl.io.cuda_decoders(cfg, num_lanes=1) as decoders:
+            for pix_fmt, (left, top, right, bottom), (width, height) in cases:
+                kwargs = {
+                    "crop_left": left,
+                    "crop_top": top,
+                    "crop_right": right,
+                    "crop_bottom": bottom,
+                    "scale_width": width,
+                    "scale_height": height,
+                }
+                with self.subTest(pix_fmt=pix_fmt, **kwargs):
+                    hyp = spdl.io.to_torch(
+                        decoders.decode(
+                            self._demux(2),
+                            pix_fmt=pix_fmt,
+                            crop_left=left,
+                            crop_top=top,
+                            crop_right=right,
+                            crop_bottom=bottom,
+                            scale_width=width,
+                            scale_height=height,
+                        )
+                    ).cpu()
+                    packets = self._demux(2)
+                    if pix_fmt == "nv12":
+                        assert packets.codec is not None
+                        ref_buffer = spdl.io.nvdec_decoder(
+                            cfg,
+                            packets.codec,
+                            use_cache=False,
+                            crop_left=left,
+                            crop_top=top,
+                            crop_right=right,
+                            crop_bottom=bottom,
+                            scale_width=width,
+                            scale_height=height,
+                        ).decode_packets(packets)
+                    else:
+                        ref_buffer = spdl.io.decode_packets_nvdec(
+                            packets,
+                            device_config=cfg,
+                            pix_fmt=pix_fmt,
+                            crop_left=left,
+                            crop_top=top,
+                            crop_right=right,
+                            crop_bottom=bottom,
+                            scale_width=width,
+                            scale_height=height,
+                        )
+                    ref = spdl.io.to_torch(ref_buffer).cpu()
+                    torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+
+    def test_crop_and_scale_errors(self) -> None:
+        """Invalid crop or scale fails the clip with ValueError, and only that clip."""
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            with self.assertRaises(ValueError):
+                decoders.decode(self._demux(2), crop_left=-1)
+            with self.assertRaises(ValueError):
+                decoders.decode(self._demux(2), crop_left=320, crop_right=320)
+            with self.assertRaises(ValueError):
+                decoders.decode(self._demux(2), scale_width=321)
+            with self.assertRaises(ValueError):
+                decoders.decode(self._demux(2), scale_height=0)
+            buffer = decoders.decode(self._demux(2), scale_width=320, scale_height=240)
+        self.assertEqual(buffer.__cuda_array_interface__["shape"], (25, 360, 320))
+
     def test_dlpack(self) -> None:
         """The result is exported through DLPack, ordered by its ready event."""
         with spdl.io.cuda_decoders(_cuda_config()) as decoders:
@@ -498,7 +581,9 @@ class TestCudaDecoders(unittest.TestCase):
             # The completion queue of an event loop that does not run, so that
             # the test drains it.
             queue = decoders._loops.get(loop).queue
-            future = decoders._native.decode_future(self._demux(0), "nv12", queue, [])
+            future = decoders._native.decode_future(
+                self._demux(0), "nv12", queue, [], (0, 0, 0, 0), -1, -1
+            )
             first = future.result()
             drained = []
             deadline = time.monotonic() + 60

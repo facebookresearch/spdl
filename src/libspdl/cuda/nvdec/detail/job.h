@@ -12,6 +12,7 @@
 #include <libspdl/core/packets.h>
 #include <libspdl/cuda/buffer.h>
 #include <libspdl/cuda/nvdec/decoder.h>
+#include <libspdl/cuda/types.h>
 
 #include "libspdl/cuda/detail/event.h"
 
@@ -52,6 +53,10 @@ struct DecodeJob {
   // The frames of the time window to output (strictly increasing); all if
   // empty.
   std::vector<int64_t> frame_indices;
+  // Crop and scale of the output; see `CudaDecodeOptions`.
+  CropArea crop{};
+  int scale_width = -1;
+  int scale_height = -1;
   // When the job entered the queue of the lanes.
   std::chrono::steady_clock::time_point queued_at{};
 

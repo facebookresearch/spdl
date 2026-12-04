@@ -57,6 +57,23 @@ struct CudaDecodersOptions {
   std::optional<int> num_lanes{};
 };
 
+/// How `CudaDecoders` decodes one clip.
+struct CudaDecodeOptions {
+  /// Pixel format of the output.
+  NvDecOutputFormat format = NvDecOutputFormat::NV12;
+  /// If not empty, only these frames of the time window (indices from its
+  /// first frame, non-negative and strictly increasing) are output; the other
+  /// frames are decoded but not mapped, converted or copied. An index beyond
+  /// the frames of the window fails the clip.
+  std::vector<int64_t> frame_indices{};
+  /// Pixels removed from each side of the frame, before scaling.
+  CropArea crop{};
+  /// Size of the output frames, after cropping. Must be even. -1 keeps the
+  /// cropped size.
+  int scale_width = -1;
+  int scale_height = -1;
+};
+
 /// The result of one clip submitted to `CudaDecoders`.
 ///
 /// Completed by a lane thread without involving the caller, so it can be
@@ -99,25 +116,20 @@ class CudaDecoders {
   ///
   /// @param packets Video packets of the clip. H.264 and HEVC must be in
   /// Annex B format.
-  /// @param format Pixel format of the output.
+  /// @param options Output format, frame selection, crop and scale. Invalid
+  /// options fail the clip with `std::invalid_argument`.
   /// @param queue If given, the future's ID is pushed to it on completion.
-  /// @param frame_indices If not empty, only these frames of the time window
-  /// (indices from its first frame, non-negative and strictly increasing) are
-  /// output; the other frames are decoded but not mapped, converted or
-  /// copied. An index beyond the frames of the window fails the clip.
   CudaFuture decode_future(
       spdl::core::VideoPacketsPtr packets,
-      NvDecOutputFormat format = NvDecOutputFormat::NV12,
-      const spdl::core::CompletionQueue* queue = nullptr,
-      std::vector<int64_t> frame_indices = {});
+      CudaDecodeOptions options = {},
+      const spdl::core::CompletionQueue* queue = nullptr);
 
   /// Decode one clip and wait for it. Same as
   /// `get_frames(decode_future(...))`,
   /// including the stream ordering of the result. Rethrows the clip's error.
   CUDABuffer decode(
       spdl::core::VideoPacketsPtr packets,
-      NvDecOutputFormat format = NvDecOutputFormat::NV12,
-      std::vector<int64_t> frame_indices = {});
+      CudaDecodeOptions options = {});
 
   /// Whether the GPU can decode the stream.
   bool supports(const spdl::core::VideoCodec& codec);

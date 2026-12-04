@@ -159,6 +159,12 @@ class CudaDecoders:
         *,
         pix_fmt: PixFmt = "nv12",
         frame_indices: Sequence[int] | None = None,
+        crop_left: int = 0,
+        crop_top: int = 0,
+        crop_right: int = 0,
+        crop_bottom: int = 0,
+        scale_width: int = -1,
+        scale_height: int = -1,
     ) -> CUDABuffer:
         """Decode one clip and wait for it.
 
@@ -191,15 +197,25 @@ class CudaDecoders:
                 or copied. When a clip samples a few of its frames (e.g. 16 of
                 64 for training), this saves GPU work and CUDA calls, and the
                 output holds only ``len(frame_indices)`` frames.
+            crop_left, crop_top, crop_right, crop_bottom: Pixels removed from
+                each side of the frame by the decoder, before scaling.
+            scale_width, scale_height: Size of the output frames, after
+                cropping, resized by the decoder. Must be even. ``-1`` keeps
+                the cropped size. The output shapes of ``pix_fmt`` use this
+                size.
+
+                Crop and scale are chosen per clip, like ``pix_fmt``, and
+                match those of :py:func:`decode_packets_nvdec`.
 
         Returns:
             The decoded frames.
 
         Raises:
             NvDecUnsupportedStreamError: The GPU does not support the stream.
-            ValueError: The packets are not in Annex B format, or
+            ValueError: The packets are not in Annex B format,
                 ``frame_indices`` is empty, negative or not strictly
-                increasing.
+                increasing, the crop is negative or leaves no pixels, or the
+                scale is not positive and even.
             RuntimeError: Decoding failed, e.g. an index in ``frame_indices``
                 is beyond the frames of the time window.
 
@@ -208,7 +224,14 @@ class CudaDecoders:
         default stream (the default of :py:func:`cuda_config`), it is the one of
         the thread that receives the result.
         """
-        return self._native.decode(packets, pix_fmt, _indices(frame_indices))
+        return self._native.decode(
+            packets,
+            pix_fmt,
+            _indices(frame_indices),
+            (crop_left, crop_top, crop_right, crop_bottom),
+            scale_width,
+            scale_height,
+        )
 
     def decode_future(
         self,
@@ -216,6 +239,12 @@ class CudaDecoders:
         *,
         pix_fmt: PixFmt = "nv12",
         frame_indices: Sequence[int] | None = None,
+        crop_left: int = 0,
+        crop_top: int = 0,
+        crop_right: int = 0,
+        crop_bottom: int = 0,
+        scale_width: int = -1,
+        scale_height: int = -1,
     ) -> _NativeFuture[CUDABuffer]:
         """Like :py:meth:`decode`, but return a future without waiting.
 
@@ -226,6 +255,8 @@ class CudaDecoders:
             packets: See :py:meth:`decode`.
             pix_fmt: See :py:meth:`decode`.
             frame_indices: See :py:meth:`decode`.
+            crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
+            scale_width, scale_height: See :py:meth:`decode`.
 
         Returns:
             The future of the clip. It implements
@@ -239,7 +270,13 @@ class CudaDecoders:
             :py:meth:`decode`.
         """
         return self._native.decode_future(
-            packets, pix_fmt, None, _indices(frame_indices)
+            packets,
+            pix_fmt,
+            None,
+            _indices(frame_indices),
+            (crop_left, crop_top, crop_right, crop_bottom),
+            scale_width,
+            scale_height,
         )
 
     def decode_async(
@@ -248,6 +285,12 @@ class CudaDecoders:
         *,
         pix_fmt: PixFmt = "nv12",
         frame_indices: Sequence[int] | None = None,
+        crop_left: int = 0,
+        crop_top: int = 0,
+        crop_right: int = 0,
+        crop_bottom: int = 0,
+        scale_width: int = -1,
+        scale_height: int = -1,
     ) -> asyncio.Future[CUDABuffer]:
         """Like :py:meth:`decode`, but return an asyncio future.
 
@@ -266,13 +309,18 @@ class CudaDecoders:
             packets: See :py:meth:`decode`.
             pix_fmt: See :py:meth:`decode`.
             frame_indices: See :py:meth:`decode`.
+            crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
+            scale_width, scale_height: See :py:meth:`decode`.
 
         Returns:
             An awaitable future of the decoded frames.
         """
         indices = _indices(frame_indices)
+        crop = (crop_left, crop_top, crop_right, crop_bottom)
         return self._loops.submit(
-            lambda queue: self._native.decode_future(packets, pix_fmt, queue, indices)
+            lambda queue: self._native.decode_future(
+                packets, pix_fmt, queue, indices, crop, scale_width, scale_height
+            )
         )
 
     def supports(self, codec: VideoCodec) -> bool:
