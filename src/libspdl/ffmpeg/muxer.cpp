@@ -15,6 +15,9 @@
 
 #include <fmt/format.h>
 
+#include <iterator>
+#include <string_view>
+
 namespace spdl::core {
 
 Muxer::Muxer(const std::string& uri, const std::optional<std::string>& muxer)
@@ -57,7 +60,7 @@ void Muxer::open(const std::optional<OptionDict>& muxer_config) {
 }
 
 namespace {
-std::string to_str(MediaType media) {
+constexpr std::string_view to_str(MediaType media) {
   switch (media) {
     case MediaType::Audio:
       return "audio";
@@ -74,9 +77,9 @@ std::string to_str(MediaType media) {
 template <MediaType media>
   requires TemporalMedia<media>
 void Muxer::write(int i, Packets<media>& packets) {
-  if (i < 0 || i >= (int)types_.size()) {
+  if (i < 0 || i >= std::ssize(types_)) {
     SPDL_FAIL(
-        fmt::format("Index {} is out of range (0, {}]", i, types_.size()));
+        fmt::format("Index {} is out of range [0, {})", i, types_.size()));
   }
   if (types_.at(i) != media) {
     SPDL_FAIL(
