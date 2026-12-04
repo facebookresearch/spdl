@@ -149,6 +149,8 @@ In practice:
   number of ``NvDecDecoder`` threads. The shared pool needs fewer decoders when clips vary, and queued
   clips hold their outputs, so more clips in flight than lanes add memory without adding throughput.
 
+The design behind these characteristics is described in :doc:`../notes/gpu_video_decoding`.
+
 Hardware-Accelerated Resize and Crop
 -------------------------------------
 
