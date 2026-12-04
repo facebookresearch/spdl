@@ -12,8 +12,6 @@
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
 
-#include <glog/logging.h>
-
 #include <mutex>
 
 namespace spdl::cuda {
@@ -28,7 +26,7 @@ size_t prod(const std::vector<size_t>& shape) {
 
 std::once_flag WARN_LEGACY_DEFAULT_STREAM_FLAG;
 void warn_legacy_default_stream() noexcept {
-  LOG(WARNING)
+  SPDL_LOG(WARNING)
       << "The CPUStorage is page-locked (pinned), but the legacy default CUDA stream (0) is used. "
          "This is likely not what you intend. "
          "Please use a non-default CUDA stream to overlap the data transfer with kernel execution.";

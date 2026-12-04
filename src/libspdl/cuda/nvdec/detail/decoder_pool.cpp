@@ -14,8 +14,6 @@
 #include "libspdl/cuda/detail/utils.h"
 #include "libspdl/cuda/nvdec/detail/utils.h"
 
-#include <glog/logging.h>
-
 #include <algorithm>
 #include <chrono>
 
@@ -36,8 +34,8 @@ DeviceState::DeviceState(int device_index) : device_index_(device_index) {
 DeviceState::~DeviceState() {
   if (auto status = cuDevicePrimaryCtxRelease(device_);
       status != CUDA_SUCCESS) {
-    LOG(WARNING) << "Failed to release the primary context ("
-                 << get_error_name(status) << ")";
+    SPDL_LOG(WARNING) << "Failed to release the primary context ("
+                      << get_error_name(status) << ")";
   }
 }
 
@@ -90,8 +88,8 @@ void Destroyer::push(PooledDecoder decoder) {
 
 void Destroyer::run() {
   if (auto status = cuCtxSetCurrent(ctx_); status != CUDA_SUCCESS) {
-    LOG(ERROR) << "Failed to set the CUDA context of the NVDEC decoder "
-               << "destroyer (" << get_error_name(status) << ")";
+    SPDL_LOG(ERROR) << "Failed to set the CUDA context of the NVDEC decoder "
+                    << "destroyer (" << get_error_name(status) << ")";
   }
   while (true) {
     PooledDecoder decoder;

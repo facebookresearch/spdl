@@ -11,8 +11,6 @@
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 
-#include <glog/logging.h>
-
 #include <exception>
 #include <mutex>
 #include <set>
@@ -43,8 +41,8 @@ void nvjpeg_state_deleter::operator()(nvjpegJpegState* p) const noexcept {
   if (p) {
     const auto status = destroy(p);
     if (status != NVJPEG_STATUS_SUCCESS) {
-      LOG(WARNING) << "Failed to destroy nvjpeg state: "
-                   << detail::to_string(status);
+      SPDL_LOG(WARNING) << "Failed to destroy nvjpeg state: "
+                        << detail::to_string(status);
     }
   }
 }
@@ -242,7 +240,7 @@ CUDAStreamSyncOnExceptionGuard::~CUDAStreamSyncOnExceptionGuard() noexcept {
     // report this secondary cleanup failure without terminating the process.
     if (const cudaError_t status = synchronize_(stream);
         status != cudaSuccess) {
-      LOG(ERROR)
+      SPDL_LOG(ERROR)
           << "Failed to synchronize CUDA stream during exception cleanup ("
           << cudaGetErrorName(status) << ": " << cudaGetErrorString(status)
           << ").";

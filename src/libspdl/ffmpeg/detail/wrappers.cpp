@@ -8,6 +8,7 @@
 
 #include "libspdl/ffmpeg/detail/wrappers.h"
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/logging.h"
@@ -39,7 +40,7 @@ int close_output_io(AVFormatContext* format_ctx) noexcept {
 
 void AVFormatOutputContextDeleter::operator()(AVFormatContext* p) {
   if (const int error = close_output_io(p); error < 0) [[unlikely]] {
-    LOG(WARNING) << av_error(
+    SPDL_LOG(WARNING) << av_error(
         error, "Failed to close output I/O during cleanup.");
   }
   avformat_free_context(p);
@@ -110,8 +111,6 @@ OptionDict parse_dict(const AVDictionary* metadata) {
 
 #ifdef SPDL_DEBUG_REFCOUNT
 
-#include <glog/logging.h>
-
 extern "C" {
 #include <stdatomic.h>
 struct AVBuffer {
@@ -132,7 +131,7 @@ void debug_log_avframe_refcount(AVFrame* p) {
       break;
     }
     auto buf = p->buf[i]->buffer;
-    VLOG(5) << detail::format(
+    SPDL_VLOG(5) << detail::format(
         "Refcount {}: {} ({} -> {})",
         i,
         buf->refcount,
@@ -143,7 +142,7 @@ void debug_log_avframe_refcount(AVFrame* p) {
 
 void debug_log_avpacket_refcount(AVPacket* p) {
   auto buf = p->buf->buffer;
-  LOG(INFO) << detail::format(
+  SPDL_LOG(INFO) << detail::format(
       "Refcount: {} ({})", buf->refcount, (void*)(buf->data));
 }
 } // namespace spdl::core::detail

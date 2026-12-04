@@ -7,6 +7,7 @@
  */
 
 #include "libspdl/ffmpeg/detail/decoder.h"
+#include "libspdl/core/detail/logging.h"
 
 #include <libspdl/core/rational_utils.h>
 #include <libspdl/ffmpeg/utils.h>
@@ -16,8 +17,6 @@
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
-
-#include <glog/logging.h>
 
 namespace spdl::core::detail {
 namespace {
@@ -38,7 +37,7 @@ Generator<AVFramePtr> _decode_packet(
     AVCodecContextPtr& codec_ctx,
     AVPacket* packet,
     bool flush_null) {
-  VLOG(9)
+  SPDL_VLOG(9)
       << ((!packet) ? detail::format(" -- flush decoder")
                     : detail::format(
                           "{:21s} {:.3f} ({})",
@@ -53,7 +52,7 @@ Generator<AVFramePtr> _decode_packet(
     errnum = avcodec_send_packet(codec_ctx.get(), packet);
   }
   if (errnum < 0) {
-    LOG(WARNING) << av_error(errnum, "Failed to pass a frame to decoder.");
+    SPDL_LOG(WARNING) << av_error(errnum, "Failed to pass a frame to decoder.");
     co_return;
   }
 
@@ -76,11 +75,11 @@ Generator<AVFramePtr> _decode_packet(
       }
       default: {
         if (errnum < 0) {
-          LOG(WARNING) << av_error(errnum, "Failed to decode a packet.");
+          SPDL_LOG(WARNING) << av_error(errnum, "Failed to decode a packet.");
           co_return;
         }
 
-        VLOG(9) << detail::format(
+        SPDL_VLOG(9) << detail::format(
             "{:21s} {:.3f} ({})",
             " --- raw frame:",
             TS(frame, codec_ctx->pkt_timebase),

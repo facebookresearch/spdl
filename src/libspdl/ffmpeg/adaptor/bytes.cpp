@@ -9,10 +9,9 @@
 #include <libspdl/ffmpeg/adaptor.h>
 
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 #include "libspdl/ffmpeg/detail/bytes.h"
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
-
-#include <glog/logging.h>
 
 #include <cerrno>
 #include <limits>
@@ -51,7 +50,7 @@ int64_t seek_bytes(size_t size, size_t& position, int64_t offset, int whence) {
       base = signed_size;
       break;
     default:
-      LOG(ERROR) << "Unexpected whence value was found: " << whence;
+      SPDL_LOG(ERROR) << "Unexpected whence value was found: " << whence;
       return AVERROR(EINVAL);
   }
 

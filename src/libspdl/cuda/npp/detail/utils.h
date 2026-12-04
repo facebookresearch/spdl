@@ -10,8 +10,8 @@
 
 #include <nppdefs.h>
 
-#include <glog/logging.h>
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 
 #include <cstdint>
 

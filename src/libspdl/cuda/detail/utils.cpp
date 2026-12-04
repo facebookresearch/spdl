@@ -7,9 +7,8 @@
  */
 
 #include "libspdl/cuda/detail/utils.h"
+#include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
-
-#include <glog/logging.h>
 
 #include <mutex>
 #include <shared_mutex>
@@ -58,19 +57,19 @@ CUcontext get_cucontext(CUdevice device) {
     TRACE_EVENT("nvdec", "cuCtxGetCurrent");
     CHECK_CU(cuCtxGetCurrent(&ctx), "Failed to get the current CUDA context.");
     if (ctx) {
-      VLOG(5) << "Context found.";
+      SPDL_VLOG(5) << "Context found.";
       CUdevice dev;
       TRACE_EVENT("nvdec", "cuCtxGetDevice");
       CHECK_CU(
           cuCtxGetDevice(&dev),
           "Failed to get the device of the current CUDA context.");
       if (device == dev) {
-        VLOG(5) << "The current context is the same device.";
+        SPDL_VLOG(5) << "The current context is the same device.";
         CUCONTEXT_CACHE.emplace(device, ctx);
         return ctx;
       }
     }
-    VLOG(5) << "Context not found.";
+    SPDL_VLOG(5) << "Context not found.";
     // Context is not set or different device, create floating one.
     TRACE_EVENT("nvdec", "cuDevicePrimaryCtxRetain");
     CHECK_CU(
@@ -118,8 +117,8 @@ CUDAContextPushGuard::~CUDAContextPushGuard() noexcept {
     CUcontext popped_context = nullptr;
     const CUresult status = cuCtxPopCurrent(&popped_context);
     if (status != CUDA_SUCCESS) {
-      LOG_EVERY_N(WARNING, 100) << "Failed to pop the CUDA context ("
-                                << format_cuda_error(status) << ")";
+      SPDL_LOG_EVERY_N(WARNING, 100) << "Failed to pop the CUDA context ("
+                                     << format_cuda_error(status) << ")";
       return;
     }
     if (popped_context == context_) {
@@ -129,7 +128,7 @@ CUDAContextPushGuard::~CUDAContextPushGuard() noexcept {
     CUcontext restored_context = nullptr;
     const CUresult current_status = cuCtxGetCurrent(&restored_context);
     if (current_status != CUDA_SUCCESS) {
-      LOG_EVERY_N(WARNING, 100)
+      SPDL_LOG_EVERY_N(WARNING, 100)
           << "Failed to inspect the restored CUDA context ("
           << format_cuda_error(current_status) << ")";
       return;
@@ -138,7 +137,7 @@ CUDAContextPushGuard::~CUDAContextPushGuard() noexcept {
       return;
     }
 
-    LOG_EVERY_N(WARNING, 100)
+    SPDL_LOG_EVERY_N(WARNING, 100)
         << "CUDA context stack was not restored after guarded scope "
         << "(expected current=" << previous_context_
         << ", actual current=" << restored_context << ", pushed=" << context_

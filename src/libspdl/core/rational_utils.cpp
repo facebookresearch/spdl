@@ -8,7 +8,7 @@
 
 #include <libspdl/core/rational_utils.h>
 
-#include <glog/logging.h>
+#include "libspdl/core/detail/logging.h"
 
 #include <climits>
 #include <cstdlib>
@@ -109,8 +109,9 @@ Rational to_rational(int64_t val, const Rational tb) {
     // constraints.
     static bool warned_inexact_pts = false;
     if (!warned_inexact_pts) {
-      LOG(WARNING) << "PTS conversion was not exact during rational reduction; "
-                      "timestamp might be slightly inaccurate.";
+      SPDL_LOG(WARNING)
+          << "PTS conversion was not exact during rational reduction; "
+             "timestamp might be slightly inaccurate.";
       warned_inexact_pts = true;
     }
   }
@@ -125,7 +126,7 @@ Rational make_rational(const std::tuple<int64_t, int64_t>& val) {
     // constraints.
     static bool warned_inexact_pts = false;
     if (!warned_inexact_pts) {
-      LOG(WARNING)
+      SPDL_LOG(WARNING)
           << "Timestamp conversion was not exact during rational reduction; "
              "timestamp might be slightly inaccurate.";
       warned_inexact_pts = true;

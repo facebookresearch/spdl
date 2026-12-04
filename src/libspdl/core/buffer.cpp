@@ -11,8 +11,6 @@
 #include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 
-#include <glog/logging.h>
-
 namespace spdl::core {
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -46,7 +44,7 @@ CPUBufferPtr cpu_buffer(
     size_t depth,
     std::shared_ptr<CPUStorage> storage) {
   size_t size = depth * prod(shape);
-  VLOG(5) << detail::format(
+  SPDL_VLOG(5) << detail::format(
       "Allocating {} bytes. (shape: {}, elem: {})",
       size,
       detail::join(shape, ", "),

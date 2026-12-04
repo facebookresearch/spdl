@@ -17,8 +17,6 @@
 #include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 
-#include <glog/logging.h>
-
 #include <atomic>
 #include <cerrno>
 #include <system_error>
@@ -184,8 +182,8 @@ void CompletionQueue::push(uint64_t id) const {
   auto ret = write(s.write_fd, &one, sizeof(one));
   // EAGAIN means the descriptor is already readable, which is enough.
   if (ret < 0 && errno != EAGAIN) {
-    LOG(ERROR) << "Failed to signal a completion: "
-               << std::system_category().message(errno);
+    SPDL_LOG(ERROR) << "Failed to signal a completion: "
+                    << std::system_category().message(errno);
   }
 #endif
 }

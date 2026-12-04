@@ -18,8 +18,6 @@
 #include "libspdl/cuda/nvdec/detail/decoder.h"
 #include "libspdl/cuda/nvdec/detail/utils.h"
 
-#include <glog/logging.h>
-
 #include <sys/types.h>
 
 #include <algorithm>
@@ -172,7 +170,7 @@ inline RECON update_type(
       i1.enableHistogram != i2.enableHistogram ||
       // Exceeded the previous maximum width/height
       i1.ulMaxWidth < i2.ulWidth || i1.ulMaxHeight < i2.ulHeight) {
-    // VLOG(9) << "Recreating the decoder object.\n    "
+    // SPDL_VLOG(9) << "Recreating the decoder object.\n    "
     //            << detail::get_diff(i1, i2);
     return RECREATE;
   }
@@ -190,7 +188,7 @@ inline RECON update_type(
       i1.target_rect.bottom == i2.target_rect.bottom) {
     return RECON::RETAIN;
   }
-  // VLOG(9) << "Reconfiguring the decoder object.";
+  // SPDL_VLOG(9) << "Reconfiguring the decoder object.";
   return RECON::RECONFIGURE;
 }
 
@@ -220,7 +218,7 @@ inline void warn_if_error(CUvideodecoder decoder, int picture_index) {
   }
   if (CUDA_SUCCESS == result) {
     if (status.decodeStatus > cuvidDecodeStatus_Success) {
-      VLOG(9) << core::detail::format(
+      SPDL_VLOG(9) << core::detail::format(
           "{} (error code: {})",
           get_desc(status.decodeStatus),
           int(status.decodeStatus));
@@ -248,7 +246,7 @@ void NvDecDecoderCore::release_device_resources_in_context() noexcept {
   if (cu_ctx_) {
     const CUresult status = push_current_(cu_ctx_);
     if (status != CUDA_SUCCESS) {
-      LOG(WARNING) << core::detail::format(
+      SPDL_LOG(WARNING) << core::detail::format(
           "Failed to make the NVDEC context current during resource cleanup "
           "({}: {}); abandoning device resources to avoid cleanup under the wrong "
           "context",
@@ -263,7 +261,7 @@ void NvDecDecoderCore::release_device_resources_in_context() noexcept {
     CUcontext popped_context = nullptr;
     const CUresult status = cuCtxPopCurrent(&popped_context);
     if (status != CUDA_SUCCESS) {
-      LOG(WARNING) << core::detail::format(
+      SPDL_LOG(WARNING) << core::detail::format(
           "Failed to restore the CUDA context after NVDEC resource cleanup "
           "({}: {})",
           get_error_name(status),
@@ -367,7 +365,7 @@ void NvDecDecoderCore::init_decoder(
           if (status == CUDA_SUCCESS) {
             release_device_resources();
           } else {
-            LOG(WARNING) << core::detail::format(
+            SPDL_LOG(WARNING) << core::detail::format(
                 "Failed to make the replacement NVDEC context current during "
                 "initialization rollback ({}: {}); abandoning device resources",
                 get_error_name(status),
@@ -380,7 +378,7 @@ void NvDecDecoderCore::init_decoder(
         cu_ctx_ = nullptr;
         const CUresult status = cuCtxSetCurrent(calling_ctx);
         if (status != CUDA_SUCCESS) {
-          LOG(WARNING) << core::detail::format(
+          SPDL_LOG(WARNING) << core::detail::format(
               "Failed to restore the CUDA context after NVDEC initialization "
               "failed ({}: {})",
               get_error_name(status),
@@ -475,7 +473,7 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
   }
   TRACE_EVENT("nvdec", "NvDecDecoderCore::handle_video_sequence");
 
-  VLOG(9) << print(video_fmt);
+  SPDL_VLOG(9) << print(video_fmt);
 
   // Check if the input video is supported.
   CUVIDDECODECAPS caps = check_capacity(video_fmt, cap_cache_);
@@ -520,7 +518,7 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
       target_height_,
       options_.num_output_surfaces);
 
-  VLOG(5) << print(&new_decoder_param);
+  SPDL_VLOG(5) << print(&new_decoder_param);
 
   // Update decoder
   [&]() {
@@ -582,7 +580,7 @@ void NvDecDecoderCore::switch_parser(cudaVideoCodec codec) {
   }
   codec_ = codec;
   if (!next.parser) {
-    VLOG(9) << "initializing parser";
+    SPDL_VLOG(9) << "initializing parser";
     next.parser = get_parser(this, codec, options_.max_display_delay);
   }
   parser_ = std::move(next.parser);
@@ -623,8 +621,8 @@ int NvDecDecoderCore::handle_decode_picture(CUVIDPICPARAMS* pic_params) {
   }
   TRACE_EVENT("nvdec", "NvDecDecoderCore::handle_decode_picture");
 
-  // LOG(INFO) << "Received decoded pictures.";
-  // LOG(INFO) << print(pic_params);
+  // SPDL_LOG(INFO) << "Received decoded pictures.";
+  // SPDL_LOG(INFO) << print(pic_params);
   if (!decoder_) {
     SPDL_FAIL_INTERNAL("Decoder not initialized.");
   }
@@ -651,8 +649,8 @@ int NvDecDecoderCore::handle_display_picture(CUVIDPARSERDISPINFO* disp_info) {
   // * 0: fail
   // * >=1: success
 
-  // LOG(INFO) << "Received display pictures.";
-  // LOG(INFO) << print(disp_info);
+  // SPDL_LOG(INFO) << "Received display pictures.";
+  // SPDL_LOG(INFO) << print(disp_info);
 
   if (cb_disabled_) {
     return 1;
@@ -661,7 +659,7 @@ int NvDecDecoderCore::handle_display_picture(CUVIDPARSERDISPINFO* disp_info) {
 
   auto pts = to_rational(disp_info->timestamp, timebase_);
 
-  VLOG(9) << core::detail::format(
+  SPDL_VLOG(9) << core::detail::format(
       " --- Frame  PTS={:.3f} ({})", to_double(pts), disp_info->timestamp);
 
   if (time_window_) {
@@ -678,7 +676,7 @@ int NvDecDecoderCore::handle_display_picture(CUVIDPARSERDISPINFO* disp_info) {
   auto width = decoder_param_.ulTargetWidth;
   auto height = decoder_param_.ulTargetHeight;
 
-  VLOG(9) << core::detail::format("{} x {}", width, height);
+  SPDL_VLOG(9) << core::detail::format("{} x {}", width, height);
 
   if (decoder_param_.OutputFormat != cudaVideoSurfaceFormat_NV12) {
     SPDL_FAIL(
@@ -687,7 +685,7 @@ int NvDecDecoderCore::handle_display_picture(CUVIDPARSERDISPINFO* disp_info) {
             get_surface_format_name(decoder_param_.OutputFormat)));
   }
 
-  if (VLOG_IS_ON(9)) {
+  if (SPDL_VLOG_IS_ON(9)) {
     warn_if_error(decoder_.get(), disp_info->picture_index);
   }
 
@@ -733,7 +731,7 @@ int NvDecDecoderCore::handle_operating_point(CUVIDOPERATINGPOINTINFO*) {
   }
   TRACE_EVENT("nvdec", "NvDecDecoderCore::handle_operating_point");
 
-  // LOG(INFO) << "Received operating points.";
+  // SPDL_LOG(INFO) << "Received operating points.";
 
   // Not implemented yet.
   return 0;
@@ -748,15 +746,15 @@ int NvDecDecoderCore::handle_sei_msg(CUVIDSEIMESSAGEINFO*) {
     return 1;
   }
 
-  // LOG(INFO) << "Received SEI messages.";
-  // LOG(INFO) << print(msg_info);
+  // SPDL_LOG(INFO) << "Received SEI messages.";
+  // SPDL_LOG(INFO) << print(msg_info);
   return 0;
 }
 
 void NvDecDecoderCore::decode_packet(
     const spdl::core::RawPacketData& pkt,
     unsigned long flags) {
-  VLOG(9) << core::detail::format("pkt.pts {}:", pkt.pts);
+  SPDL_VLOG(9) << core::detail::format("pkt.pts {}:", pkt.pts);
   switch (codec_id_) {
     case spdl::core::CodecID::MPEG4: {
       // TODO: Add special handling par
@@ -807,8 +805,8 @@ void NvDecDecoderCore::abort_stream() noexcept {
     mapped_frames_.unmap_all();
     return;
   } catch (const std::exception& e) {
-    LOG(WARNING) << "Failed to reset the NVDEC decoder after an error. "
-                 << "Discarding its parser and decoder: " << e.what();
+    SPDL_LOG(WARNING) << "Failed to reset the NVDEC decoder after an error. "
+                      << "Discarding its parser and decoder: " << e.what();
   }
   // The state of the parser and decoder is unknown. Destroy them, so that the
   // next stream creates new ones. Cached ones of other formats are kept.

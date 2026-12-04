@@ -9,10 +9,9 @@
 #include <libspdl/cuda/storage.h>
 
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
-
-#include <glog/logging.h>
 
 namespace spdl::cuda {
 ////////////////////////////////////////////////////////////////////////////////
@@ -30,7 +29,7 @@ void* alloc_pinned(size_t s) {
 void dealloc_pinned(void* p) {
   auto status = cudaFreeHost(p);
   if (status != cudaSuccess) {
-    LOG(ERROR) << core::detail::format(
+    SPDL_LOG(ERROR) << core::detail::format(
         "Failed to free CUDA memory ({}: {})",
         cudaGetErrorName(status),
         cudaGetErrorString(status));
@@ -57,7 +56,7 @@ uintptr_t default_allocator(int size, int device, uintptr_t) {
 void default_deleter(uintptr_t data) {
   auto status = cudaFree((void*)data);
   if (status != cudaSuccess) {
-    LOG(ERROR) << core::detail::format(
+    SPDL_LOG(ERROR) << core::detail::format(
         "Failed to free CUDA memory ({}: {})",
         cudaGetErrorName(status),
         cudaGetErrorString(status));
@@ -95,7 +94,7 @@ CUDAStorage& CUDAStorage::operator=(CUDAStorage&& other) noexcept {
 CUDAStorage::~CUDAStorage() {
   if (data_) {
     TRACE_EVENT("decoding", "CUDAStorage::~CUDAStorage");
-    VLOG(9) << "Freeing CUDA memory " << data_;
+    SPDL_VLOG(9) << "Freeing CUDA memory " << data_;
     deleter_(reinterpret_cast<uintptr_t>(data_));
   }
 }

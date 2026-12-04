@@ -6,11 +6,11 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#include "libspdl/core/detail/logging.h"
 #include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
-#include <glog/logging.h>
 #include <gtest/gtest.h>
 
 extern "C" {
@@ -23,6 +23,7 @@ extern "C" {
 #include <cstdint>
 #include <filesystem>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <string>
@@ -31,6 +32,7 @@ extern "C" {
 namespace spdl::core::detail {
 namespace {
 
+#ifdef SPDL_USE_GLOG
 class ScopedWarningCapture final : public google::LogSink {
  public:
   ScopedWarningCapture() {
@@ -68,6 +70,35 @@ class ScopedWarningCapture final : public google::LogSink {
   std::mutex mutex_;
   std::vector<std::string> warnings_;
 };
+#else
+// Without glog, warnings are written to stderr.
+class ScopedWarningCapture final {
+  std::optional<std::string> captured_;
+
+ public:
+  ScopedWarningCapture() {
+    testing::internal::CaptureStderr();
+  }
+
+  ~ScopedWarningCapture() {
+    if (!captured_) {
+      testing::internal::GetCapturedStderr();
+    }
+  }
+
+  ScopedWarningCapture(const ScopedWarningCapture&) = delete;
+  ScopedWarningCapture& operator=(const ScopedWarningCapture&) = delete;
+  ScopedWarningCapture(ScopedWarningCapture&&) = delete;
+  ScopedWarningCapture& operator=(ScopedWarningCapture&&) = delete;
+
+  bool contains(const std::string& needle) {
+    if (!captured_) {
+      captured_ = testing::internal::GetCapturedStderr();
+    }
+    return captured_->find(needle) != std::string::npos;
+  }
+};
+#endif
 
 std::string get_temp_output_path(const std::string& filename) {
   // Copies of this binary can run concurrently and share TempDir(); with a

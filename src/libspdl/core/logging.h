@@ -14,7 +14,8 @@ namespace spdl::core {
 // Glog utilities
 //////////////////////////////////////////////////////////////////////////////////
 
-/// Initialize Google logging (glog).
+/// Initialize Google logging (glog). Does nothing when libspdl is built
+/// without glog.
 ///
 /// @param name Program name for logging.
 void init_glog(const char* name);

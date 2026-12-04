@@ -12,8 +12,6 @@
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 
-#include <glog/logging.h>
-
 #include <memory>
 #include <utility>
 
@@ -50,7 +48,7 @@ void TracingSession::init() {
 #ifdef SPDL_USE_TRACING
     detail::init_perfetto();
 #else
-    LOG(WARNING) << "Tracing is not enabled.";
+    SPDL_LOG(WARNING) << "Tracing is not enabled.";
 #endif
     return true;
   }();
