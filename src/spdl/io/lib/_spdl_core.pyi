@@ -111,7 +111,7 @@ class DecodersStats:
 
     @property
     def frames(self) -> int:
-        """Frames output."""
+        """Frames output (with ``frame_indices``, only the selected ones)."""
 
     @property
     def failed(self) -> int:

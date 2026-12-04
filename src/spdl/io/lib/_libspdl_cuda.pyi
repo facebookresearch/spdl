@@ -18,6 +18,9 @@ from typing import Annotated, overload
 from numpy.typing import NDArray
 
 import spdl.io.lib._spdl_core
+from spdl.io.lib._spdl_core import (
+    _CompletionQueue as _CompletionQueue
+)
 
 
 class CUDAConfig:
@@ -145,6 +148,14 @@ class NvDecDecoder:
           if codec.name in ("h264", "hevc"):
               packets = spdl.io.apply_bsf(packets, f"{codec.name}_mp4toannexb")
 
+    .. note::
+
+       To decode many clips, :py:func:`cuda_decoders` is easier to use: one
+       object per GPU manages the decoding threads and a shared decoder pool, and
+       destroys evicted decoders off the decoding path. With warm decoders, both
+       decode at the same speed for the same number of decoder threads. See
+       :ref:`cuda-decoders-vs-nvdec-decoder`.
+
     .. versionchanged:: 0.9.0
 
        - AV1 videos are decoded on GPUs whose NVDEC supports AV1.
@@ -158,6 +169,7 @@ class NvDecDecoder:
        - :py:func:`decode_packets_nvdec`: Decode video packets using NVDEC
        - :py:func:`streaming_load_video_nvdec`: Decode video frames in streaming fashion
        - :py:mod:`streaming_nvdec_decoding`: Tutorial for streaming video decode
+       - :py:func:`cuda_decoders`: Bulk decoding of many clips
     """
 
     def init_decoder(self, device_config: CUDAConfig, codec: spdl.io.lib._spdl_core.VideoCodec, *, crop_left: int = 0, crop_top: int = 0, crop_right: int = 0, crop_bottom: int = 0, scale_width: int = -1, scale_height: int = -1) -> None:
@@ -257,6 +269,9 @@ class CUDABufferIterator:
     def __next__(self) -> CUDABuffer: ...
 
 def make_nvdec_decoder() -> NvDecDecoder: ...
+
+class NvDecUnsupportedStreamError(RuntimeError):
+    pass
 
 @overload
 def decode_image_nvjpeg(data: memoryview, *, device_config: CUDAConfig, scale_width: int = -1, scale_height: int = -1, pix_fmt: str = 'rgb', sync: bool = True) -> CUDABuffer: ...
