@@ -7,6 +7,7 @@
 
 import logging
 import sys
+
 import spdl.io.utils
 
 
@@ -20,12 +21,19 @@ def check_nvdec() -> None:
     assert spdl.io.utils.built_with_nvcodec()
 
 
+def check_rocm() -> None:
+    print("Checking that SPDL is built with ROCm", flush=True)
+    assert spdl.io.utils.built_with_rocm()
+
+
 def main():
     logging.basicConfig(level=logging.DEBUG)
 
     check_cuda()
     if "nvdec" in sys.argv:
         check_nvdec()
+    if "rocm" in sys.argv:
+        check_rocm()
 
 
 if __name__ == "__main__":

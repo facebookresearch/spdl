@@ -39,6 +39,7 @@ from spdl.io.lib._spdl_core import (
     built_with_cuda as built_with_cuda,
     built_with_nvcodec as built_with_nvcodec,
     built_with_nvjpeg as built_with_nvjpeg,
+    built_with_rocm as built_with_rocm,
     cpu_storage as cpu_storage,
     init_glog as init_glog,
     init_tracing as init_tracing,
