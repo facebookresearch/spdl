@@ -23,6 +23,7 @@
 #include <sys/types.h>
 
 #include <algorithm>
+#include <type_traits>
 #include <utility>
 
 #define CLOCKRATE 1
@@ -53,6 +54,7 @@ class BoolRestorer {
 };
 
 template <typename F>
+  requires std::is_nothrow_invocable_v<F&>
 class ScopeExit {
   F callback_;
   bool active_{true};

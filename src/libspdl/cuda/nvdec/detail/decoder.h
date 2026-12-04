@@ -19,9 +19,11 @@
 #include <cuda.h>
 #include <nvcuvid.h>
 
+#include <concepts>
 #include <deque>
 #include <exception>
 #include <memory>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -212,6 +214,8 @@ class NvDecDecoderCore {
       NvDecOutputFormat format = NvDecOutputFormat::NV12);
 
   template <typename Callback>
+    requires std::invocable<Callback> &&
+      std::convertible_to<std::invoke_result_t<Callback>, int>
   int invoke_callback(Callback&& callback, int failure_result) noexcept {
     if (callback_error_) {
       return failure_result;
