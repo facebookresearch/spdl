@@ -40,7 +40,7 @@ std::optional<PacketsPtr<media>> Encoder<media>::flush() {
 
 template <MediaType media>
 int Encoder<media>::get_frame_size() const
-  requires(media == MediaType::Audio)
+  requires AudioMedia<media>
 {
   return pImpl_->get_frame_size();
 }

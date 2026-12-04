@@ -85,7 +85,7 @@ class Decoder {
   /// Set the frame buffer size for streaming decode.
   /// Effective only for video streaming decoding.
   void set_buffer_size(size_t num_frames)
-    requires(media == MediaType::Video);
+    requires VideoMedia<media>;
 
   /// Streaming decode packets and yield frames.
   ///
@@ -95,7 +95,7 @@ class Decoder {
   /// @return Generator that yields decoded frames.
   Generator<FramesPtr<media>> streaming_decode_packets(
       PacketsPtr<media> packets)
-    requires(media == MediaType::Video || media == MediaType::Audio);
+    requires TemporalMedia<media>;
 
   /// Flush the decoder and yield remaining frames.
   ///
@@ -104,7 +104,7 @@ class Decoder {
   ///
   /// @return Generator that yields remaining decoded frames.
   Generator<FramesPtr<media>> flush()
-    requires(media == MediaType::Video || media == MediaType::Audio);
+    requires TemporalMedia<media>;
 };
 
 /// Unique pointer to a Decoder instance.

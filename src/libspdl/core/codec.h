@@ -112,22 +112,22 @@ class Codec {
   /// Get the audio sample rate.
   /// @return Sample rate in Hz.
   int get_sample_rate() const
-    requires(media == MediaType::Audio);
+    requires AudioMedia<media>;
 
   /// Get the number of audio channels.
   /// @return Number of channels.
   int get_num_channels() const
-    requires(media == MediaType::Audio);
+    requires AudioMedia<media>;
 
   /// Get the audio sample format.
   /// @return Sample format as a string.
   std::string get_sample_fmt() const
-    requires(media == MediaType::Audio);
+    requires AudioMedia<media>;
 
   /// Get the audio channel layout.
   /// @return Channel layout as a string.
   std::string get_channel_layout() const
-    requires(media == MediaType::Audio);
+    requires AudioMedia<media>;
 
   ////////////////////////////////////////////////////////////////////////////////
   // Video/Image-specific getters
@@ -136,22 +136,22 @@ class Codec {
   /// Get the video/image width.
   /// @return Width in pixels.
   int get_width() const
-    requires(media == MediaType::Video || media == MediaType::Image);
+    requires VisualMedia<media>;
 
   /// Get the video/image height.
   /// @return Height in pixels.
   int get_height() const
-    requires(media == MediaType::Video || media == MediaType::Image);
+    requires VisualMedia<media>;
 
   /// Get the pixel format.
   /// @return Pixel format as a string.
   std::string get_pix_fmt() const
-    requires(media == MediaType::Video || media == MediaType::Image);
+    requires VisualMedia<media>;
 
   /// Get the sample aspect ratio.
   /// @return Sample aspect ratio as a rational number.
   Rational get_sample_aspect_ratio() const
-    requires(media == MediaType::Video || media == MediaType::Image);
+    requires VisualMedia<media>;
 };
 
 /// Audio codec type alias.

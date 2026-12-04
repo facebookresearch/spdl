@@ -654,7 +654,7 @@ PacketsPtr<media> EncoderImpl<media>::flush() {
 
 template <MediaType media>
 int EncoderImpl<media>::get_frame_size() const
-  requires(media == MediaType::Audio)
+  requires AudioMedia<media>
 {
   return codec_ctx_->frame_size;
 }

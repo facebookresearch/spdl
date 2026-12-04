@@ -46,6 +46,33 @@ enum class MediaType {
   Image ///< Image media type
 };
 
+/// @name Media type groups
+/// Constraints for operations that apply to some media types only, e.g.
+/// `int get_width() const requires VisualMedia<media>;`.
+/// @{
+
+/// Audio.
+template <MediaType media>
+concept AudioMedia = media == MediaType::Audio;
+
+/// Video.
+template <MediaType media>
+concept VideoMedia = media == MediaType::Video;
+
+/// Image.
+template <MediaType media>
+concept ImageMedia = media == MediaType::Image;
+
+/// Video or image: media with pixels (width, height, pixel format).
+template <MediaType media>
+concept VisualMedia = VideoMedia<media> || ImageMedia<media>;
+
+/// Audio or video: media with a timeline (streaming decode, flush).
+template <MediaType media>
+concept TemporalMedia = AudioMedia<media> || VideoMedia<media>;
+
+/// @}
+
 /// Configuration for demuxing operations.
 struct DemuxConfig {
   /// Optional format name to force a specific demuxer.
