@@ -40,6 +40,7 @@ _SPDL_USE_FFMPEG_VERSION = os.environ.get("SPDL_USE_FFMPEG_VERSION", "all")
 _SPDL_USE_NVCODEC = _env("SPDL_USE_NVCODEC")
 _SPDL_USE_NVJPEG = _env("SPDL_USE_NVJPEG")
 _SPDL_USE_CUDA = _env("SPDL_USE_CUDA", _SPDL_USE_NVCODEC or _SPDL_USE_NVJPEG)
+_SPDL_USE_ROCM = _env("SPDL_USE_ROCM")
 
 
 def _is_gil_enabled():
@@ -61,6 +62,13 @@ def _get_ext_modules():
     ]
     if _SPDL_USE_CUDA:
         ext_modules.append(Extension("spdl.io.lib.libspdl_cuda", sources=[]))
+    if _SPDL_USE_ROCM:
+        ext_modules.extend(
+            [
+                Extension("spdl.io.lib.libspdl_rocm", sources=[]),
+                Extension("spdl.io.lib._spdl_rocm", sources=[]),
+            ]
+        )
     for v in ["4", "5", "6", "7", "8"]:
         if _SPDL_USE_FFMPEG_VERSION == "all" or _SPDL_USE_FFMPEG_VERSION == v:
             ext_modules.extend(
@@ -131,6 +139,12 @@ def _get_cmake_commands(build_dir, install_dir, debug):
             f"-DSPDL_USE_NVCODEC={_b(_SPDL_USE_NVCODEC)}",
             f"-DSPDL_USE_NVJPEG={_b(_SPDL_USE_NVJPEG)}",
             f"-DSPDL_USE_NPPI={_b(_env('SPDL_USE_NPPI'))}",
+            f"-DSPDL_USE_ROCM={_b(_SPDL_USE_ROCM)}",
+            *(
+                [f"-DSPDL_ROCM_ARCHS={os.environ['SPDL_ROCM_ARCHS']}"]
+                if "SPDL_ROCM_ARCHS" in os.environ
+                else []
+            ),
             f"-DSPDL_LINK_STATIC_NVJPEG={_b(_env('SPDL_LINK_STATIC_NVJPEG'))}",
             f"-DSPDL_USE_FFMPEG_VERSION={_SPDL_USE_FFMPEG_VERSION}",
             f"-DSPDL_DEBUG_REFCOUNT={_b(_env('SPDL_DEBUG_REFCOUNT'))}",
