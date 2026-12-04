@@ -7,6 +7,7 @@
  */
 
 #include <libspdl/core/packets.h>
+#include <libspdl/core/rational_utils.h>
 #include <libspdl/ffmpeg/packet_utils.h>
 
 #include "libspdl/ffmpeg/detail/containers.h"
@@ -108,8 +109,7 @@ TEST(PacketsTest, ExtractionPreservesDecodeMetadata) {
   EXPECT_EQ(packets->id, 42);
   EXPECT_EQ(packets->src, "memory://video");
   EXPECT_EQ(packets->stream_index, 7);
-  EXPECT_EQ(packets->time_base.num, 1);
-  EXPECT_EQ(packets->time_base.den, 90'000);
+  EXPECT_EQ(packets->time_base, (Rational{1, 90'000}));
   EXPECT_FALSE(packets->timestamp.has_value());
 }
 

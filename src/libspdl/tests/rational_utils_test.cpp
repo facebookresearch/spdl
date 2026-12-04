@@ -85,8 +85,7 @@ TEST(RationalUtilsTest, ToRationalBasic) {
   Rational result = to_rational(val, time_base);
 
   // Result should be 5/1 (5 seconds)
-  EXPECT_EQ(result.num, 5);
-  EXPECT_EQ(result.den, 1);
+  EXPECT_EQ(result, (Rational{5, 1}));
 }
 
 TEST(RationalUtilsTest, ToRationalWithReduction) {
@@ -96,8 +95,7 @@ TEST(RationalUtilsTest, ToRationalWithReduction) {
   Rational result = to_rational(val, time_base);
 
   // Result should be reduced to 2/1 (2 seconds)
-  EXPECT_EQ(result.num, 2);
-  EXPECT_EQ(result.den, 1);
+  EXPECT_EQ(result, (Rational{2, 1}));
 }
 
 TEST(RationalUtilsTest, ToRationalWithLargeValue) {
@@ -140,10 +138,7 @@ TEST(RationalUtilsTest, ToRationalNegativeValue) {
   Rational result = to_rational(val, time_base);
 
   // Result should be -5/1
-  EXPECT_LT(result.num, 0);
-  EXPECT_GT(result.den, 0);
-  EXPECT_EQ(result.num, -5);
-  EXPECT_EQ(result.den, 1);
+  EXPECT_EQ(result, (Rational{-5, 1}));
 }
 
 // The reduction and comparison are implemented without FFmpeg, so check that

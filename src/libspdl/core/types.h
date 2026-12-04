@@ -31,6 +31,9 @@ using OptionDict = std::map<std::string, std::string>;
 struct Rational {
   int num; ///< Numerator
   int den; ///< Denominator
+
+  /// Compare numerators and denominators, so 1/2 != 2/4.
+  bool operator==(const Rational&) const = default;
 };
 
 /// Time window specified as a tuple of two Rational values (start, end).

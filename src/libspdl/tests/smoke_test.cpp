@@ -7,6 +7,7 @@
  */
 
 #include <libspdl/core/packets.h>
+#include <libspdl/core/rational_utils.h>
 #include <libspdl/core/types.h>
 #include <libspdl/ffmpeg/conversion.h>
 #include <libspdl/ffmpeg/decoder.h>
@@ -330,8 +331,7 @@ TEST(SmokeTest, ConfigInitialization) {
   EXPECT_EQ(video_encode_cfg.height, 1080);
   EXPECT_EQ(video_encode_cfg.width, 1920);
   EXPECT_EQ(video_encode_cfg.pix_fmt.value(), "yuv420p");
-  EXPECT_EQ(video_encode_cfg.frame_rate.value().num, 30);
-  EXPECT_EQ(video_encode_cfg.frame_rate.value().den, 1);
+  EXPECT_EQ(video_encode_cfg.frame_rate, (Rational{30, 1}));
   EXPECT_EQ(video_encode_cfg.bit_rate, 5000000);
   EXPECT_EQ(video_encode_cfg.compression_level, 6);
   EXPECT_EQ(video_encode_cfg.qscale, 23);
