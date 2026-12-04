@@ -96,6 +96,8 @@ class CudaDecoders {
   std::shared_ptr<detail::CudaDecodersImpl> impl_;
 
  public:
+  using Options = CudaDecodeOptions;
+
   CudaDecoders(const CUDAConfig& config, const CudaDecodersOptions& options);
   CudaDecoders(const CudaDecoders&) = delete;
   CudaDecoders& operator=(const CudaDecoders&) = delete;

@@ -12,6 +12,8 @@
 #include <libspdl/core/packets.h>
 #include <libspdl/cuda/nvdec/decoders.h>
 
+#include "spdl/io/lib/async_decoders/bind.h"
+
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
@@ -75,166 +77,61 @@ CudaDecodeOptions to_options(
       .scale_height = scale_height};
 }
 
-// Wait with the GIL released. Raise TimeoutError if not done in time.
-void wait_or_raise(const CudaFuture& future, std::optional<double> timeout) {
-  bool done;
-  {
-    nb::gil_scoped_release release;
-    done = future.wait(timeout);
-  }
-  if (!done) {
-    PyErr_SetString(PyExc_TimeoutError, "The clip is not decoded yet.");
-    throw nb::python_error();
-  }
-}
 } // namespace
 
 void register_cuda_decoders(nb::module_& m) {
   nb::exception<NvDecUnsupportedStreamError>(
       m, "NvDecUnsupportedStreamError", PyExc_RuntimeError);
 
-  nb::class_<CudaFuture>(
-      m,
-      "_CudaFuture",
-      "The result of one clip, completed by a lane without the GIL.\n\n"
-      "Implements ``result``, ``exception`` and ``done`` of "
-      ":py:class:`concurrent.futures.Future`.")
-      .def(
-          "result",
-          [](const CudaFuture& self,
-             std::optional<double> timeout) -> CUDABuffer {
-            wait_or_raise(self, timeout);
-            nb::gil_scoped_release release;
-            return get_frames(self);
-          },
-          nb::arg("timeout") = nb::none(),
-          "Wait for the clip and return its frames, or raise its error. "
-          "Raise ``TimeoutError`` if it is not decoded within ``timeout`` "
-          "seconds.")
-      .def(
-          "exception",
-          // `timeout` is taken as a handle: with `std::optional<double>`
-          // next to `nb::handle self`, GCC reports a false
-          // `-Wmaybe-uninitialized` in the argument caster.
-          [](nb::handle self, nb::handle timeout) -> nb::object {
-            const auto& future = nb::cast<const CudaFuture&>(self);
-            wait_or_raise(
-                future,
-                timeout.is_none()
-                    ? std::nullopt
-                    : std::optional<double>{nb::cast<double>(timeout)});
-            if (!future.exception()) {
-              return nb::none();
-            }
-            // Raise through `result` to get the translated Python exception.
-            try {
-              self.attr("result")();
-            } catch (nb::python_error& e) {
-              return nb::borrow(e.value());
-            }
-            return nb::none();
-          },
-          nb::arg("timeout") = nb::none(),
-          "Wait for the clip and return its error, or ``None`` if it "
-          "succeeded. Raise ``TimeoutError`` if it is not decoded within "
-          "``timeout`` seconds.")
-      .def(
-          "done",
-          &CudaFuture::done,
-          "Return whether the clip has been decoded (or has failed).")
-      .def_prop_ro("id", &CudaFuture::id);
+  spdl::async_decoders::bind_future<CUDABuffer>(m, "_CudaFuture", &get_frames);
 
-  nb::class_<CudaDecoders>(
-      m, "_CudaDecoders", "The native implementation of `CudaDecoders`.")
+  nb::class_<CudaDecodeOptions>(
+      m, "_CudaDecodeOptions", "Per-clip options of `CudaDecoders`.")
       .def(
           "__init__",
-          [](CudaDecoders* self,
-             const CUDAConfig& device_config,
-             unsigned int frames_in_flight,
-             std::vector<std::pair<int, int>> size_buckets,
-             std::optional<size_t> max_memory_bytes,
-             std::optional<int> num_lanes) {
-            new (self) CudaDecoders(
-                device_config,
-                CudaDecodersOptions{
-                    .frames_in_flight = frames_in_flight,
-                    .size_buckets = std::move(size_buckets),
-                    .max_memory_bytes = max_memory_bytes,
-                    .num_lanes = num_lanes});
-          },
-          nb::arg("device_config"),
-          nb::arg("frames_in_flight"),
-          nb::arg("size_buckets"),
-          nb::arg("max_memory_bytes").none(),
-          nb::arg("num_lanes").none())
-      .def(
-          "start",
-          &CudaDecoders::start,
-          nb::call_guard<nb::gil_scoped_release>())
-      .def(
-          "decode",
-          [](CudaDecoders& self,
-             spdl::core::VideoPacketsPtr packets,
+          [](CudaDecodeOptions* self,
              const std::string& pix_fmt,
              std::vector<int64_t> frame_indices,
              std::tuple<int, int, int, int> crop,
              int scale_width,
              int scale_height) {
-            auto options = to_options(
+            new (self) CudaDecodeOptions(to_options(
                 pix_fmt,
                 std::move(frame_indices),
                 crop,
                 scale_width,
-                scale_height);
-            nb::gil_scoped_release release;
-            return self.decode(std::move(packets), std::move(options));
+                scale_height));
           },
-          nb::arg("packets"),
           nb::arg("pix_fmt"),
           nb::arg("frame_indices"),
           nb::arg("crop"),
           nb::arg("scale_width"),
-          nb::arg("scale_height"))
-      .def(
-          "decode_future",
-          [](CudaDecoders& self,
-             spdl::core::VideoPacketsPtr packets,
-             const std::string& pix_fmt,
-             const spdl::core::CompletionQueue* queue,
-             std::vector<int64_t> frame_indices,
-             std::tuple<int, int, int, int> crop,
-             int scale_width,
-             int scale_height) {
-            auto options = to_options(
-                pix_fmt,
-                std::move(frame_indices),
-                crop,
-                scale_width,
-                scale_height);
-            nb::gil_scoped_release release;
-            return self.decode_future(
-                std::move(packets), std::move(options), queue);
-          },
-          nb::arg("packets"),
-          nb::arg("pix_fmt"),
-          nb::arg("queue").none(),
-          nb::arg("frame_indices"),
-          nb::arg("crop"),
-          nb::arg("scale_width"),
-          nb::arg("scale_height"))
-      .def(
-          "supports",
-          &CudaDecoders::supports,
-          nb::call_guard<nb::gil_scoped_release>())
-      .def(
-          "stats",
-          &CudaDecoders::stats,
-          nb::call_guard<nb::gil_scoped_release>())
-      .def(
-          "shutdown",
-          &CudaDecoders::shutdown,
-          nb::call_guard<nb::gil_scoped_release>(),
-          nb::arg("wait"));
+          nb::arg("scale_height"));
+
+  nb::class_<CudaDecoders> decoders(
+      m, "_CudaDecoders", "The native implementation of `CudaDecoders`.");
+  decoders.def(
+      "__init__",
+      [](CudaDecoders* self,
+         const CUDAConfig& device_config,
+         unsigned int frames_in_flight,
+         std::vector<std::pair<int, int>> size_buckets,
+         std::optional<size_t> max_memory_bytes,
+         std::optional<int> num_lanes) {
+        new (self) CudaDecoders(
+            device_config,
+            CudaDecodersOptions{
+                .frames_in_flight = frames_in_flight,
+                .size_buckets = std::move(size_buckets),
+                .max_memory_bytes = max_memory_bytes,
+                .num_lanes = num_lanes});
+      },
+      nb::arg("device_config"),
+      nb::arg("frames_in_flight"),
+      nb::arg("size_buckets"),
+      nb::arg("max_memory_bytes").none(),
+      nb::arg("num_lanes").none());
+  spdl::async_decoders::bind_methods<CudaDecoders, CUDABuffer>(decoders);
 }
 #else
 namespace {

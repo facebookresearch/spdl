@@ -15,19 +15,24 @@
 namespace spdl::core {
 namespace {
 
-// A minimal asynchronous decoder with an extra, defaulted backend option.
+struct FakeOptions {
+  int option = 0;
+};
+
+// A minimal asynchronous decoder with one backend option.
 struct FakeDecoders {
+  using Options = FakeOptions;
   void start() {}
   Future<std::string> decode_future(
       VideoPacketsPtr,
-      const CompletionQueue* queue = nullptr,
-      int option = 0) {
+      Options options = {},
+      const CompletionQueue* queue = nullptr) {
     Future<std::string> future{queue ? std::optional{*queue} : std::nullopt};
-    future.set_result("frames" + std::to_string(option));
+    future.set_result("frames" + std::to_string(options.option));
     return future;
   }
-  std::string decode(VideoPacketsPtr packets) {
-    return decode_future(std::move(packets)).get();
+  std::string decode(VideoPacketsPtr packets, Options options = {}) {
+    return decode_future(std::move(packets), options).get();
   }
   bool supports(const VideoCodec&) {
     return true;
@@ -45,22 +50,34 @@ struct DecodersWithOtherStats : FakeDecoders {
   }
 };
 
+// The same methods, but no `Options` type.
+struct DecodersWithoutOptions {
+  void start() {}
+  Future<std::string>
+  decode_future(VideoPacketsPtr, int, const CompletionQueue*);
+  std::string decode(VideoPacketsPtr, int);
+  bool supports(const VideoCodec&);
+  DecodersStats stats() const;
+  void shutdown(bool);
+};
+
 static_assert(AsyncDecoders<FakeDecoders, std::string>);
 static_assert(!AsyncDecoders<FakeDecoders, int>);
 static_assert(!AsyncDecoders<DecodersWithOtherStats, std::string>);
+static_assert(!AsyncDecoders<DecodersWithoutOptions, std::string>);
 
 template <typename D>
   requires AsyncDecoders<D, std::string>
-std::string decode_one(D& decoders) {
+std::string decode_one(D& decoders, typename D::Options options) {
   decoders.start();
-  auto frames = decoders.decode(nullptr);
+  auto frames = decoders.decode(nullptr, std::move(options));
   decoders.shutdown(true);
   return frames;
 }
 
 TEST(AsyncDecodersTest, ConformingDecodersCanBeUsedGenerically) {
   FakeDecoders decoders;
-  EXPECT_EQ(decode_one(decoders), "frames0");
+  EXPECT_EQ(decode_one(decoders, {.option = 1}), "frames1");
 }
 
 } // namespace

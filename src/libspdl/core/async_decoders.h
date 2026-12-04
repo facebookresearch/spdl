@@ -27,38 +27,43 @@ namespace spdl::core {
 /// interface, its result type `Future<Buffer>` and its statistics
 /// `DecodersStats`:
 ///
+/// - `Options` is the backend's type of per-clip options (for example the
+///   output format), default-constructible to the backend's defaults.
 /// - `start()` initializes the device side (otherwise the first clip does).
-/// - `decode_future(packets)` queues one clip and returns its future without
-///   waiting. A worker completes the future without the Python GIL. To report
-///   completions to an event loop, a backend also takes a
-///   `const CompletionQueue*`, to which the future's ID is pushed.
-/// - `decode(packets)` queues one clip and waits for its frames, or rethrows
-///   its error.
+/// - `decode_future(packets, options, queue)` queues one clip and returns its
+///   future without waiting. A worker completes the future without the Python
+///   GIL and, if `queue` is not null, pushes the future's ID to it, so that an
+///   event loop learns of the completion.
+/// - `decode(packets, options)` queues one clip and waits for its frames, or
+///   rethrows its error.
 /// - `supports(codec)` tells whether the hardware can decode the stream.
 /// - `stats()` returns the counters for performance analysis.
 /// - `shutdown(wait)` stops accepting clips, finishes the queued ones and
 ///   releases the workers and decoders; with `wait = false`, in the
 ///   background.
 ///
-/// Backend-specific options (for example the output format) are further
-/// parameters with defaults, so `decode_future(packets)` and
-/// `decode(packets)` use each backend's defaults. Each backend checks
-/// conformance with `static_assert(AsyncDecoders<Backend, Buffer>)`.
+/// Each backend checks conformance with
+/// `static_assert(AsyncDecoders<Backend, Buffer>)`, and code written against
+/// the concept (such as the Python binding) works with every backend.
 template <typename D, typename Buffer>
-concept AsyncDecoders = requires(
-    D& decoders,
-    const D& const_decoders,
-    VideoPacketsPtr packets,
-    const VideoCodec& codec,
-    bool wait) {
-  { decoders.start() } -> std::same_as<void>;
-  {
-    decoders.decode_future(std::move(packets))
-  } -> std::same_as<Future<Buffer>>;
-  { decoders.decode(std::move(packets)) } -> std::same_as<Buffer>;
-  { decoders.supports(codec) } -> std::same_as<bool>;
-  { const_decoders.stats() } -> std::same_as<DecodersStats>;
-  { decoders.shutdown(wait) } -> std::same_as<void>;
-};
+concept AsyncDecoders = std::default_initializable<typename D::Options> &&
+    requires(D& decoders,
+             const D& const_decoders,
+             VideoPacketsPtr packets,
+             typename D::Options options,
+             const CompletionQueue* queue,
+             const VideoCodec& codec,
+             bool wait) {
+      { decoders.start() } -> std::same_as<void>;
+      {
+        decoders.decode_future(std::move(packets), std::move(options), queue)
+      } -> std::same_as<Future<Buffer>>;
+      {
+        decoders.decode(std::move(packets), std::move(options))
+      } -> std::same_as<Buffer>;
+      { decoders.supports(codec) } -> std::same_as<bool>;
+      { const_decoders.stats() } -> std::same_as<DecodersStats>;
+      { decoders.shutdown(wait) } -> std::same_as<void>;
+    };
 
 } // namespace spdl::core
