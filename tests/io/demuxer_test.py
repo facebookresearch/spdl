@@ -115,6 +115,27 @@ class TestFractionalTimestamp(unittest.TestCase):
         self.assertAlmostEqual(start, 0.5, places=5)
         self.assertAlmostEqual(end, 2.5, places=5)
 
+    def test_video_demux_with_small_float(self) -> None:
+        """Can demux video with a float timestamp whose exact fraction does not
+        fit in 64 bits (1e-5 is n / 2**69)."""
+        cmd = (
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc "
+            "-t 5 -pix_fmt yuv444p sample.mp4"
+        )
+        sample = get_sample(cmd)
+
+        demuxer = spdl.io.Demuxer(sample.path)
+        packets = demuxer.demux_video(window=(1e-5, 2.0))
+        reference = spdl.io.Demuxer(sample.path).demux_video(
+            window=(Fraction(1, 100000), 2.0)
+        )
+
+        self.assertEqual(len(packets), len(reference))
+        assert packets.timestamp is not None
+        start, end = packets.timestamp
+        self.assertAlmostEqual(start, 1e-5, places=9)
+        self.assertAlmostEqual(end, 2.0, places=5)
+
     def test_video_demux_with_mixed_formats(self) -> None:
         """Can demux video using mixed timestamp formats (float and fraction)."""
         # Setup: Create a 5-second test video
