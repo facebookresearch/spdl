@@ -128,7 +128,10 @@ Their characteristics follow from that difference:
    * - Output buffer
      - Allocated when the clip starts decoding
      - Allocated when the clip is submitted, so queued clips already hold theirs
-   * - Crop, resize, streaming decoding
+   * - Crop and resize
+     - Supported, fixed per decoder
+     - Supported, chosen per clip
+   * - Streaming decoding
      - Supported
      - Not supported yet
 
@@ -238,6 +241,21 @@ Crop and resize can be combined for efficient preprocessing:
 
    tensor = spdl.io.to_torch(buffer)
    # tensor.shape: (num_frames, 3, 224, 224)
+
+The same options are available per clip with :py:class:`CudaDecoders`:
+
+.. code-block:: python
+
+   buffer = decoders.decode(
+       packets,
+       pix_fmt="rgb",
+       crop_left=100,
+       crop_right=200,
+       crop_top=50,
+       crop_bottom=50,
+       scale_width=224,
+       scale_height=224,
+   )
 
 **Processing order**: Crop is applied first, then resize.
 
