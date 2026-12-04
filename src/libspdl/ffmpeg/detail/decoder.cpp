@@ -39,8 +39,8 @@ Generator<AVFramePtr> _decode_packet(
     AVPacket* packet,
     bool flush_null) {
   VLOG(9)
-      << ((!packet) ? fmt::format(" -- flush decoder")
-                    : fmt::format(
+      << ((!packet) ? detail::format(" -- flush decoder")
+                    : detail::format(
                           "{:21s} {:.3f} ({})",
                           " -- packet:",
                           TS(packet, codec_ctx->pkt_timebase),
@@ -80,7 +80,7 @@ Generator<AVFramePtr> _decode_packet(
           co_return;
         }
 
-        VLOG(9) << fmt::format(
+        VLOG(9) << detail::format(
             "{:21s} {:.3f} ({})",
             " --- raw frame:",
             TS(frame, codec_ctx->pkt_timebase),

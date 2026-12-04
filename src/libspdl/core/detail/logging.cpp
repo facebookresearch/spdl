@@ -7,8 +7,7 @@
  */
 
 #include "libspdl/core/detail/logging.h"
-
-#include <fmt/format.h>
+#include "libspdl/core/detail/format.h"
 
 namespace spdl::core::detail {
 
@@ -16,13 +15,14 @@ namespace spdl::core::detail {
 std::string get_err_str(
     const std::string_view msg,
     const source_location& location) {
-  return fmt::format("{} ({}:{})", msg, location.file_name(), location.line());
+  return detail::format(
+      "{} ({}:{})", msg, location.file_name(), location.line());
 }
 
 std::string get_internal_err_str(
     const std::string_view msg,
     const source_location& location) {
-  return fmt::format(
+  return detail::format(
       "[INTERNAL ASSERTION FAILED] {} ({}:{})",
       msg,
       location.file_name(),

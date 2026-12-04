@@ -9,9 +9,8 @@
 #include <libspdl/core/packets.h>
 
 #include "libspdl/core/detail/container_ops.h"
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/tracing.h"
-
-#include <fmt/format.h>
 
 #include <array>
 #include <stdexcept>
@@ -87,7 +86,7 @@ Packets<media>::Packets(
 template <MediaType media>
 Packets<media>::Packets(uintptr_t id_, int index, Rational time_base_)
     : id(id_),
-      src(fmt::format("{}", id_)),
+      src(detail::format("{}", id_)),
       stream_index(index),
       time_base(time_base_),
       timestamp(std::nullopt),

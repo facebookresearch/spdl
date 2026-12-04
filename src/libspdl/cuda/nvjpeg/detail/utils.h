@@ -8,10 +8,9 @@
 
 #pragma once
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/cuda/storage.h"
-
-#include <fmt/format.h>
 
 #include <cuda_runtime_api.h>
 
@@ -104,7 +103,7 @@ class CUDAStreamSyncOnExceptionGuard {
     auto _status = expr;                                                \
     if (_status != NVJPEG_STATUS_SUCCESS) {                             \
       SPDL_FAIL(                                                        \
-          fmt::format(                                                  \
+          ::spdl::core::detail::format(                                 \
               "{} ({})", msg, spdl::cuda::detail::to_string(_status))); \
     }                                                                   \
   } while (0)

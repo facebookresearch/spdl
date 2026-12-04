@@ -16,7 +16,7 @@
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/unique_ptr.h>
 
-#include <fmt/format.h>
+#include "libspdl/core/detail/format.h"
 
 namespace nb = nanobind;
 
@@ -45,7 +45,7 @@ ElemClass _get_elemclass(uint8_t code) {
       return ElemClass::Float;
     default:
       throw std::runtime_error(
-          fmt::format("Unsupported DLPack type: {}", code));
+          core::detail::format("Unsupported DLPack type: {}", code));
   }
 }
 #endif

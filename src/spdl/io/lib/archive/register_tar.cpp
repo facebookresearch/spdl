@@ -7,7 +7,6 @@
  */
 
 #include "register_tar.h"
-#include <fmt/format.h>
 #include "tar_iterator.h"
 
 #include <nanobind/make_iterator.h>
@@ -16,6 +15,8 @@
 #include <nanobind/stl/tuple.h>
 
 #include "memoryview_utils.h"
+
+#include <string>
 
 namespace nb = nanobind;
 using namespace nb::literals;
@@ -58,10 +59,9 @@ struct FileObjTarParserImpl {
     pos_ += num_read;
     if (num_read > n) {
       throw std::runtime_error(
-          fmt::format(
-              "Received {} bytes which exceeds the requested size of {}.",
-              num_read,
-              n));
+          "Received " + std::to_string(num_read) +
+          " bytes which exceeds the requested size of " + std::to_string(n) +
+          ".");
     }
     if (num_read < n) {
       throw std::runtime_error("Failed to fetch data.");

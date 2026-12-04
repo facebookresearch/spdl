@@ -11,7 +11,7 @@
 #include <libspdl/core/buffer.h>
 #include <libspdl/cuda/buffer.h>
 
-#include <fmt/format.h>
+#include "libspdl/core/detail/format.h"
 
 #include <memory>
 #include <optional>
@@ -50,10 +50,10 @@ std::string get_typestr(const ElemClass elem_class, size_t depth) {
         return "f";
       default:
         throw std::runtime_error(
-            fmt::format("Unsupported class {}.", int(elem_class)));
+            core::detail::format("Unsupported class {}.", int(elem_class)));
     }
   }();
-  return fmt::format("|{}{}", key, depth);
+  return core::detail::format("|{}{}", key, depth);
 }
 
 nb::dict get_cuda_array_interface(CUDABuffer& b) {
@@ -119,7 +119,7 @@ uint8_t get_dl_type_code(ElemClass elem_class) {
       return 2;
     default:
       throw std::runtime_error(
-          fmt::format("Unsupported class {}.", int(elem_class)));
+          core::detail::format("Unsupported class {}.", int(elem_class)));
   }
 }
 

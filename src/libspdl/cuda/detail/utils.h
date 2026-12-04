@@ -8,9 +8,8 @@
 
 #pragma once
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
-
-#include <fmt/format.h>
 
 // Make sure CUDA_API_PER_THREAD_DEFAULT_STREAM is defined by compiler
 // so that it is applied globally
@@ -26,7 +25,7 @@
     auto _status = expr;                     \
     if (_status != cudaSuccess) {            \
       SPDL_FAIL(                             \
-          fmt::format(                       \
+          ::spdl::core::detail::format(      \
               "{} ({}: {})",                 \
               msg,                           \
               cudaGetErrorName(_status),     \
@@ -44,7 +43,7 @@ const char* get_error_desc(CUresult error);
     auto _status = expr;                                     \
     if (_status != CUDA_SUCCESS) {                           \
       SPDL_FAIL(                                             \
-          fmt::format(                                       \
+          ::spdl::core::detail::format(                      \
               "{} ({}: {})",                                 \
               msg,                                           \
               spdl::cuda::detail::get_error_name(_status),   \

@@ -8,12 +8,11 @@
 
 #include <libspdl/ffmpeg/muxer.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/muxer.h"
 #include "libspdl/ffmpeg/detail/rational.h"
-
-#include <fmt/format.h>
 
 #include <iterator>
 #include <string_view>
@@ -79,11 +78,11 @@ template <MediaType media>
 void Muxer::write(int i, Packets<media>& packets) {
   if (i < 0 || i >= std::ssize(types_)) {
     SPDL_FAIL(
-        fmt::format("Index {} is out of range [0, {})", i, types_.size()));
+        detail::format("Index {} is out of range [0, {})", i, types_.size()));
   }
   if (types_.at(i) != media) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "Stream {} expects {} type, but {} type was provided.",
             i,
             to_str(types_.at(i)),

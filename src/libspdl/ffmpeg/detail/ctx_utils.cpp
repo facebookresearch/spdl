@@ -7,14 +7,13 @@
  */
 
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
+#include "libspdl/core/detail/format.h"
 
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 
-#include <fmt/format.h>
-#include <fmt/ranges.h>
 #include <glog/logging.h>
 
 #include <cassert>
@@ -48,7 +47,8 @@ void check_empty(const AVDictionary* p) {
       assert(t);
       keys.emplace_back(t->key);
     }
-    SPDL_FAIL(fmt::format("Unexpected options: {}", fmt::join(keys, ", ")));
+    SPDL_FAIL(
+        detail::format("Unexpected options: {}", detail::join(keys, ", ")));
   }
 }
 
@@ -120,7 +120,8 @@ AVFormatInputContextPtr get_input_format_ctx(
     if (format) {
       fmt = av_find_input_format(format->c_str());
       if (!fmt) [[unlikely]] {
-        SPDL_FAIL(fmt::format("Unsupported device/format: {}", format.value()));
+        SPDL_FAIL(
+            detail::format("Unsupported device/format: {}", format.value()));
       }
     }
     return fmt;
@@ -181,7 +182,8 @@ AVCodecContextPtr alloc_codec_context(
       TRACE_EVENT("decoding", "avcodec_find_decoder_by_name");
       auto c = avcodec_find_decoder_by_name(decoder_name->c_str());
       if (!c) {
-        SPDL_FAIL(fmt::format("Unsupported codec: {}", decoder_name.value()));
+        SPDL_FAIL(
+            detail::format("Unsupported codec: {}", decoder_name.value()));
       }
       return c;
     } else {
@@ -189,7 +191,8 @@ AVCodecContextPtr alloc_codec_context(
       auto c = avcodec_find_decoder(codec_id);
       if (!c) {
         SPDL_FAIL(
-            fmt::format("Unsupported codec: {}", avcodec_get_name(codec_id)));
+            detail::format(
+                "Unsupported codec: {}", avcodec_get_name(codec_id)));
       }
       return c;
     }
@@ -251,7 +254,7 @@ AVFormatOutputContextPtr get_output_format_ctx(
   CHECK_AVERROR(
       avformat_alloc_output_context2(
           &p, nullptr, format ? format->c_str() : nullptr, url.c_str()),
-      fmt::format(
+      detail::format(
           "Failed to allocate output format context for `{}`. "
           "FFmpeg might not be able to deduce the format from the file name. "
           "Specifying the `format` might resolve this.",
@@ -333,12 +336,12 @@ void open_format(
     CHECK_AVERROR(
         avio_open2(
             &format_ctx->pb, format_ctx->url, AVIO_FLAG_WRITE, nullptr, option),
-        fmt::format("Failed to open output: {}", format_ctx->url))
+        detail::format("Failed to open output: {}", format_ctx->url))
   }
 
   CHECK_AVERROR(
       avformat_write_header(format_ctx, option),
-      fmt::format("Failed to write header: {}", format_ctx->url))
+      detail::format("Failed to write header: {}", format_ctx->url))
   check_empty(option);
   close_on_error.release();
 }
@@ -357,9 +360,10 @@ void close_format(AVFormatContext* format_ctx, WriteTrailerFn write_trailer) {
   }
   CHECK_AVERROR_NUM(
       trailer_error,
-      fmt::format("Failed to write trailer: {}", format_ctx->url))
+      detail::format("Failed to write trailer: {}", format_ctx->url))
   CHECK_AVERROR_NUM(
-      close_error, fmt::format("Failed to close output: {}", format_ctx->url))
+      close_error,
+      detail::format("Failed to close output: {}", format_ctx->url))
 }
 
 } // namespace spdl::core::detail

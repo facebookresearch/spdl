@@ -8,10 +8,10 @@
 
 #include <libspdl/ffmpeg/adaptor.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/ffmpeg/detail/bytes.h"
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
 
-#include <fmt/format.h>
 #include <glog/logging.h>
 
 #include <cerrno>
@@ -135,7 +135,8 @@ class BytesInterface : public DataInterface {
       const std::string& nm = *name;
       fmt_ctx->url = av_strdup(nm.c_str());
     } else {
-      const std::string nm = fmt::format("<Bytes: {}>", (void*)obj.get_src());
+      const std::string nm =
+          detail::format("<Bytes: {}>", (void*)obj.get_src());
       fmt_ctx->url = av_strdup(nm.c_str());
     }
   }

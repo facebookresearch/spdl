@@ -7,6 +7,7 @@
  */
 
 #include "libspdl/ffmpeg/detail/muxer.h"
+#include "libspdl/core/detail/format.h"
 
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/ffmpeg/detail/compat.h"
@@ -15,8 +16,6 @@
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
-
-#include <fmt/format.h>
 
 #include <cstring>
 #include <filesystem>
@@ -39,16 +38,16 @@ const AVCodec* get_codec(
     auto name = override.value();
     const AVCodec* c = avcodec_find_encoder_by_name(name.c_str());
     if (!c) [[unlikely]] {
-      SPDL_FAIL(fmt::format("Unknown codec: {}", override.value()));
+      SPDL_FAIL(detail::format("Unknown codec: {}", override.value()));
     }
     if constexpr (media == MediaType::Audio) {
       if (c->type != AVMEDIA_TYPE_AUDIO) [[unlikely]] {
-        SPDL_FAIL(fmt::format("Codec `{}` is not audio type", name));
+        SPDL_FAIL(detail::format("Codec `{}` is not audio type", name));
       }
     }
     if constexpr (media == MediaType::Video) {
       if (c->type != AVMEDIA_TYPE_VIDEO) [[unlikely]] {
-        SPDL_FAIL(fmt::format("Codec `{}` is not video type", name));
+        SPDL_FAIL(detail::format("Codec `{}` is not video type", name));
       }
     }
     return c;
@@ -89,7 +88,7 @@ const AVCodec* get_codec(
   const AVCodec* c = avcodec_find_encoder(default_codec);
   if (!c) [[unlikely]] {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "The `{}` codec does not have a default encoder. Please specify one.",
             avcodec_get_name(default_codec)));
   }
@@ -102,13 +101,15 @@ void MuxerImpl::assert_media_is_supported() const {
   if constexpr (media == MediaType::Audio) {
     if (fmt_ctx_->oformat->audio_codec == AV_CODEC_ID_NONE) [[unlikely]] {
       SPDL_FAIL(
-          fmt::format("`{}` does not support audio.", fmt_ctx_->oformat->name));
+          detail::format(
+              "`{}` does not support audio.", fmt_ctx_->oformat->name));
     }
   }
   if constexpr (media == MediaType::Video) {
     if (fmt_ctx_->oformat->video_codec == AV_CODEC_ID_NONE) [[unlikely]] {
       SPDL_FAIL(
-          fmt::format("`{}` does not support video.", fmt_ctx_->oformat->name));
+          detail::format(
+              "`{}` does not support video.", fmt_ctx_->oformat->name));
     }
   }
 }
@@ -175,7 +176,7 @@ void MuxerImpl::write(
     AVRational time_base) {
   if (i < 0 || (int)fmt_ctx_->nb_streams <= i) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "The stream index ({}) is out of bound. (0, {}]",
             i,
             fmt_ctx_->nb_streams));

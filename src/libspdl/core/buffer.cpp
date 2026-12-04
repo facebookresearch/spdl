@@ -8,10 +8,9 @@
 
 #include <libspdl/core/buffer.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 
-#include <fmt/format.h>
-#include <fmt/ranges.h>
 #include <glog/logging.h>
 
 namespace spdl::core {
@@ -47,16 +46,16 @@ CPUBufferPtr cpu_buffer(
     size_t depth,
     std::shared_ptr<CPUStorage> storage) {
   size_t size = depth * prod(shape);
-  VLOG(5) << fmt::format(
+  VLOG(5) << detail::format(
       "Allocating {} bytes. (shape: {}, elem: {})",
       size,
-      fmt::join(shape, ", "),
+      detail::join(shape, ", "),
       depth);
 
   if (storage) {
     if (storage->size < size) [[unlikely]] {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "The provided storage does not have enough capacity. ({} < {})",
               storage->size,
               size));

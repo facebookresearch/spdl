@@ -18,7 +18,7 @@
 
 #include <gtest/gtest.h>
 
-#include <fmt/format.h>
+#include "libspdl/core/detail/format.h"
 
 #include <memory>
 #include <string>
@@ -133,7 +133,7 @@ TEST(SmokeTest, DecodeAudioWithFormatFilter) {
   EXPECT_GT(packets->pkts.size(), 0);
 
   // Construct proper filter graph with abuffer source and abuffersink
-  std::string abuffer = fmt::format(
+  std::string abuffer = detail::format(
       "abuffer=sample_rate={}:sample_fmt={}:channel_layout={}c:time_base={}/{}",
       codec.get_sample_rate(),
       codec.get_sample_fmt(),
@@ -141,7 +141,7 @@ TEST(SmokeTest, DecodeAudioWithFormatFilter) {
       codec.get_time_base().num,
       codec.get_time_base().den);
   std::string filterDesc =
-      fmt::format("{},aformat=sample_fmts=fltp,abuffersink", abuffer);
+      detail::format("{},aformat=sample_fmts=fltp,abuffersink", abuffer);
 
   Decoder<MediaType::Audio> decoder(codec, std::nullopt, filterDesc);
   auto frames = decoder.decode_packets(std::move(packets));
@@ -167,7 +167,7 @@ TEST(SmokeTest, DecodeVideoWithFormatFilter) {
 
   // Construct proper filter graph with buffer source and buffersink
   auto sar = codec.get_sample_aspect_ratio();
-  std::string buffer = fmt::format(
+  std::string buffer = detail::format(
       "buffer=video_size={}x{}:pix_fmt={}:time_base={}/{}:pixel_aspect={}/{}",
       codec.get_width(),
       codec.get_height(),
@@ -177,7 +177,7 @@ TEST(SmokeTest, DecodeVideoWithFormatFilter) {
       sar.num,
       sar.den);
   std::string filterDesc =
-      fmt::format("{},format=pix_fmts=rgb24,buffersink", buffer);
+      detail::format("{},format=pix_fmts=rgb24,buffersink", buffer);
 
   Decoder<MediaType::Video> decoder(codec, std::nullopt, filterDesc);
   auto frames = decoder.decode_packets(std::move(packets));
@@ -203,7 +203,7 @@ TEST(SmokeTest, DecodeImageWithFormatFilter) {
 
   // Construct proper filter graph with buffer source and buffersink
   auto sar = codec.get_sample_aspect_ratio();
-  std::string buffer = fmt::format(
+  std::string buffer = detail::format(
       "buffer=video_size={}x{}:pix_fmt={}:time_base={}/{}:pixel_aspect={}/{}",
       codec.get_width(),
       codec.get_height(),
@@ -213,7 +213,7 @@ TEST(SmokeTest, DecodeImageWithFormatFilter) {
       sar.num,
       sar.den);
   std::string filterDesc =
-      fmt::format("{},format=pix_fmts=yuv420p,buffersink", buffer);
+      detail::format("{},format=pix_fmts=yuv420p,buffersink", buffer);
 
   Decoder<MediaType::Image> decoder(codec, std::nullopt, filterDesc);
   auto frames = decoder.decode_packets(std::move(packets));
@@ -240,7 +240,7 @@ TEST(SmokeTest, DecodeVideoWithChainedFilters) {
   // Construct proper filter graph with buffer source, chained filters, and
   // buffersink
   auto sar = codec.get_sample_aspect_ratio();
-  std::string buffer = fmt::format(
+  std::string buffer = detail::format(
       "buffer=video_size={}x{}:pix_fmt={}:time_base={}/{}:pixel_aspect={}/{}",
       codec.get_width(),
       codec.get_height(),
@@ -250,7 +250,7 @@ TEST(SmokeTest, DecodeVideoWithChainedFilters) {
       sar.num,
       sar.den);
   std::string filterDesc =
-      fmt::format("{},format=pix_fmts=rgb24,hflip,buffersink", buffer);
+      detail::format("{},format=pix_fmts=rgb24,hflip,buffersink", buffer);
 
   Decoder<MediaType::Video> decoder(codec, std::nullopt, filterDesc);
   auto frames = decoder.decode_packets(std::move(packets));

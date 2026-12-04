@@ -10,6 +10,7 @@
 
 #include <libspdl/cuda/buffer.h>
 #include <libspdl/cuda/types.h>
+#include "libspdl/core/detail/format.h"
 #include "libspdl/cuda/detail/utils.h"
 
 #include "libspdl/core/detail/logging.h"
@@ -20,8 +21,6 @@
 #include "libspdl/cuda/npp/detail/resize.h"
 #include "libspdl/cuda/npp/detail/utils.h"
 #endif
-
-#include <fmt/format.h>
 
 namespace spdl::cuda {
 namespace {
@@ -47,7 +46,7 @@ std::tuple<size_t, bool> get_shape(nvjpegOutputFormat_t out_fmt) {
     default:
       // It should be already handled by `get_nvjpeg_output_format`
       SPDL_FAIL_INTERNAL(
-          fmt::format(
+          core::detail::format(
               "Unexpected output format: {}", detail::to_string(out_fmt)));
   }
 }

@@ -10,7 +10,7 @@
 
 #include <libspdl/cuda/types.h>
 
-#include <fmt/format.h>
+#include "libspdl/core/detail/format.h"
 
 #include <climits>
 #include <stdexcept>
@@ -23,7 +23,8 @@ inline CropArea to_crop_area(int left, int top, int right, int bottom) {
   auto narrow = [](const char* name, int value) {
     if (value < SHRT_MIN || value > SHRT_MAX) {
       throw std::invalid_argument(
-          fmt::format("`{}` is out of range: {}", name, value));
+          ::spdl::core::detail::format(
+              "`{}` is out of range: {}", name, value));
     }
     return static_cast<short>(value);
   };

@@ -37,7 +37,7 @@ Frames<media>::Frames(uintptr_t id, Rational time_base)
   TRACE_EVENT("decoding", "Frames::Frames", perfetto::Flow::ProcessScoped(id_));
   if (time_base_.den == 0) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "Invalid time base was provided. {}/{}",
             time_base_.num,
             time_base_.den));
@@ -107,7 +107,7 @@ template <MediaType media>
 int64_t Frames<media>::get_pts(size_t index) const {
   if (auto num_frames = frames_.size(); index >= num_frames) {
     throw std::out_of_range(
-        fmt::format("{} is out of range [0, {})", index, num_frames));
+        detail::format("{} is out of range [0, {})", index, num_frames));
   }
   return frames_.at(index)->pts;
 }
@@ -219,7 +219,7 @@ int Frames<media>::get_height() const
 namespace {
 int adjust_indices(const int length, int* start, int* stop, int step) {
   if (step <= 0) {
-    SPDL_FAIL(fmt::format("Step must be larget than 0. Found: {}", step));
+    SPDL_FAIL(detail::format("Step must be larget than 0. Found: {}", step));
   }
   if (*start < 0) {
     *start += length;
@@ -279,7 +279,7 @@ VideoFramesPtr Frames<media>::slice(const std::vector<int64_t>& index) const
   for (const auto& i : index) {
     if (i >= numel || i < -numel) {
       throw std::out_of_range(
-          fmt::format("Index {} is outside of [0, {})", i, frames_.size()));
+          detail::format("Index {} is outside of [0, {})", i, frames_.size()));
     }
   }
   auto out = std::make_unique<VideoFrames>(id_, time_base_);
@@ -302,7 +302,7 @@ ImageFramesPtr Frames<media>::slice(int64_t i) const
   const auto numel = std::ssize(frames_);
   if (i >= numel || i < -numel) {
     throw std::out_of_range(
-        fmt::format("Index {} is outside of [0, {})", i, numel));
+        detail::format("Index {} is outside of [0, {})", i, numel));
   }
   if (i < 0) {
     i += numel;

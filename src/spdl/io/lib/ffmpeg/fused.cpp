@@ -15,8 +15,7 @@
 #include <libspdl/ffmpeg/demuxing.h>
 #include <libspdl/ffmpeg/packet_utils.h>
 
-#include <fmt/format.h>
-#include <fmt/ranges.h>
+#include "libspdl/core/detail/format.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
@@ -189,7 +188,8 @@ MediaType parse_media(const std::string& media) {
   if (media == "image") {
     return MediaType::Image;
   }
-  throw std::invalid_argument(fmt::format("Unexpected media type: {}", media));
+  throw std::invalid_argument(
+      core::detail::format("Unexpected media type: {}", media));
 }
 
 template <typename F>
@@ -210,7 +210,7 @@ T& get(Registers& regs, int i) {
   auto* v = std::get_if<T>(&regs.at(i));
   if (!v) {
     throw std::runtime_error(
-        fmt::format(
+        core::detail::format(
             "Register {} does not hold the expected value. "
             "(It was released already, or the program is malformed.)",
             i));
@@ -277,7 +277,7 @@ template <MediaType media>
 std::string get_source_desc(const Codec<media>& codec) {
   const auto tb = codec.get_time_base();
   if constexpr (media == MediaType::Audio) {
-    return fmt::format(
+    return core::detail::format(
         "abuffer=time_base={}/{}:sample_rate={}:sample_fmt={}:channel_layout={}",
         tb.num,
         tb.den,
@@ -286,7 +286,7 @@ std::string get_source_desc(const Codec<media>& codec) {
         codec.get_channel_layout());
   } else {
     const auto sar = codec.get_sample_aspect_ratio();
-    return fmt::format(
+    return core::detail::format(
         "buffer=video_size={}x{}:pix_fmt={}:time_base={}/{}:pixel_aspect={}/{}",
         codec.get_width(),
         codec.get_height(),
@@ -307,7 +307,7 @@ std::optional<std::string> get_filter_graph(
   }
   constexpr auto sink =
       media == MediaType::Audio ? "abuffersink" : "buffersink";
-  return fmt::format("{},{},{}", get_source_desc(codec), *body, sink);
+  return core::detail::format("{},{},{}", get_source_desc(codec), *body, sink);
 }
 
 template <MediaType media>
@@ -349,13 +349,15 @@ void decode_group(
     std::vector<std::string> conds;
     conds.reserve(n);
     for (const auto i : indices) {
-      conds.push_back(fmt::format("eq(n,{})", i));
+      conds.push_back(core::detail::format("eq(n,{})", i));
     }
     auto frames = decode<MediaType::Video>(
         std::move(packets),
         op.decode_config,
-        fmt::format(
-            "select=expr='{}',{}", fmt::join(conds, "+"), *op.filter_desc),
+        core::detail::format(
+            "select=expr='{}',{}",
+            core::detail::join(conds, "+"),
+            *op.filter_desc),
         static_cast<int>(n));
     for (size_t i = 0; i < n; ++i) {
       out.push_back(frames->slice(static_cast<int64_t>(i)));
@@ -379,7 +381,7 @@ void execute(Registers& regs, const SampleDecodeOp& op) {
   for (const auto i : op.indices) {
     if (i < 0 || static_cast<size_t>(i) >= num_packets) {
       throw std::out_of_range(
-          fmt::format("Frame index must be [0, {}).", num_packets));
+          core::detail::format("Frame index must be [0, {}).", num_packets));
     }
     indices.push_back(static_cast<size_t>(i));
   }
@@ -390,7 +392,7 @@ void execute(Registers& regs, const SampleDecodeOp& op) {
   }
   if (frames.size() != op.outs.size()) {
     throw std::runtime_error(
-        fmt::format(
+        core::detail::format(
             "Expected {} frames but decoded {}.",
             op.outs.size(),
             frames.size()));
@@ -560,7 +562,7 @@ void execute(Registers& regs, const SliceOp& op) {
 ////////////////////////////////////////////////////////////////////////////////
 [[noreturn]] void unsupported_query(std::string_view type, const QueryOp& op) {
   throw std::invalid_argument(
-      fmt::format("`{}` does not support query `{}`.", type, op.name));
+      core::detail::format("`{}` does not support query `{}`.", type, op.name));
 }
 
 std::tuple<int64_t, int64_t> to_tuple(const Rational& r) {
@@ -921,7 +923,7 @@ class FusedPlan {
 
   void check(int i) const {
     if (i < 0 || i >= num_registers_) {
-      throw std::out_of_range(fmt::format("Invalid register: {}", i));
+      throw std::out_of_range(core::detail::format("Invalid register: {}", i));
     }
   }
 
@@ -1124,7 +1126,7 @@ class FusedPlan {
   nb::list run(const nb::list& srcs) const {
     if (nb::len(srcs) != inputs_.size()) {
       throw nb::value_error(
-          fmt::format(
+          core::detail::format(
               "Expected {} sources. Found {}.", inputs_.size(), nb::len(srcs))
               .c_str());
     }

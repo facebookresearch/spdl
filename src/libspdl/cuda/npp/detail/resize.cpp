@@ -7,13 +7,12 @@
  */
 
 #include "libspdl/cuda/npp/detail/resize.h"
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
 #include "libspdl/cuda/npp/detail/utils.h"
 #include "libspdl/cuda/nvjpeg/detail/utils.h"
-
-#include <fmt/core.h>
 
 #include <nppi.h>
 
@@ -127,7 +126,7 @@ void resize_npp(
     default:
       // It should be already handled by `get_nvjpeg_output_format`
       SPDL_FAIL_INTERNAL(
-          fmt::format("Unexpected output format: {}", to_string(fmt)));
+          core::detail::format("Unexpected output format: {}", to_string(fmt)));
   }
 
   if (sync) {

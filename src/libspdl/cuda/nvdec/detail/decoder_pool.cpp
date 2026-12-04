@@ -7,13 +7,13 @@
  */
 
 #include "libspdl/cuda/nvdec/detail/decoder_pool.h"
+#include "libspdl/core/detail/format.h"
 
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
 #include "libspdl/cuda/nvdec/detail/utils.h"
 
-#include <fmt/format.h>
 #include <glog/logging.h>
 
 #include <algorithm>

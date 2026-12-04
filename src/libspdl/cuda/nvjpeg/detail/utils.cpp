@@ -7,11 +7,10 @@
  */
 
 #include "libspdl/cuda/nvjpeg/detail/utils.h"
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 
-#include <fmt/format.h>
-#include <fmt/ranges.h>
 #include <glog/logging.h>
 
 #include <exception>
@@ -86,10 +85,10 @@ nvjpegBackend_t get_nvjpeg_backend(const std::optional<std::string>& v) {
     return mapping.at(be);
   }
   SPDL_FAIL(
-      fmt::format(
+      core::detail::format(
           "Unexpected backend: {}. Supported values are \"{}\"",
           be,
-          fmt::join(get_keys(mapping), "\", \"")));
+          core::detail::join(get_keys(mapping), "\", \"")));
 }
 
 nvjpegOutputFormat_t get_nvjpeg_output_format(const std::string& f) {
@@ -103,10 +102,10 @@ nvjpegOutputFormat_t get_nvjpeg_output_format(const std::string& f) {
     return mapping.at(f);
   }
   SPDL_FAIL(
-      fmt::format(
+      core::detail::format(
           "Unexpected pix_fmt: {}. Supported values are \"{}\"",
           f,
-          fmt::join(get_keys(mapping), "\", \"")));
+          core::detail::join(get_keys(mapping), "\", \"")));
 }
 
 std::string to_string(nvjpegStatus_t s) {
@@ -134,7 +133,7 @@ std::string to_string(nvjpegStatus_t s) {
     case NVJPEG_STATUS_INCOMPLETE_BITSTREAM:
       return "NVJPEG_STATUS_INCOMPLETE_BITSTREAM";
     default:
-      return fmt::format("Unknown nvjpegStatus_t code: {}", int(s));
+      return core::detail::format("Unknown nvjpegStatus_t code: {}", int(s));
   }
 }
 
@@ -157,7 +156,7 @@ std::string to_string(nvjpegBackend_t b) {
       return "NVJPEG_BACKEND_LOSSLESS_JPEG";
 #endif
     default:
-      return fmt::format("Unknown nvjpegBackend_t value: {}", int(b));
+      return core::detail::format("Unknown nvjpegBackend_t value: {}", int(b));
   }
 }
 
@@ -182,7 +181,8 @@ std::string to_string(nvjpegOutputFormat_t f) {
       return "NVJPEG_OUTPUT_UNCHANGEDI_U16";
 #endif
     default:
-      return fmt::format("Unknown nvjpegOutputFormat_t value: {}", int(f));
+      return core::detail::format(
+          "Unknown nvjpegOutputFormat_t value: {}", int(f));
   }
 }
 
