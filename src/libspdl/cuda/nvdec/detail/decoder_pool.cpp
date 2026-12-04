@@ -66,16 +66,8 @@ CUVIDDECODECAPS DeviceState::get_caps(
 // Destroyer
 ////////////////////////////////////////////////////////////////////////////////
 
-Destroyer::Destroyer(CUcontext ctx) : ctx_(ctx), thread_([this] { run(); }) {}
-
-Destroyer::~Destroyer() {
-  {
-    std::lock_guard<std::mutex> lock{mutex_};
-    stopping_ = true;
-  }
-  cv_.notify_all();
-  thread_.join();
-}
+Destroyer::Destroyer(CUcontext ctx)
+    : ctx_(ctx), thread_([this](const std::stop_token& stop) { run(stop); }) {}
 
 void Destroyer::push(PooledDecoder decoder) {
   ++pending_;
@@ -86,16 +78,21 @@ void Destroyer::push(PooledDecoder decoder) {
   cv_.notify_one();
 }
 
-void Destroyer::run() {
+void Destroyer::run(const std::stop_token& stop) {
   if (auto status = cuCtxSetCurrent(ctx_); status != CUDA_SUCCESS) {
     SPDL_LOG(ERROR) << "Failed to set the CUDA context of the NVDEC decoder "
                     << "destroyer (" << get_error_name(status) << ")";
   }
+  // Wake the wait below when a stop is requested (by the destructor).
+  std::stop_callback wake{stop, [this] {
+                            std::lock_guard<std::mutex> lock{mutex_};
+                            cv_.notify_all();
+                          }};
   while (true) {
     PooledDecoder decoder;
     {
       std::unique_lock<std::mutex> lock{mutex_};
-      cv_.wait(lock, [this] { return stopping_ || !queue_.empty(); });
+      cv_.wait(lock, [&] { return stop.stop_requested() || !queue_.empty(); });
       if (queue_.empty()) {
         return;
       }

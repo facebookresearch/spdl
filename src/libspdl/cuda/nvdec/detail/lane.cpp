@@ -152,10 +152,6 @@ Lane::Lane(
       counters_(counters),
       thread_([this] { run(); }) {}
 
-Lane::~Lane() {
-  thread_.join();
-}
-
 void Lane::wait_started() {
   started_future_.get();
 }

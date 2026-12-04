@@ -95,7 +95,8 @@ class Lane {
   std::promise<void> started_;
   std::future<void> started_future_{started_.get_future()};
 
-  std::thread thread_;
+  // Declared last, so it is joined before the members it uses are destroyed.
+  std::jthread thread_;
 
   void run();
   void process(const DecodeJobPtr& job);
@@ -114,7 +115,7 @@ class Lane {
       std::function<void(DecodeJobPtr)> retire,
       LaneCounters& counters);
   // Joins the thread. The job queue must be closed first.
-  ~Lane();
+  ~Lane() = default;
   Lane(const Lane&) = delete;
   Lane& operator=(const Lane&) = delete;
   Lane(Lane&&) = delete;
