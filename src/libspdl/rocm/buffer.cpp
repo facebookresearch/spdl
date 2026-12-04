@@ -9,10 +9,9 @@
 #include <libspdl/rocm/buffer.h>
 
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 #include "libspdl/rocm/detail/event.h"
 #include "libspdl/rocm/detail/hip.h"
-
-#include <glog/logging.h>
 
 #include <stdexcept>
 
@@ -37,7 +36,7 @@ ROCmStorage::ROCmStorage(size_t size, const ROCmConfig& cfg, uintptr_t stream) {
   deleter_ = [](uintptr_t p) {
     // NOLINTNEXTLINE(performance-no-int-to-ptr)
     if (auto s = hipFree(reinterpret_cast<void*>(p)); s != hipSuccess) {
-      LOG(ERROR) << "hipFree failed: " << hipGetErrorString(s);
+      SPDL_LOG(ERROR) << "hipFree failed: " << hipGetErrorString(s);
     }
   };
 }

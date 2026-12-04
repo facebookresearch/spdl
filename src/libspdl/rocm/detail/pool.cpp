@@ -11,13 +11,12 @@
 #include "libspdl/rocm/detail/rocdec.h"
 
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 #include "libspdl/rocm/detail/hip.h"
 #include "libspdl/rocm/detail/lane.h"
 #include "libspdl/rocm/detail/va.h"
 
 #include <libspdl/core/rational_utils.h>
-
-#include <glog/logging.h>
 
 #include <algorithm>
 #include <limits>
@@ -211,7 +210,7 @@ void Pool::start() {
     throw;
   }
   started_ = true;
-  VLOG(3) << core::detail::format(
+  SPDL_VLOG(3) << core::detail::format(
       "RocmDecoders: {} lanes on {} ({} decode engines).",
       n,
       device.render_node,

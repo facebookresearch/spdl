@@ -19,8 +19,8 @@ endif()
 
 # libspdl_core: the FFmpeg-independent types and utilities, shared by
 # libspdl_ffmpeg and the hardware decoders. Built once.
-set(defs GLOG_NEWER_THAN_FIVE)
-set(deps ${SPDL_GLOG_DEPS})
+set(defs)
+set(deps)
 set(srcs
   detail/container_ops.cpp
   detail/logging.cpp

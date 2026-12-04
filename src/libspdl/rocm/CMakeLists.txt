@@ -51,7 +51,7 @@ target_compile_definitions("${name}" PUBLIC "${SPDL_COMMON_DEFS}")
 target_link_libraries(
   "${name}"
   PUBLIC spdl_core
-  PRIVATE hip::host libva_headers glog::glog ${CMAKE_DL_LIBS})
+  PRIVATE hip::host libva_headers ${CMAKE_DL_LIBS})
 target_include_directories(
   "${name}"
   PUBLIC

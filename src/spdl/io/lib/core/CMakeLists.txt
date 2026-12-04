@@ -41,7 +41,7 @@ endif()
 
 set(name _spdl_core)
 nanobind_add_module(${name} ${nb_options} ${src})
-target_link_libraries(${name} PRIVATE ${SPDL_GLOG_DEPS} spdl_core spdl_fused_external)
+target_link_libraries(${name} PRIVATE spdl_core spdl_fused_external)
 target_include_directories(${name} PRIVATE "${Python_INCLUDE_DIR}")
 target_compile_options(${name} PRIVATE "${SPDL_CXX_CPU_COMPILE_FLAGS}")
 

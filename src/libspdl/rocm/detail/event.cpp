@@ -8,7 +8,7 @@
 
 #include "libspdl/rocm/detail/event.h"
 
-#include <glog/logging.h>
+#include "libspdl/core/detail/logging.h"
 
 namespace spdl::rocm::detail {
 
@@ -21,7 +21,7 @@ Event::Event() {
 Event::~Event() {
   if (event_) {
     if (auto s = hipEventDestroy(event_); s != hipSuccess) {
-      LOG(ERROR) << "hipEventDestroy failed: " << hipGetErrorString(s);
+      SPDL_LOG(ERROR) << "hipEventDestroy failed: " << hipGetErrorString(s);
     }
   }
 }
@@ -52,7 +52,7 @@ Stream::Stream() {
 Stream::~Stream() {
   if (stream_) {
     if (auto s = hipStreamDestroy(stream_); s != hipSuccess) {
-      LOG(ERROR) << "hipStreamDestroy failed: " << hipGetErrorString(s);
+      SPDL_LOG(ERROR) << "hipStreamDestroy failed: " << hipGetErrorString(s);
     }
   }
 }

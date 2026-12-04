@@ -4,16 +4,6 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-# Keep this dependency out of ordinary library/wheel builds.
-if (TARGET glog::glog)
-  get_target_property(glog_type glog::glog TYPE)
-  if (NOT glog_type STREQUAL "SHARED_LIBRARY")
-    message(FATAL_ERROR
-      "Native tests need one shared glog instance for warning capture. "
-      "Build src/third_party with -DSPDL_BUILD_TESTS=ON, or use tools/build_cpp_tests.sh.")
-  endif()
-endif()
-
 set(BUILD_GMOCK OFF)
 set(INSTALL_GTEST OFF)
 if (MSVC)
@@ -81,7 +71,7 @@ foreach(version 9 8 7 6 5 4)
     add_executable("${target}" ${test_sources})
     target_link_libraries("${target}" PRIVATE
       "spdl_ffmpeg${version}" "ffmpeg${version}"
-      GTest::gtest_main ${SPDL_GLOG_DEPS}
+      GTest::gtest_main
       )
     target_compile_definitions("${target}" PRIVATE
       "TEST_DATA_DIR=\"${test_data_dir}\""

@@ -19,8 +19,8 @@ endif()
 
 # libspdl_ffmpeg: the functionalities implemented with FFmpeg. Built once per
 # FFmpeg version.
-set(defs GLOG_NEWER_THAN_FIVE)
-set(deps ${SPDL_GLOG_DEPS})
+set(defs)
+set(deps)
 set(srcs
   detail/containers.cpp
   detail/conversion.cpp
