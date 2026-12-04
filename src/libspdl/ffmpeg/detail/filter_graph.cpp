@@ -7,14 +7,13 @@
  */
 
 #include "libspdl/ffmpeg/detail/filter_graph.h"
+#include "libspdl/core/detail/format.h"
 
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 
-#include <fmt/format.h>
-#include <fmt/ranges.h>
 #include <glog/logging.h>
 
 #include <cmath>
@@ -57,10 +56,10 @@ AVFilterGraphPtr make_graph(const std::string& filter_desc) {
 
   CHECK_AVERROR(
       avfilter_graph_parse2(graph.get(), filter_desc.c_str(), ins, outs),
-      fmt::format("Failed to parse the filter description: {}", filter_desc))
+      detail::format("Failed to parse the filter description: {}", filter_desc))
   CHECK_AVERROR(
       avfilter_graph_config(graph.get(), nullptr),
-      fmt::format("Failed to configure the filter graph: `{}`", filter_desc))
+      detail::format("Failed to configure the filter graph: `{}`", filter_desc))
 
   return graph;
 }
@@ -85,68 +84,64 @@ FilterGraphImpl::FilterGraphImpl(const std::string& filter_desc)
 
 namespace {
 
-// Note:
-// Without `const`, it does not compile on clang 17.0.6 && fmt 10.1.1
-//
-// fmt/core.h:1824:16: note: candidate function [with Context =
-// fmt::basic_format_context<fmt::appender, char>, T = <std::string>] not
-// viable: expects an lvalue for 1st argument
-const std::string parse_unmatched(const AVFilterLink* l, const AVFrame* f) {
+std::string parse_unmatched(const AVFilterLink* l, const AVFrame* f) {
   std::vector<std::string> parts;
   switch (l->type) {
     case AVMEDIA_TYPE_VIDEO: {
       if (l->format != f->format) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "pix_fmt ({} != {})",
                 av_get_pix_fmt_name((AVPixelFormat)l->format),
                 av_get_pix_fmt_name((AVPixelFormat)f->format)));
       }
       if (l->w != f->width || l->h != f->height) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "video_size ({}x{} != {}x{})",
                 l->w,
                 l->h,
                 f->width,
                 f->height));
       }
-      return fmt::format(
-          "The following arguments do not match: {}", fmt::join(parts, ", "));
+      return detail::format(
+          "The following arguments do not match: {}",
+          detail::join(parts, ", "));
     }
     case AVMEDIA_TYPE_AUDIO: {
       if (l->format != f->format) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "sample_fmt ({} != {})",
                 av_get_sample_fmt_name((AVSampleFormat)l->format),
                 av_get_sample_fmt_name((AVSampleFormat)f->format)));
       }
       if (l->sample_rate != f->sample_rate) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "sample_rate ({} != {})", l->sample_rate, f->sample_rate));
       }
       if (GET_NUM_CHANNELS(l) != GET_NUM_CHANNELS(f)) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "num_channels ({} != {})",
                 GET_NUM_CHANNELS(l),
                 GET_NUM_CHANNELS(f)));
       }
       if (GET_LAYOUT(l) != GET_LAYOUT(f)) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "channel_layout ({} != {})",
                 GET_CHANNEL_LAYOUT_STRING(l),
                 GET_CHANNEL_LAYOUT_STRING(f)));
       }
-      return fmt::format(
-          "The following arguments do not match: {}", fmt::join(parts, ", "));
+      return detail::format(
+          "The following arguments do not match: {}",
+          detail::join(parts, ", "));
     }
     default:;
   }
-  return fmt::format(
+  return detail::format(
       "Unsupported media type ({}).", av_get_media_type_string(l->type));
 }
 
@@ -193,10 +188,10 @@ void FilterGraphImpl::add_frames(
 void FilterGraphImpl::add_frames(const std::vector<AVFrame*>& frames) {
   if (inputs_.size() != 1) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "Key must be provided when there are multiple inputs. "
             "Available values are {}",
-            fmt::join(std::views::keys(inputs_), ", ")));
+            detail::join(std::views::keys(inputs_), ", ")));
   }
   auto* filter_ctx = inputs_.cbegin()->second;
   for (auto* frame : frames) {
@@ -210,7 +205,7 @@ void FilterGraphImpl::flush() {
     CHECK_AVERROR(
         av_buffersrc_add_frame_flags(
             filter_ctx, nullptr, AV_BUFFERSRC_FLAG_KEEP_REF),
-        fmt::format("Failed to flush the pad: {}.", pair.first))
+        detail::format("Failed to flush the pad: {}.", pair.first))
   }
 }
 
@@ -246,7 +241,7 @@ AnyFrames FilterGraphImpl::get_frames(const std::string& name) {
     default:;
   }
   SPDL_FAIL(
-      fmt::format(
+      detail::format(
           "Unsupported output type: {}",
           av_get_media_type_string(filter_ctx->inputs[0]->type)));
 }
@@ -254,10 +249,10 @@ AnyFrames FilterGraphImpl::get_frames(const std::string& name) {
 AnyFrames FilterGraphImpl::get_frames() {
   if (outputs_.size() != 1) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "Key must be provided when there are multiple inputs. "
             "Available values are {}",
-            fmt::join(std::views::keys(outputs_), ", ")));
+            detail::join(std::views::keys(outputs_), ", ")));
   }
   return this->get_frames(outputs_.cbegin()->first);
 }
@@ -282,12 +277,12 @@ Generator<AVFramePtr> FilterGraphImpl::filter(AVFrame* frame) {
 #define TS(OBJ, BASE) (static_cast<double>(OBJ->pts) * BASE.num / BASE.den)
 
   VLOG(9)
-      << (frame ? fmt::format(
+      << (frame ? detail::format(
                       "{:21s} {:.3f} ({})",
                       " --- raw frame:",
                       TS(frame, get_src_time_base()),
                       frame->pts)
-                : fmt::format(" --- flush filter graph"));
+                : detail::format(" --- flush filter graph"));
 
   add_frame(inputs_.cbegin()->second, frame);
 
@@ -300,7 +295,7 @@ Generator<AVFramePtr> FilterGraphImpl::filter(AVFrame* frame) {
       case AVERROR_EOF:
         co_return;
       default: {
-        VLOG(9) << fmt::format(
+        VLOG(9) << detail::format(
             "{:21s} {:.3f} ({})",
             " ---- filtered frame:",
             TS(ret, get_sink_time_base()),

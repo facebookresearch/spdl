@@ -12,7 +12,7 @@
 
 #include <algorithm>
 
-#include <fmt/format.h>
+#include "libspdl/core/detail/format.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/map.h>
@@ -32,7 +32,7 @@ std::string get_ts(const Frames<media>& self) {
   if (num_frames == 0) {
     return "nan";
   }
-  return fmt::format(
+  return core::detail::format(
       "[{:.3f}, {:.3f}]",
       self.get_timestamp(0),
       self.get_timestamp(num_frames - 1));
@@ -116,7 +116,7 @@ void register_frames(nb::module_& m) {
       .def(
           "__repr__",
           [](const AudioFrames& self) -> std::string {
-            return fmt::format(
+            return core::detail::format(
                 "AudioFrames<num_frames={}, sample_format=\"{}\", sample_rate={}, num_channels={}, timestamp={}>",
                 self.get_num_frames(),
                 self.get_media_format_name(),
@@ -252,7 +252,7 @@ void register_frames(nb::module_& m) {
       .def(
           "__repr__",
           [](const VideoFrames& self) -> std::string {
-            return fmt::format(
+            return core::detail::format(
                 "VideoFrames<num_frames={}, pixel_format=\"{}\", num_planes={}, width={}, height={}, timestamp={}>",
                 self.get_num_frames(),
                 self.get_media_format_name(),
@@ -315,7 +315,7 @@ void register_frames(nb::module_& m) {
           [](const ImageFrames& self) {
             auto tb = self.get_time_base();
             if (tb.num) {
-              return fmt::format(
+              return core::detail::format(
                   "ImageFrames<pixel_format=\"{}\", num_planes={}, width={}, height={}, timestamp={:.3f}>",
                   self.get_media_format_name(),
                   self.get_num_planes(),
@@ -323,7 +323,7 @@ void register_frames(nb::module_& m) {
                   self.get_height(),
                   self.get_timestamp());
             }
-            return fmt::format(
+            return core::detail::format(
                 "ImageFrames<pixel_format=\"{}\", num_planes={}, width={}, height={}>",
                 self.get_media_format_name(),
                 self.get_num_planes(),

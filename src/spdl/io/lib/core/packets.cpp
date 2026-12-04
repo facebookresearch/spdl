@@ -22,8 +22,7 @@
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 
-#include <fmt/format.h>
-#include <fmt/ranges.h>
+#include "libspdl/core/detail/format.h"
 
 #include <atomic>
 #include <span>
@@ -114,30 +113,35 @@ template <MediaType media>
 std::string get_summary(const Codec<media>& c) {
   std::vector<std::string> p;
 
-  p.emplace_back(fmt::format("bit_rate={}", c.get_bit_rate()));
-  p.emplace_back(fmt::format("bits_per_sample={}", c.get_bits_per_sample()));
-  p.emplace_back(fmt::format("codec=\"{}\"", c.get_name()));
+  p.emplace_back(core::detail::format("bit_rate={}", c.get_bit_rate()));
+  p.emplace_back(
+      core::detail::format("bits_per_sample={}", c.get_bits_per_sample()));
+  p.emplace_back(core::detail::format("codec=\"{}\"", c.get_name()));
 
   if constexpr (media == MediaType::Audio) {
-    p.emplace_back(fmt::format("sample_format=\"{}\"", c.get_sample_fmt()));
-    p.emplace_back(fmt::format("sample_rate={}", c.get_sample_rate()));
-    p.emplace_back(fmt::format("num_channels={}", c.get_num_channels()));
+    p.emplace_back(
+        core::detail::format("sample_format=\"{}\"", c.get_sample_fmt()));
+    p.emplace_back(core::detail::format("sample_rate={}", c.get_sample_rate()));
+    p.emplace_back(
+        core::detail::format("num_channels={}", c.get_num_channels()));
   }
   if constexpr (media == MediaType::Video || media == MediaType::Image) {
-    p.emplace_back(fmt::format("pixel_format=\"{}\"", c.get_pix_fmt()));
+    p.emplace_back(
+        core::detail::format("pixel_format=\"{}\"", c.get_pix_fmt()));
     if constexpr (media == MediaType::Video) {
       const auto& r = c.get_frame_rate();
-      p.emplace_back(fmt::format("frame_rate={}/{}", r.num, r.den));
+      p.emplace_back(core::detail::format("frame_rate={}/{}", r.num, r.den));
     }
-    p.emplace_back(fmt::format("width={}", c.get_width()));
-    p.emplace_back(fmt::format("height={}", c.get_height()));
+    p.emplace_back(core::detail::format("width={}", c.get_width()));
+    p.emplace_back(core::detail::format("height={}", c.get_height()));
   }
-  return fmt::format("Codec=<{}>", fmt::join(p, ", "));
+  return core::detail::format("Codec=<{}>", core::detail::join(p, ", "));
 }
 
 std::string get_ts(const TimeWindow& ts) {
   auto [start, end] = ts;
-  return fmt::format("timestamp=({}, {})", to_double(start), to_double(end));
+  return core::detail::format(
+      "timestamp=({}, {})", to_double(start), to_double(end));
 }
 
 template <MediaType media>
@@ -226,12 +230,13 @@ void register_packets(nb::module_& m) {
       .def(
           "__repr__",
           [](const AudioPackets& self) {
-            std::vector<std::string> parts{
-                fmt::format("src=\"{}:{}\"", self.src, self.stream_index)};
+            std::vector<std::string> parts{core::detail::format(
+                "src=\"{}:{}\"", self.src, self.stream_index)};
             if (auto ts = get_timestamps(self); !ts.empty()) {
-              parts.push_back(fmt::format("num_packets={}", num_packets(self)));
               parts.push_back(
-                  fmt::format(
+                  core::detail::format("num_packets={}", num_packets(self)));
+              parts.push_back(
+                  core::detail::format(
                       "pts=[{:.3f}, {:.3f}~]", ts[0], ts[ts.size() - 1]));
               // Note: Audio end time is not precise due to the fact that
               // one packet contains multiple samples.
@@ -243,7 +248,8 @@ void register_packets(nb::module_& m) {
             if (self.codec) {
               parts.push_back(get_summary(*self.codec));
             }
-            return fmt::format("AudioPackets<{}>", fmt::join(parts, ", "));
+            return core::detail::format(
+                "AudioPackets<{}>", core::detail::join(parts, ", "));
           })
       .def(
           "__len__", [](const AudioPackets& self) { return num_packets(self); })
@@ -429,12 +435,13 @@ void register_packets(nb::module_& m) {
       .def(
           "__repr__",
           [](const VideoPackets& self) {
-            std::vector<std::string> parts{
-                fmt::format("src=\"{}:{}\"", self.src, self.stream_index)};
+            std::vector<std::string> parts{core::detail::format(
+                "src=\"{}:{}\"", self.src, self.stream_index)};
             if (auto ts = get_timestamps(self); !ts.empty()) {
-              parts.push_back(fmt::format("num_packets={}", num_packets(self)));
               parts.push_back(
-                  fmt::format(
+                  core::detail::format("num_packets={}", num_packets(self)));
+              parts.push_back(
+                  core::detail::format(
                       "pts=[{:.3f}, {:.3f}]", ts[0], ts[ts.size() - 1]));
             }
             if (self.timestamp) {
@@ -443,7 +450,8 @@ void register_packets(nb::module_& m) {
             if (self.codec) {
               parts.push_back(get_summary(*self.codec));
             }
-            return fmt::format("VideoPackets<{}>", fmt::join(parts, ", "));
+            return core::detail::format(
+                "VideoPackets<{}>", core::detail::join(parts, ", "));
           })
       .def(
           "clone",
@@ -542,7 +550,7 @@ void register_packets(nb::module_& m) {
       .def(
           "__repr__",
           [](const ImagePackets& self) {
-            return fmt::format(
+            return core::detail::format(
                 "ImagePackets<src=\"{}\", {}>",
                 self.src,
                 get_summary(*self.codec));

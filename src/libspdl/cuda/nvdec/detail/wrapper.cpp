@@ -7,11 +7,11 @@
  */
 
 #include "libspdl/cuda/nvdec/detail/wrapper.h"
+#include "libspdl/core/detail/format.h"
 
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
 
-#include <fmt/format.h>
 #include <glog/logging.h>
 #include <chrono>
 
@@ -21,7 +21,7 @@
   do {                                                   \
     auto __status = expr;                                \
     if (__status != CUDA_SUCCESS) {                      \
-      LOG(WARNING) << fmt::format(                       \
+      LOG(WARNING) << core::detail::format(              \
           "{} ({}: {})",                                 \
           msg,                                           \
           spdl::cuda::detail::get_error_name(__status),  \

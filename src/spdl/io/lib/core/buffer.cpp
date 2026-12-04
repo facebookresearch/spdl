@@ -10,7 +10,7 @@
 
 #include <libspdl/core/buffer.h>
 
-#include <fmt/format.h>
+#include "libspdl/core/detail/format.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/string.h>
@@ -35,10 +35,10 @@ std::string get_typestr(const ElemClass elem_class, size_t depth) {
         return "f";
       default:
         throw std::runtime_error(
-            fmt::format("Unsupported class {}.", int(elem_class)));
+            core::detail::format("Unsupported class {}.", int(elem_class)));
     }
   }();
-  return fmt::format("|{}{}", key, depth);
+  return core::detail::format("|{}{}", key, depth);
 }
 
 nb::dict get_array_interface(CPUBuffer& b) {

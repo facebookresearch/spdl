@@ -14,9 +14,9 @@
 
 #include <libspdl/core/future.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 
-#include <fmt/format.h>
 #include <glog/logging.h>
 
 #include <atomic>
@@ -114,7 +114,7 @@ CompletionQueue::CompletionQueue() : state_(std::make_shared<State>()) {
   if (fd < 0) {
     state_->closed = true;
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "Failed to create an eventfd: {}",
             std::system_category().message(errno)));
   }
@@ -124,7 +124,7 @@ CompletionQueue::CompletionQueue() : state_(std::make_shared<State>()) {
   if (pipe(fds) != 0) {
     state_->closed = true;
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "Failed to create a pipe: {}",
             std::system_category().message(errno)));
   }

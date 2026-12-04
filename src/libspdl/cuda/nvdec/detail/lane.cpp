@@ -7,6 +7,7 @@
  */
 
 #include "libspdl/cuda/nvdec/detail/lane.h"
+#include "libspdl/core/detail/format.h"
 
 #include <libspdl/core/rational_utils.h>
 #include <libspdl/cuda/nvdec/decoders.h>
@@ -17,7 +18,6 @@
 #include "libspdl/cuda/nvdec/detail/buffer.h"
 #include "libspdl/cuda/nvdec/detail/utils.h"
 
-#include <fmt/format.h>
 #include <glog/logging.h>
 
 #include <algorithm>
@@ -92,7 +92,7 @@ int CUDAAPI on_operating_point(void*, CUVIDOPERATINGPOINTINFO*) noexcept {
 void check_supported(const CUVIDEOFORMAT& fmt, const CUVIDDECODECAPS& caps) {
   if (!caps.bIsSupported) {
     throw NvDecUnsupportedStreamError(
-        fmt::format(
+        core::detail::format(
             "The GPU cannot decode this stream. Codec: {}, Bit Depth: {}, "
             "Chroma Format: {}",
             get_codec_name(fmt.codec),
@@ -104,7 +104,7 @@ void check_supported(const CUVIDEOFORMAT& fmt, const CUVIDDECODECAPS& caps) {
       fmt.coded_height > caps.nMaxHeight ||
       (fmt.coded_width >> 4) * (fmt.coded_height >> 4) > caps.nMaxMBCount) {
     throw NvDecUnsupportedStreamError(
-        fmt::format(
+        core::detail::format(
             "The resolution {}x{} is outside of the range the GPU decodes for "
             "{} ({}x{} to {}x{}, at most {} macroblocks).",
             fmt.coded_width,
@@ -262,7 +262,7 @@ void Lane::decode(DecodeJob& job) {
 
   if (const auto& indices = job.frame_indices; next_index_ < indices.size()) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "Frame index {} is out of range: the time window has {} frames.",
             indices[next_index_],
             window_index_));
@@ -366,7 +366,7 @@ int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
   auto output_format = get_output_sufrace_format(fmt, &caps);
   if (output_format != cudaVideoSurfaceFormat_NV12) {
     throw NvDecUnsupportedStreamError(
-        fmt::format(
+        core::detail::format(
             "Only streams that NVDEC can output as NV12 are supported. "
             "Found: {} (chroma format {}).",
             get_surface_format_name(output_format),
@@ -449,7 +449,7 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   }
   if (num_frames_ >= job_->max_frames) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "The stream produced more frames than its {} packets in the time "
             "window.",
             job_->max_frames));
@@ -458,7 +458,7 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   const size_t width = di.ulTargetWidth, height = di.ulTargetHeight;
   if (width != job_->width || height != job_->height) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "The decoded frame size ({}x{}) differs from the size reported by "
             "the demuxer ({}x{}).",
             width,

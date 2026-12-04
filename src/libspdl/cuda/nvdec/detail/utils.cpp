@@ -7,13 +7,12 @@
  */
 
 #include "libspdl/cuda/nvdec/detail/utils.h"
+#include "libspdl/core/detail/format.h"
 
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
 
-#include <fmt/format.h>
-#include <fmt/ranges.h>
 #include <glog/logging.h>
 
 #include <span>
@@ -60,7 +59,7 @@ bool is_compatible(const CUVIDEOFORMAT* fmt, const CUVIDDECODECAPS& caps) {
 void check_support(CUVIDEOFORMAT* fmt, CUVIDDECODECAPS caps) {
   if (!caps.bIsSupported) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "Codec not supported on this GPU. Codec: {}, Bit Depth: {}, Chroma Format: {}",
             get_codec_name(fmt->codec),
             fmt->bit_depth_luma_minus8 + 8,
@@ -71,7 +70,7 @@ void check_support(CUVIDEOFORMAT* fmt, CUVIDDECODECAPS caps) {
       (fmt->coded_height < caps.nMinHeight) ||
       (fmt->coded_height > caps.nMaxHeight)) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "Resolution is outside of the supported range for this GPU. "
             "Input video resolution is {}x{} (wxh). "
             "The minimum/maximum supported resolutions are {}x{}, {}x{}",
@@ -85,7 +84,7 @@ void check_support(CUVIDEOFORMAT* fmt, CUVIDDECODECAPS caps) {
   if (auto mb_count = (fmt->coded_width >> 4) * (fmt->coded_height >> 4);
       mb_count > caps.nMaxMBCount) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "Number of macroblocks too large for this GPU. "
             "Input video macroblock count {}. "
             "Maximum supported number of macroblocks {}.",
@@ -140,7 +139,7 @@ CUVIDDECODECREATEINFO get_create_info(
     int target_width,
     int target_height,
     unsigned int num_output_surfaces) {
-  // LOG(INFO) << fmt::format(
+  // LOG(INFO) << core::detail::format(
   //    "Output sufrace format: {}", get_surface_format_name(output_fmt));
 
   int width = video_fmt->display_area.right - video_fmt->display_area.left -
@@ -149,7 +148,7 @@ CUVIDDECODECREATEINFO get_create_info(
       crop.top - crop.bottom;
   if (width <= 0) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "Invalid image width: {} (source width: {}, crop.left: {}, crop.right: {})",
             width,
             video_fmt->display_area.right - video_fmt->display_area.left,
@@ -158,7 +157,7 @@ CUVIDDECODECREATEINFO get_create_info(
   }
   if (height <= 0) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "Invalid image height: {} (source height: {}, crop.top: {}, crop.bottom: {})",
             height,
             video_fmt->display_area.bottom - video_fmt->display_area.top,
@@ -179,12 +178,13 @@ CUVIDDECODECREATEINFO get_create_info(
     if (tgt_w % 2) {
       tgt_w -= 1;
       LOG_FIRST_N(WARN, 1)
-          << fmt::format("Width must be even. Cropping to {}.", tgt_w);
+          << core::detail::format("Width must be even. Cropping to {}.", tgt_w);
     }
     if (tgt_h % 2) {
       tgt_h -= 1;
       LOG_FIRST_N(WARN, 1)
-          << fmt::format("Height must be even. Cropping to {}.", tgt_h);
+          << core::detail::format("Height must be even. Cropping to {}.",
+  tgt_h);
     }
   }
   */
@@ -239,7 +239,7 @@ cudaVideoSurfaceFormat get_output_sufrace_format(
         return cudaVideoSurfaceFormat_NV12;
       default:
         SPDL_FAIL(
-            fmt::format(
+            core::detail::format(
                 "Unsupported chroma format: {}",
                 get_chroma_name(video_fmt->chroma_format)));
     }
@@ -407,7 +407,7 @@ const char* get_video_signal_format_name(unsigned char video_format) {
 } // namespace
 
 std::string print(const CUVIDEOFORMAT* video_fmt) {
-  return fmt::format(
+  return core::detail::format(
       R"EOF(CUVIDEOFORMAT(
   .codec = {}
   .frame_rate = {} / {}
@@ -484,7 +484,7 @@ const char* get_surface_format_name(cudaVideoSurfaceFormat s) {
 }
 
 std::string print(const CUVIDDECODECAPS* decode_caps) {
-  return fmt::format(
+  return core::detail::format(
       R"EOF(CUVIDDECODECAPS(
   .eCodecType = {}
   .eChromaFormat = {}
@@ -520,7 +520,7 @@ std::string print(const CUVIDDECODECAPS* decode_caps) {
 }
 
 std::string print(const CUVIDPICPARAMS* disp_info) {
-  return fmt::format(
+  return core::detail::format(
       R"EOF(CUVIDPARSERDISPINFO(
   .PicWidthInMbs = {}
   .FrameHeightInMbs = {}
@@ -544,7 +544,7 @@ std::string print(const CUVIDPICPARAMS* disp_info) {
       disp_info->nBitstreamDataLen,
       // disp_info->pBitstreamData,
       disp_info->nNumSlices,
-      fmt::join(
+      core::detail::join(
           std::span(
               disp_info->pSliceDataOffsets,
               disp_info->pSliceDataOffsets + disp_info->nNumSlices),
@@ -568,7 +568,7 @@ std::string print_repeat_first_field(int i) {
 } // namespace
 
 std::string print(const CUVIDPARSERDISPINFO* parser_disp) {
-  return fmt::format(
+  return core::detail::format(
       R"EOF(CUVIDPARSERDISPINFO(
   .picture_index = {}
   .progressive_frame = {}
@@ -585,7 +585,7 @@ std::string print(const CUVIDPARSERDISPINFO* parser_disp) {
 }
 
 std::string print(const CUVIDSEIMESSAGEINFO* msg_info) {
-  return fmt::format(
+  return core::detail::format(
       R"EOF(CUVIDSEIMESSAGEINFO(
   .pSEIData = {}
   .pSEIMessage = (
@@ -603,7 +603,7 @@ std::string print(const CUVIDSEIMESSAGEINFO* msg_info) {
 }
 
 std::string print(const CUVIDDECODECREATEINFO* p) {
-  return fmt::format(
+  return core::detail::format(
       R"EOF(CUVIDDECODECREATEINFO(
   .ulWidth = {}
   .ulHeight = {}
@@ -662,157 +662,159 @@ std::string get_diff(
   std::vector<std::string> diffs;
   if (i1.CodecType != i2.CodecType) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "CodecType: {} -> {}",
             get_codec_name(i1.CodecType),
             get_codec_name(i2.CodecType)));
   }
   if (i1.DeinterlaceMode != i2.DeinterlaceMode) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "DeinterlaceMode: {} -> {}",
             int(i1.DeinterlaceMode),
             int(i2.DeinterlaceMode)));
   }
   if (i1.bitDepthMinus8 != i2.bitDepthMinus8) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "BitDepth: {} -> {}",
             i1.bitDepthMinus8 + 8,
             i2.bitDepthMinus8 + 8));
   }
   if (i1.ChromaFormat != i2.ChromaFormat) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "ChromaFormat: {} -> {}",
             get_chroma_name(i1.ChromaFormat),
             get_chroma_name(i2.ChromaFormat)));
   }
   if (i1.OutputFormat != i2.OutputFormat) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "OutputFormat: {} -> {}",
             get_surface_format_name(i1.OutputFormat),
             get_surface_format_name(i2.OutputFormat)));
   }
   if (i1.ulCreationFlags != i2.ulCreationFlags) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "ulCreationFlags: {} -> {}",
             i1.ulCreationFlags,
             i2.ulCreationFlags));
   }
   if (i1.ulIntraDecodeOnly != i2.ulIntraDecodeOnly) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "ulIntraDecodeOnly: {} -> {}",
             i1.ulIntraDecodeOnly,
             i2.ulIntraDecodeOnly));
   }
   if (i1.ulNumOutputSurfaces != i2.ulNumOutputSurfaces) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "ulNumOutputSurfaces: {} -> {}",
             i1.ulNumOutputSurfaces,
             i2.ulNumOutputSurfaces));
   }
   if (i1.enableHistogram != i2.enableHistogram) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "enableHistogram: {} -> {}",
             i1.enableHistogram,
             i2.enableHistogram));
   }
   if (i1.ulMaxWidth < i2.ulWidth) {
     diffs.emplace_back(
-        fmt::format("ulMaxWidth: {} -> {}", i1.ulMaxWidth, i2.ulWidth));
+        core::detail::format(
+            "ulMaxWidth: {} -> {}", i1.ulMaxWidth, i2.ulWidth));
   }
   if (i1.ulMaxHeight < i2.ulHeight) {
     diffs.emplace_back(
-        fmt::format("ulMaxHeight: {} -> {}", i1.ulMaxHeight, i2.ulHeight));
+        core::detail::format(
+            "ulMaxHeight: {} -> {}", i1.ulMaxHeight, i2.ulHeight));
   }
   if (i1.ulWidth != i2.ulWidth) {
     diffs.emplace_back(
-        fmt::format("ulWidth: {} -> {}", i1.ulWidth, i2.ulWidth));
+        core::detail::format("ulWidth: {} -> {}", i1.ulWidth, i2.ulWidth));
   }
   if (i1.ulHeight != i2.ulHeight) {
     diffs.emplace_back(
-        fmt::format("ulHeight: {} -> {}", i1.ulHeight, i2.ulHeight));
+        core::detail::format("ulHeight: {} -> {}", i1.ulHeight, i2.ulHeight));
   }
   if (i1.ulTargetWidth != i2.ulTargetWidth) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "ulTargetWidth: {} -> {}", i1.ulTargetWidth, i2.ulTargetWidth));
   }
   if (i1.ulTargetHeight != i2.ulTargetHeight) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "ulTargetHeight: {} -> {}", i1.ulTargetHeight, i2.ulTargetHeight));
   }
   if (i1.ulNumDecodeSurfaces != i2.ulNumDecodeSurfaces) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "ulNumDecodeSurfaces: {} -> {}",
             i1.ulNumDecodeSurfaces,
             i2.ulNumDecodeSurfaces));
   }
   if (i1.display_area.left != i2.display_area.left) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "display_area.left: {} -> {}",
             i1.display_area.left,
             i2.display_area.left));
   }
   if (i1.display_area.top != i2.display_area.top) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "display_area.top: {} -> {}",
             i1.display_area.top,
             i2.display_area.top));
   }
   if (i1.display_area.right != i2.display_area.right) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "display_area.right: {} -> {}",
             i1.display_area.right,
             i2.display_area.right));
   }
   if (i1.display_area.bottom != i2.display_area.bottom) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "display_area.bottom: {} -> {}",
             i1.display_area.bottom,
             i2.display_area.bottom));
   }
   if (i1.target_rect.left == i2.target_rect.left) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "target_rect.left: {} -> {}",
             i1.target_rect.left,
             i2.target_rect.left));
   }
   if (i1.target_rect.top != i2.target_rect.top) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "target_rect.top: {} -> {}",
             i1.target_rect.top,
             i2.target_rect.top));
   }
   if (i1.target_rect.right == i2.target_rect.right) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "target_rect.right: {} -> {}",
             i1.target_rect.right,
             i2.target_rect.right));
   }
   if (i1.target_rect.bottom != i2.target_rect.bottom) {
     diffs.emplace_back(
-        fmt::format(
+        core::detail::format(
             "target_rect.bottom: {} -> {}",
             i1.target_rect.bottom,
             i2.target_rect.bottom));
   }
-  return fmt::format("{}", fmt::join(diffs, "\n    "));
+  return core::detail::format("{}", core::detail::join(diffs, "\n    "));
 }
 
 namespace {

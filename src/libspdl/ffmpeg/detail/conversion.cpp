@@ -8,14 +8,13 @@
 
 #include <libspdl/ffmpeg/conversion.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
-#include <fmt/format.h>
-#include <fmt/ranges.h>
 #include <glog/logging.h>
 
 #include <cassert>
@@ -102,21 +101,21 @@ CPUBufferPtr convert_frames(
     }
     if (num_frames != num_frames0) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Inconsistent number of frames: {} vs {}",
               num_frames0,
               num_frames));
     }
     if (sample_fmt0 != sample_fmt) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Inconsistent sample format: {} vs {}",
               av_get_sample_fmt_name(sample_fmt0),
               av_get_sample_fmt_name(sample_fmt)));
     }
     if (num_channels0 != num_channels) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Inconsistent number of channels: {} vs {}",
               num_channels0,
               num_channels));
@@ -158,7 +157,7 @@ CPUBufferPtr convert_frames(
           batch, std::move(storage));
     default:
       SPDL_FAIL_INTERNAL(
-          fmt::format(
+          detail::format(
               "Unexpected sample format: {}",
               av_get_sample_fmt_name(sample_fmt0)));
   }
@@ -315,7 +314,7 @@ void check_frame_consistency(const Frames<media>* frames_ptr)
   if constexpr (media == MediaType::Image) {
     if (numel != 1) {
       SPDL_FAIL_INTERNAL(
-          fmt::format(
+          detail::format(
               "There must be exactly one frame to convert to buffer. Found: {}",
               numel));
     }
@@ -330,7 +329,7 @@ void check_frame_consistency(const Frames<media>* frames_ptr)
   for (auto* f : frames) {
     if (f->height != height || f->width != width) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Cannot convert the frames as the frames do not have the same size. "
               "Reference WxH = {}x{}, found {}x{}.",
               height,
@@ -340,7 +339,7 @@ void check_frame_consistency(const Frames<media>* frames_ptr)
     }
     if (static_cast<AVPixelFormat>(f->format) != pix_fmt) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Cannot convert the frames as the frames do not have the same pixel format."));
     }
   }
@@ -363,14 +362,14 @@ void check_batch_frame_consistency(
     auto pix_fmt = static_cast<AVPixelFormat>(frames.at(0)->format);
     if (pix_fmt != pix_fmt0) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "The input video frames must have the same pixel format. Expected {}, but found {}",
               av_get_pix_fmt_name(pix_fmt0),
               av_get_pix_fmt_name(pix_fmt)));
     }
     if (frames.size() != num_frames) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "The number of frames must be the same. Expected {}, but found {}",
               num_frames,
               frames.size()));
@@ -378,7 +377,7 @@ void check_batch_frame_consistency(
     for (auto& frame : frames) {
       if (frame->width != w || frame->height != h) {
         SPDL_FAIL(
-            fmt::format(
+            detail::format(
                 "The input video frames must be the same size. Expected {}x{}, but found {}x{}",
                 w,
                 h,
@@ -439,7 +438,7 @@ CPUBufferPtr convert_frames(
       }
       default:
         SPDL_FAIL(
-            fmt::format(
+            detail::format(
                 "Unsupported pixel format: {}", av_get_pix_fmt_name(pix_fmt)));
     }
   }();
@@ -477,7 +476,7 @@ get_video_frame(AVPixelFormat fmt, size_t width, size_t height, int64_t pts) {
 }
 
 void no_free(void*, uint8_t* data) {
-  VLOG(15) << fmt::format("Not free-ing data @ {}", (void*)data);
+  VLOG(15) << detail::format("Not free-ing data @ {}", (void*)data);
 }
 
 // Create an AVBufferRef object that points to an existing buffer,
@@ -504,12 +503,12 @@ AudioFramesPtr create_reference_audio_frame(
   auto fmt = av_get_sample_fmt(sample_fmt.c_str());
 
   if (fmt == AV_SAMPLE_FMT_NONE) {
-    SPDL_FAIL(fmt::format("Unexpected sample_fmt: {}", sample_fmt));
+    SPDL_FAIL(detail::format("Unexpected sample_fmt: {}", sample_fmt));
   }
 
   if (auto bps = av_get_bytes_per_sample(fmt); bps != 0 && bps != bits / 8) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "The input dtype must be {} bytes par element. Found {}",
             bps,
             bits / 8));
@@ -525,11 +524,11 @@ AudioFramesPtr create_reference_audio_frame(
     // NOTE: nanobind's stride is element count. Not bytes
     if (stride[1] != 1) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "The planar audio frame is requested, but the input data is "
               "not contiguous along channel planes. (stride[1] must be 1) "
               "Found: Stride: ({})",
-              fmt::join(stride, ", ")));
+              detail::join(stride, ", ")));
     }
     auto c = (int)shape[0];
     f->nb_samples = (int)shape[1];
@@ -566,12 +565,12 @@ AudioFramesPtr create_reference_audio_frame(
     // NOTE: nanobind's stride is element count. Not bytes
     if (stride[0] != (int)shape[1]) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "The interleaved audio frame is requested, but the input data is "
               "not contiguous. (stride[0] must match shape[1]) "
               "Found: Shape: ({}), Stride: ({})",
-              fmt::join(shape, ", "),
-              fmt::join(stride, ", ")));
+              detail::join(shape, ", "),
+              detail::join(stride, ", ")));
     }
     auto c = (int)shape[1];
 
@@ -606,18 +605,18 @@ void validate_nhwc(
   // Note: nanobind's stride is element count, not byte.
   if ((int)shape[3] != c) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "The shape must be (N, H, W, C=={}). Found: ({})",
             c,
-            fmt::join(shape, ", ")));
+            detail::join(shape, ", ")));
   }
   if (!(stride[3] == 1 && stride[2] == c)) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "Each row must be contiguous. (stride == [..., {}, 1]) "
             "Found: Stride ({})",
             c,
-            fmt::join(stride, ", ")));
+            detail::join(stride, ", ")));
   }
 }
 
@@ -631,17 +630,17 @@ void validate_nchw(
   // Note: nanobind's stride is element count, not byte.
   if ((int)shape[1] != c) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "The shape must be (N, C=={}, H, W). Found: ({})",
             c,
-            fmt::join(shape, ", ")));
+            detail::join(shape, ", ")));
   }
   if (!(stride[3] == 1)) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "Each row must be contiguous. (stride == [..., 1]) "
             "Found: Stride ({})",
-            fmt::join(stride, ", ")));
+            detail::join(stride, ", ")));
   }
 }
 
@@ -654,10 +653,10 @@ void validate_nhw(
   // Note: nanobind's stride is element count, not byte.
   if (!(stride[2] == 1)) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "Each row must be contiguous. (stride == [..., 1]) "
             "Found: Stride ({})",
-            fmt::join(stride, ", ")));
+            detail::join(stride, ", ")));
   }
 }
 
@@ -728,13 +727,13 @@ VideoFramesPtr create_reference_video_frame(
     int64_t pts) {
   auto fmt = av_get_pix_fmt(pix_fmt.c_str());
   if (fmt == AV_PIX_FMT_NONE) {
-    SPDL_FAIL(fmt::format("Unexpected pix_fmt: {}", pix_fmt));
+    SPDL_FAIL(detail::format("Unexpected pix_fmt: {}", pix_fmt));
   }
 
 #define CHECK_BITS(x, y)                                                    \
   if (x != y) {                                                             \
     SPDL_FAIL(                                                              \
-        fmt::format(                                                        \
+        detail::format(                                                     \
             "The input dtype must be {} bit par element. Found {}", y, x)); \
   }
 
@@ -764,7 +763,7 @@ VideoFramesPtr create_reference_video_frame(
     default:;
   }
 #undef CHECK_BITS
-  SPDL_FAIL(fmt::format("Unsupported pix_fmt: {}", pix_fmt));
+  SPDL_FAIL(detail::format("Unsupported pix_fmt: {}", pix_fmt));
 }
 
 } // namespace spdl::core

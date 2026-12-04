@@ -10,12 +10,10 @@
 #include <libspdl/cuda/buffer.h>
 #include <libspdl/cuda/color_conversion.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/cuda/detail/color_conversion.h"
 #include "libspdl/cuda/detail/utils.h"
-
-#include <fmt/core.h>
-#include <fmt/ranges.h>
 
 #include <vector>
 
@@ -33,7 +31,7 @@ CUDABufferPtr nv12_to_rgb(
     bool sync) {
   if (nv12_batch.shape.size() != 3) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "Expected 3D buffer [num_frames, h*1.5, width]. Found: {}D",
             nv12_batch.shape.size()));
   }
@@ -45,7 +43,7 @@ CUDABufferPtr nv12_to_rgb(
 
   if (h2 % 3 != 0) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "The height of NV12 image (h*1.5) must be divisible by 3. Found: {}",
             h2));
   }
