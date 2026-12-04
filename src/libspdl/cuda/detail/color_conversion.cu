@@ -77,7 +77,8 @@ template <class COLOR24>
 __device__ inline COLOR24
 yuv_to_rgb_pixel(uint8_t y, uint8_t u, uint8_t v, float mat[3][3]) {
   const int low = 16, mid = 128;
-  float fy = (int)y - low, fu = (int)u - mid, fv = (int)v - mid;
+  float fy = static_cast<int>(y) - low, fu = static_cast<int>(u) - mid,
+        fv = static_cast<int>(v) - mid;
   COLOR24 rgb{};
   rgb.c.r = clamp8(mat[0][0] * fy + mat[0][1] * fu + mat[0][2] * fv);
   rgb.c.g = clamp8(mat[1][0] * fy + mat[1][1] * fu + mat[1][2] * fv);
@@ -88,7 +89,7 @@ yuv_to_rgb_pixel(uint8_t y, uint8_t u, uint8_t v, float mat[3][3]) {
 // New batched kernel for processing multiple frames in a single launch
 template <class COLOR24>
 __global__ static void nv12_to_planar_rgb24(
-    uint8_t* yuv_ptr,
+    const uint8_t* yuv_ptr,
     int yuv_pitch,
     uint8_t* rgb_ptr,
     int rgb_pitch,
@@ -106,16 +107,16 @@ __global__ static void nv12_to_planar_rgb24(
   size_t nv12_frame_size = (height + height / 2) * width;
   size_t rgb_frame_size = 3 * height * width;
 
-  uint8_t* frame_yuv = yuv_ptr + frame_idx * nv12_frame_size;
+  const uint8_t* frame_yuv = yuv_ptr + frame_idx * nv12_frame_size;
   uint8_t* frame_rgb = rgb_ptr + frame_idx * rgb_frame_size;
 
-  uint8_t* y00 = frame_yuv + y * yuv_pitch + x;
-  uint8_t* y01 = y00 + 1;
-  uint8_t* y10 = y00 + yuv_pitch;
-  uint8_t* y11 = y10 + 1;
+  const uint8_t* y00 = frame_yuv + y * yuv_pitch + x;
+  const uint8_t* y01 = y00 + 1;
+  const uint8_t* y10 = y00 + yuv_pitch;
+  const uint8_t* y11 = y10 + 1;
 
-  uint8_t* u = frame_yuv + ((height + y / 2) * yuv_pitch) + x;
-  uint8_t* v = u + 1;
+  const uint8_t* u = frame_yuv + ((height + y / 2) * yuv_pitch) + x;
+  const uint8_t* v = u + 1;
 
   if (matrix_coefficients <= 0 || 10 < matrix_coefficients) {
     matrix_coefficients = 1;
@@ -154,7 +155,7 @@ union RGB24 {
 
 void nv12_to_planar_rgb(
     CUstream stream,
-    uint8_t* src,
+    const uint8_t* src,
     int src_pitch,
     uint8_t* dst,
     int dst_pitch,
@@ -174,7 +175,7 @@ void nv12_to_planar_rgb(
 
 void nv12_to_planar_bgr(
     CUstream stream,
-    uint8_t* src,
+    const uint8_t* src,
     int src_pitch,
     uint8_t* dst,
     int dst_pitch,

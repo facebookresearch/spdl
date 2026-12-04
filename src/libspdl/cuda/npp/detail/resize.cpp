@@ -46,11 +46,11 @@ void resize(
   CHECK_NPP(
       resize_func(
           src.channel[index],
-          (int)src.pitch[index],
+          static_cast<int>(src.pitch[index]),
           src_size,
           src_roi,
           dst.channel[index],
-          (int)dst.pitch[index],
+          static_cast<int>(dst.pitch[index]),
           dst_size,
           dst_roi,
           NPPI_INTER_LANCZOS,

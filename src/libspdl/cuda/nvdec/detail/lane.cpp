@@ -210,7 +210,7 @@ void Lane::process(const DecodeJobPtr& job) {
   try {
     decode(*job);
     ++counters_.clips;
-    counters_.frames += (int64_t)num_frames_;
+    counters_.frames += static_cast<int64_t>(num_frames_);
   } catch (...) {
     auto error = std::current_exception();
     abort_clip();
@@ -275,7 +275,7 @@ void Lane::decode(DecodeJob& job) {
   auto ready = std::make_shared<ReadyEvent>(device_.device_index());
   ready->record(stream_);
   if (job.consumer_stream != kPerThreadDefaultStream) {
-    ready->wait_on((CUstream)job.consumer_stream);
+    ready->wait_on(reinterpret_cast<CUstream>(job.consumer_stream));
   }
   job.output->shape[0] = num_frames_;
   job.output->ready_event = std::move(ready);
@@ -404,7 +404,7 @@ int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
     return 1;
   }
   parser_->num_decode_surfaces = next.ulNumDecodeSurfaces;
-  return (int)next.ulNumDecodeSurfaces;
+  return static_cast<int>(next.ulNumDecodeSurfaces);
 }
 
 int Lane::handle_decode_picture(CUVIDPICPARAMS* params) {
@@ -425,7 +425,8 @@ int Lane::handle_decode_picture(CUVIDPICPARAMS* params) {
   // Blocks while the engine has no free decode surface.
   ScopedTimer sync{counters_.sync_ns};
   CHECK_CU(
-      cuvidDecodePicture((CUvideodecoder)decoder_->decoder.get(), params),
+      cuvidDecodePicture(
+          static_cast<CUvideodecoder>(decoder_->decoder.get()), params),
       "Failed to decode picture.");
   return 1;
 }
@@ -478,7 +479,7 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   const int64_t copy_wait0 = mapped_.copy_wait_ns();
   const int64_t t0 = steady_now_ns();
   const CUdeviceptr frame = mapped_.map(
-      (CUvideodecoder)decoder_->decoder.get(),
+      static_cast<CUvideodecoder>(decoder_->decoder.get()),
       info->picture_index,
       &proc,
       &pitch,
@@ -486,10 +487,17 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   const int64_t copy_wait = mapped_.copy_wait_ns() - copy_wait0;
   counters_.copy_wait_ns += copy_wait;
   counters_.sync_ns += steady_now_ns() - t0 - copy_wait;
-  auto* dst = (uint8_t*)job_->output->data() +
+  auto* dst = static_cast<uint8_t*>(job_->output->data()) +
       num_frames_ * get_frame_bytes(job_->format, width, height);
   try {
-    write_frame(stream_, job_->format, (void*)frame, pitch, dst, width, height);
+    write_frame(
+        stream_,
+        job_->format,
+        reinterpret_cast<void*>(frame),
+        pitch,
+        dst,
+        width,
+        height);
   } catch (...) {
     mapped_.unmap_now(frame, stream_);
     throw;

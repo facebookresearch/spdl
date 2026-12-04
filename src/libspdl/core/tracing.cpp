@@ -66,8 +66,8 @@ void TracingSession::start(int _(fd), int _(buffer_size_in_kb)) {
   if (sess_) {
     SPDL_FAIL("Tracing session is active.");
   }
-  sess_ =
-      (void*)(detail::start_tracing_session(fd, buffer_size_in_kb).release());
+  sess_ = static_cast<void*>(
+      detail::start_tracing_session(fd, buffer_size_in_kb).release());
 #endif
 }
 
@@ -77,7 +77,7 @@ void TracingSession::stop() {
     SPDL_FAIL("Tracing session is not active.");
   }
   std::unique_ptr<perfetto::TracingSession> p;
-  p.reset((perfetto::TracingSession*)sess_);
+  p.reset(static_cast<perfetto::TracingSession*>(sess_));
   sess_ = nullptr;
   detail::stop_tracing_session(std::move(p));
 #endif

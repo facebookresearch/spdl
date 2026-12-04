@@ -161,10 +161,12 @@ std::pair<unsigned long, unsigned long> get_max_size(
   const unsigned long w = fmt.coded_width, h = fmt.coded_height;
   std::optional<std::pair<unsigned long, unsigned long>> best;
   for (const auto& [bw, bh] : buckets) {
-    if ((unsigned long)bw < w || (unsigned long)bh < h) {
+    if (static_cast<unsigned long>(bw) < w ||
+        static_cast<unsigned long>(bh) < h) {
       continue;
     }
-    if (!best || (unsigned long)bw * bh < best->first * best->second) {
+    if (!best ||
+        static_cast<unsigned long>(bw) * bh < best->first * best->second) {
       best = {bw, bh};
     }
   }
@@ -314,9 +316,9 @@ void DecoderPool::clear() {
 DecoderPool::Stats DecoderPool::stats() const {
   std::lock_guard<std::mutex> lock{mutex_};
   return {
-      .decoders = (int64_t)(idle_.size() + leased_),
-      .idle_decoders = (int64_t)idle_.size(),
-      .memory_bytes = (int64_t)(idle_bytes_ + leased_bytes_),
+      .decoders = static_cast<int64_t>(idle_.size() + leased_),
+      .idle_decoders = static_cast<int64_t>(idle_.size()),
+      .memory_bytes = static_cast<int64_t>(idle_bytes_ + leased_bytes_),
       .hits = hits_,
       .misses = misses_,
       .evictions = evictions_,

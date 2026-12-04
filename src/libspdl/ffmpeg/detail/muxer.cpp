@@ -174,7 +174,7 @@ void MuxerImpl::write(
     int i,
     const std::vector<AVPacket*>& packets,
     AVRational time_base) {
-  if (i < 0 || (int)fmt_ctx_->nb_streams <= i) {
+  if (i < 0 || static_cast<int>(fmt_ctx_->nb_streams) <= i) {
     SPDL_FAIL(
         detail::format(
             "The stream index ({}) is out of bound. (0, {}]",

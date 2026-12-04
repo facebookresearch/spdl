@@ -56,7 +56,8 @@ void check_crop_and_scale(
             c.right,
             c.bottom));
   }
-  if ((size_t)c.left + c.right >= width || (size_t)c.top + c.bottom >= height) {
+  if (static_cast<size_t>(c.left) + c.right >= width ||
+      static_cast<size_t>(c.top) + c.bottom >= height) {
     throw std::invalid_argument(
         core::detail::format(
             "The crop (left={}, top={}, right={}, bottom={}) leaves no pixels "
@@ -84,9 +85,9 @@ std::pair<size_t, size_t>
 get_output_size(const CudaDecodeOptions& options, size_t width, size_t height) {
   const auto& c = options.crop;
   return {
-      options.scale_width > 0 ? (size_t)options.scale_width
+      options.scale_width > 0 ? static_cast<size_t>(options.scale_width)
                               : width - c.left - c.right,
-      options.scale_height > 0 ? (size_t)options.scale_height
+      options.scale_height > 0 ? static_cast<size_t>(options.scale_height)
                                : height - c.top - c.bottom};
 }
 
@@ -146,8 +147,10 @@ void check_packets(const spdl::core::VideoPackets& packets) {
   if (it == pkts.end()) {
     return;
   }
-  if (auto pkt = *it;
-      !is_annex_b(std::string_view{(const char*)pkt.data, (size_t)pkt.size})) {
+  if (auto pkt = *it; !is_annex_b(
+          std::string_view{
+              reinterpret_cast<const char*>(pkt.data),
+              static_cast<size_t>(pkt.size)})) {
     throw std::invalid_argument(
         core::detail::format(
             "The {0} packets are not in Annex B format. Demux them with "
@@ -426,7 +429,7 @@ class CudaDecodersImpl {
     {
       CUDAContextPushGuard guard{config_.device_index};
       job->alloc_event = std::make_shared<ReadyEvent>(config_.device_index);
-      job->alloc_event->record((CUstream)config_.stream);
+      job->alloc_event->record(reinterpret_cast<CUstream>(config_.stream));
     }
     auto future = job->future;
     if (!queue_.push(std::move(job))) {
@@ -476,9 +479,9 @@ class CudaDecodersImpl {
     }
     const auto pool = pool_ ? pool_->stats() : DecoderPool::Stats{};
     return {
-        .num_lanes = (int64_t)lanes_.size(),
+        .num_lanes = static_cast<int64_t>(lanes_.size()),
         .engines = engines_,
-        .queued = (int64_t)queue_.size(),
+        .queued = static_cast<int64_t>(queue_.size()),
         .running = counters_.running,
         .clips = counters_.clips,
         .frames = counters_.frames,
@@ -497,8 +500,9 @@ class CudaDecodersImpl {
         .decoders = pool.decoders,
         .idle_decoders = pool.idle_decoders,
         .memory_bytes = pool.memory_bytes,
-        .pending_destroys =
-            destroyer_ ? (int64_t)destroyer_->pending() : int64_t{0},
+        .pending_destroys = destroyer_
+            ? static_cast<int64_t>(destroyer_->pending())
+            : int64_t{0},
         .destroy_ns = destroyer_ ? destroyer_->destroy_ns() : int64_t{0},
     };
   }

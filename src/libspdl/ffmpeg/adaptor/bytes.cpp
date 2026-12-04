@@ -134,8 +134,8 @@ class BytesInterface : public DataInterface {
       const std::string& nm = *name;
       fmt_ctx->url = av_strdup(nm.c_str());
     } else {
-      const std::string nm =
-          detail::format("<Bytes: {}>", (void*)obj.get_src());
+      const std::string nm = detail::format(
+          "<Bytes: {}>", static_cast<const void*>(obj.get_src()));
       fmt_ctx->url = av_strdup(nm.c_str());
     }
   }

@@ -95,11 +95,12 @@ void reconfigure_decoder(
     CUvideodecoder decoder,
     const CUVIDDECODECREATEINFO& create_info) {
   CUVIDRECONFIGUREDECODERINFO reconf = {
-      .ulWidth = (unsigned int)create_info.ulWidth,
-      .ulHeight = (unsigned int)create_info.ulHeight,
-      .ulTargetWidth = (unsigned int)create_info.ulTargetWidth,
-      .ulTargetHeight = (unsigned int)create_info.ulTargetHeight,
-      .ulNumDecodeSurfaces = (unsigned int)create_info.ulNumDecodeSurfaces,
+      .ulWidth = static_cast<unsigned int>(create_info.ulWidth),
+      .ulHeight = static_cast<unsigned int>(create_info.ulHeight),
+      .ulTargetWidth = static_cast<unsigned int>(create_info.ulTargetWidth),
+      .ulTargetHeight = static_cast<unsigned int>(create_info.ulTargetHeight),
+      .ulNumDecodeSurfaces =
+          static_cast<unsigned int>(create_info.ulNumDecodeSurfaces),
       .display_area =
           {
               .left = create_info.display_area.left,
@@ -198,10 +199,12 @@ CUVIDDECODECREATEINFO get_create_info(
       .ulMaxWidth = max_width,
       .ulMaxHeight = max_height,
       .display_area =
-          {.left = (short)(video_fmt->display_area.left + crop.left),
-           .top = (short)(video_fmt->display_area.top + crop.top),
-           .right = (short)(video_fmt->display_area.right - crop.right),
-           .bottom = (short)(video_fmt->display_area.bottom - crop.bottom)},
+          {.left = static_cast<short>(video_fmt->display_area.left + crop.left),
+           .top = static_cast<short>(video_fmt->display_area.top + crop.top),
+           .right =
+               static_cast<short>(video_fmt->display_area.right - crop.right),
+           .bottom = static_cast<short>(
+               video_fmt->display_area.bottom - crop.bottom)},
       .OutputFormat = output_fmt,
       .DeinterlaceMode = video_fmt->progressive_sequence
           ? cudaVideoDeinterlaceMode_Weave
@@ -213,7 +216,10 @@ CUVIDDECODECREATEINFO get_create_info(
       // note:
       // lock is required when using cudaVideoCreate_PreferCUDA creation flag
       .target_rect =
-          {.left = 0, .top = 0, .right = (short)tgt_w, .bottom = (short)tgt_h}
+          {.left = 0,
+           .top = 0,
+           .right = static_cast<short>(tgt_w),
+           .bottom = static_cast<short>(tgt_h)}
       //  The aspect ratio is 1:1 to rescaled frame.
   };
 }
@@ -455,11 +461,14 @@ std::string print(const CUVIDEOFORMAT* video_fmt) {
       video_fmt->bitrate,
       video_fmt->display_aspect_ratio.x,
       video_fmt->display_aspect_ratio.y,
-      (unsigned char)video_fmt->video_signal_description.video_format,
+      static_cast<unsigned char>(
+          video_fmt->video_signal_description.video_format),
       get_video_signal_format_name(
           video_fmt->video_signal_description.video_format),
-      (unsigned char)video_fmt->video_signal_description.video_full_range_flag,
-      (unsigned char)video_fmt->video_signal_description.reserved_zero_bits,
+      static_cast<unsigned char>(
+          video_fmt->video_signal_description.video_full_range_flag),
+      static_cast<unsigned char>(
+          video_fmt->video_signal_description.reserved_zero_bits),
       video_fmt->video_signal_description.color_primaries,
       video_fmt->video_signal_description.transfer_characteristics,
       video_fmt->video_signal_description.matrix_coefficients,
@@ -506,7 +515,8 @@ std::string print(const CUVIDDECODECAPS* decode_caps) {
       decode_caps->nNumNVDECs,
       decode_caps->nOutputFormatMask,
       get_surface_format_name(
-          (cudaVideoSurfaceFormat)(decode_caps->nOutputFormatMask >> 1)),
+          static_cast<cudaVideoSurfaceFormat>(
+              decode_caps->nOutputFormatMask >> 1)),
       decode_caps->nMaxWidth,
       decode_caps->nMaxHeight,
       decode_caps->nMaxMBCount,

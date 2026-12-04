@@ -54,7 +54,7 @@ uintptr_t default_allocator(int size, int device, uintptr_t) {
 }
 
 void default_deleter(uintptr_t data) {
-  auto status = cudaFree((void*)data);
+  auto status = cudaFree(reinterpret_cast<void*>(data));
   if (status != cudaSuccess) {
     SPDL_LOG(ERROR) << core::detail::format(
         "Failed to free CUDA memory ({}: {})",

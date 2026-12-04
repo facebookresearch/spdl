@@ -68,7 +68,7 @@ FilterGraphImpl::FilterGraphImpl(const std::string& filter_desc)
     : filter_graph_(make_graph(filter_desc)) {
   auto* g = filter_graph_.get();
 
-  for (int i = 0; i < (int)g->nb_filters; ++i) {
+  for (int i = 0; i < static_cast<int>(g->nb_filters); ++i) {
     auto* ctx = g->filters[i];
     if (std::strcmp(ctx->filter->name, "buffer") == 0 ||
         std::strcmp(ctx->filter->name, "abuffer") == 0) {
@@ -91,8 +91,8 @@ std::string parse_unmatched(const AVFilterLink* l, const AVFrame* f) {
         parts.emplace_back(
             detail::format(
                 "pix_fmt ({} != {})",
-                av_get_pix_fmt_name((AVPixelFormat)l->format),
-                av_get_pix_fmt_name((AVPixelFormat)f->format)));
+                av_get_pix_fmt_name(static_cast<AVPixelFormat>(l->format)),
+                av_get_pix_fmt_name(static_cast<AVPixelFormat>(f->format))));
       }
       if (l->w != f->width || l->h != f->height) {
         parts.emplace_back(
@@ -112,8 +112,9 @@ std::string parse_unmatched(const AVFilterLink* l, const AVFrame* f) {
         parts.emplace_back(
             detail::format(
                 "sample_fmt ({} != {})",
-                av_get_sample_fmt_name((AVSampleFormat)l->format),
-                av_get_sample_fmt_name((AVSampleFormat)f->format)));
+                av_get_sample_fmt_name(static_cast<AVSampleFormat>(l->format)),
+                av_get_sample_fmt_name(
+                    static_cast<AVSampleFormat>(f->format))));
       }
       if (l->sample_rate != f->sample_rate) {
         parts.emplace_back(

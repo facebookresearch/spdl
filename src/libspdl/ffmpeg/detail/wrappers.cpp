@@ -135,15 +135,15 @@ void debug_log_avframe_refcount(AVFrame* p) {
         "Refcount {}: {} ({} -> {})",
         i,
         buf->refcount,
-        (void*)(buf->data),
-        (void*)(p->data[i]));
+        static_cast<void*>(buf->data),
+        static_cast<void*>(p->data[i]));
   }
 }
 
 void debug_log_avpacket_refcount(AVPacket* p) {
   auto buf = p->buf->buffer;
   SPDL_LOG(INFO) << detail::format(
-      "Refcount: {} ({})", buf->refcount, (void*)(buf->data));
+      "Refcount: {} ({})", buf->refcount, static_cast<void*>(buf->data));
 }
 } // namespace spdl::core::detail
 #endif

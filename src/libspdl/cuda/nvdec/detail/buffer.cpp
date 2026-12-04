@@ -48,7 +48,7 @@ void write_frame(
           .srcY = 0,
           .srcMemoryType = CU_MEMORYTYPE_DEVICE,
           .srcHost = nullptr,
-          .srcDevice = (CUdeviceptr)src,
+          .srcDevice = reinterpret_cast<CUdeviceptr>(src),
           .srcArray = nullptr,
           .srcPitch = pitch,
 
@@ -56,7 +56,7 @@ void write_frame(
           .dstY = 0,
           .dstMemoryType = CU_MEMORYTYPE_DEVICE,
           .dstHost = nullptr,
-          .dstDevice = (CUdeviceptr)dst,
+          .dstDevice = reinterpret_cast<CUdeviceptr>(dst),
           .dstArray = nullptr,
           .dstPitch = width,
 
@@ -72,12 +72,12 @@ void write_frame(
       auto fn = format == NvDecOutputFormat::RGB ? nv12_to_planar_rgb
                                                  : nv12_to_planar_bgr;
       fn(stream,
-         (uint8_t*)src,
-         (int)pitch,
-         (uint8_t*)dst,
-         (int)width,
-         (int)width,
-         (int)height,
+         static_cast<const uint8_t*>(src),
+         static_cast<int>(pitch),
+         static_cast<uint8_t*>(dst),
+         static_cast<int>(width),
+         static_cast<int>(width),
+         static_cast<int>(height),
          1,
          kMatrixCoefficients);
       break;
@@ -118,10 +118,10 @@ void FrameBuffer::grow() {
   TRACE_EVENT("nvdec", "cuMemcpyDtoDAsync");
   CHECK_CU(
       cuMemcpyDtoDAsync(
-          (CUdeviceptr)next->data(),
-          (CUdeviceptr)current_->data(),
+          reinterpret_cast<CUdeviceptr>(next->data()),
+          reinterpret_cast<CUdeviceptr>(current_->data()),
           idx_ * frame_bytes(),
-          (CUstream)cfg_.stream),
+          reinterpret_cast<CUstream>(cfg_.stream)),
       "Failed to copy frames.");
   current_ = std::move(next);
   shape_ = std::move(shape);
@@ -135,9 +135,16 @@ void FrameBuffer::push(void* src_ptr, size_t pitch) {
     grow();
   }
 
-  auto* dst_ptr = (uint8_t*)current_->data() + idx_ * frame_bytes();
+  auto* dst_ptr =
+      static_cast<uint8_t*>(current_->data()) + idx_ * frame_bytes();
   write_frame(
-      (CUstream)cfg_.stream, format_, src_ptr, pitch, dst_ptr, width_, height_);
+      reinterpret_cast<CUstream>(cfg_.stream),
+      format_,
+      src_ptr,
+      pitch,
+      dst_ptr,
+      width_,
+      height_);
 
   // Move the buffer if full
   ++idx_;

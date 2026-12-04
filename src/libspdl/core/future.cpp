@@ -53,7 +53,7 @@ void signal_socket(uintptr_t socket) {
 #ifdef MSG_NOSIGNAL
   flags |= MSG_NOSIGNAL;
 #endif
-  (void)!::send((int)socket, &one, 1, flags);
+  (void)!::send(static_cast<int>(socket), &one, 1, flags);
 #endif
 }
 } // namespace
@@ -90,7 +90,7 @@ struct CompletionQueue::State {
     }
 #else
     if (socket != kNoSocket) {
-      ::close((int)socket);
+      ::close(static_cast<int>(socket));
     } else {
       if (write_fd != read_fd) {
         ::close(write_fd);
@@ -143,8 +143,9 @@ CompletionQueue::CompletionQueue(uintptr_t socket)
   u_long non_blocking = 1;
   if (ioctlsocket((SOCKET)socket, FIONBIO, &non_blocking) != 0) {
 #else
-  const int flags = fcntl((int)socket, F_GETFL);
-  if (flags < 0 || fcntl((int)socket, F_SETFL, flags | O_NONBLOCK) != 0) {
+  const int flags = fcntl(static_cast<int>(socket), F_GETFL);
+  if (flags < 0 ||
+      fcntl(static_cast<int>(socket), F_SETFL, flags | O_NONBLOCK) != 0) {
 #endif
     throw std::runtime_error(
         "Failed to make the completion socket non-blocking.");

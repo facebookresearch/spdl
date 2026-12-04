@@ -25,7 +25,8 @@ void* CUDABuffer::data() const {
 }
 
 uintptr_t CUDABuffer::get_cuda_stream() const {
-  return (uintptr_t)(((CUDAStorage*)(storage.get()))->stream_);
+  return static_cast<uintptr_t>(
+      (static_cast<CUDAStorage*>(storage.get()))->stream_);
 }
 
 // Without a ready event, the buffer's stream is resolved on the calling
@@ -38,12 +39,12 @@ void CUDABuffer::wait_ready(uintptr_t stream) const {
   }
   detail::CUDAContextPushGuard guard{device_index};
   if (ready_event) {
-    ready_event->wait_on((CUstream)stream);
+    ready_event->wait_on(reinterpret_cast<CUstream>(stream));
     return;
   }
   ReadyEvent event{device_index};
-  event.record((CUstream)get_cuda_stream());
-  event.wait_on((CUstream)stream);
+  event.record(reinterpret_cast<CUstream>(get_cuda_stream()));
+  event.wait_on(reinterpret_cast<CUstream>(stream));
 }
 
 void CUDABuffer::synchronize() const {
@@ -53,7 +54,7 @@ void CUDABuffer::synchronize() const {
     return;
   }
   CHECK_CU(
-      cuStreamSynchronize((CUstream)get_cuda_stream()),
+      cuStreamSynchronize(reinterpret_cast<CUstream>(get_cuda_stream())),
       "Failed to synchronize the stream of the buffer.");
 }
 

@@ -190,14 +190,14 @@ AVCodecContextPtr get_codec_context(
     auto& name = encode_config.colorspace.value();
     int val = av_color_space_from_name(name.c_str());
     CHECK_AVERROR_NUM(val, detail::format("Unexpected color space: {}", name))
-    ctx->colorspace = (AVColorSpace)val;
+    ctx->colorspace = static_cast<AVColorSpace>(val);
   }
   if (encode_config.color_primaries) {
     auto& name = encode_config.color_primaries.value();
     int val = av_color_primaries_from_name(name.c_str());
     CHECK_AVERROR_NUM(
         val, detail::format("Unexpected color primaries: {}", name))
-    ctx->color_primaries = (AVColorPrimaries)val;
+    ctx->color_primaries = static_cast<AVColorPrimaries>(val);
   }
   if (encode_config.color_trc) {
     auto& name = encode_config.color_trc.value();
@@ -205,7 +205,7 @@ AVCodecContextPtr get_codec_context(
     CHECK_AVERROR_NUM(
         val,
         detail::format("Unexpected color transfer characteristic: {}", name))
-    ctx->color_trc = (AVColorTransferCharacteristic)val;
+    ctx->color_trc = static_cast<AVColorTransferCharacteristic>(val);
   }
 
   return ctx;
@@ -537,7 +537,7 @@ const std::string parse_unmatch(AVCodecContext* c, AVFrame* f) {
             detail::format(
                 "pix_fmt ({} != {})",
                 av_get_pix_fmt_name(c->pix_fmt),
-                av_get_pix_fmt_name((AVPixelFormat)f->format)));
+                av_get_pix_fmt_name(static_cast<AVPixelFormat>(f->format))));
       }
       if (c->width != f->width || c->height != f->height) {
         parts.emplace_back(
@@ -556,7 +556,8 @@ const std::string parse_unmatch(AVCodecContext* c, AVFrame* f) {
             detail::format(
                 "sample_fmt ({} != {})",
                 av_get_sample_fmt_name(c->sample_fmt),
-                av_get_sample_fmt_name((AVSampleFormat)f->format)));
+                av_get_sample_fmt_name(
+                    static_cast<AVSampleFormat>(f->format))));
       }
       if (c->sample_rate != f->sample_rate) {
         parts.emplace_back(

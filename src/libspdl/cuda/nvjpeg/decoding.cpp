@@ -107,7 +107,7 @@ std::tuple<CUDABufferPtr, detail::NVJPEGImageLayout, nvjpegImage_t> decode(
     CHECK_NVJPEG(
         nvjpegGetImageInfo(
             nvjpeg,
-            (const unsigned char*)data.data(),
+            reinterpret_cast<const unsigned char*>(data.data()),
             data.size(),
             &num_components,
             &subsampling,
@@ -134,7 +134,7 @@ std::tuple<CUDABufferPtr, detail::NVJPEGImageLayout, nvjpegImage_t> decode(
         nvjpegDecode(
             nvjpeg,
             jpeg_state.get(),
-            (const unsigned char*)data.data(),
+            reinterpret_cast<const unsigned char*>(data.data()),
             data.size(),
             fmt,
             &image,
@@ -179,8 +179,8 @@ CUDABufferPtr decode_image_nvjpeg(
     detail::resize_npp(
         fmt,
         decoded,
-        (int)src_meta.width,
-        (int)src_meta.height,
+        static_cast<int>(src_meta.width),
+        static_cast<int>(src_meta.height),
         resized,
         scale_width,
         scale_height,
@@ -252,8 +252,8 @@ CUDABufferPtr decode_image_nvjpeg(
     detail::resize_npp(
         fmt,
         decoded,
-        (int)src_meta.width,
-        (int)src_meta.height,
+        static_cast<int>(src_meta.width),
+        static_cast<int>(src_meta.height),
         out_wrapper,
         scale_width,
         scale_height,
