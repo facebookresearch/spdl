@@ -8,3 +8,4 @@ Development Notes
    pytorch_cuda_race_condition
    packets_and_frames_lifecycle
    shared_memory_ownership
+   gpu_video_decoding
