@@ -22,20 +22,24 @@ namespace nb = nanobind;
 namespace {
 // The types shared with `_spdl_ffmpeg`, such as buffers and packets,
 // are registered by the sibling `_spdl_core` extension.
-void import_core_types(nb::module_& m) {
+nb::module_ import_core_types(nb::module_& m) {
   auto name = nb::cast<std::string>(m.attr("__name__"));
   auto pos = name.rfind('.');
-  nb::module_::import_((pos == std::string::npos
-                            ? std::string{"_spdl_core"}
-                            : name.substr(0, pos) + "._spdl_core")
-                           .c_str());
+  return nb::module_::import_((pos == std::string::npos
+                                   ? std::string{"_spdl_core"}
+                                   : name.substr(0, pos) + "._spdl_core")
+                                  .c_str());
 }
 
 NB_MODULE(SPDL_CUDA_EXT_NAME, m) {
-  import_core_types(m);
+  auto core = import_core_types(m);
+  // `CudaDecoders` reports completions to event loops through the completion
+  // queue of `_spdl_core`.
+  m.attr("_CompletionQueue") = core.attr("_CompletionQueue");
   spdl::cuda::register_types(m);
   spdl::cuda::register_buffers(m);
   spdl::cuda::register_decoding_nvdec(m);
+  spdl::cuda::register_cuda_decoders(m);
   spdl::cuda::register_decoding_nvjpeg(m);
   spdl::cuda::register_storage(m);
   spdl::cuda::register_transfer(m);

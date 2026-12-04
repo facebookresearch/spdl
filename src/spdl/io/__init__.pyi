@@ -63,6 +63,10 @@ from spdl.io._core import (
     transfer_buffer as transfer_buffer,
     transfer_buffer_cpu as transfer_buffer_cpu,
 )
+from spdl.io._cuda_decoders import (
+    cuda_decoders as cuda_decoders,
+    CudaDecoders as CudaDecoders,
+)
 from spdl.io._fuse import fuse as fuse
 from spdl.io._preprocessing import (
     get_abuffer_desc as get_abuffer_desc,
@@ -108,6 +112,7 @@ from spdl.io.lib._libspdl_cuda import (
     CUDABuffer as CUDABuffer,
     CUDAConfig as CUDAConfig,
     NvDecDecoder as NvDecDecoder,
+    NvDecUnsupportedStreamError as NvDecUnsupportedStreamError,
 )
 
 # C++ extension classes and functions from _wav
@@ -163,6 +168,10 @@ __all__ = [
     "nv12_to_rgb",
     "nvdec_decoder",
     "NvDecDecoder",
+    "NvDecUnsupportedStreamError",
+    # From _cuda_decoders
+    "cuda_decoders",
+    "CudaDecoders",
     "transfer_buffer",
     "transfer_buffer_cpu",
     # From _fuse
