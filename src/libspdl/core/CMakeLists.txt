@@ -26,12 +26,18 @@ set(srcs
   detail/logging.cpp
   buffer.cpp
   codec.cpp
+  future.cpp
   logging.cpp
   packets.cpp
   rational_utils.cpp
   storage.cpp
   tracing.cpp
   )
+
+if (WIN32)
+  # Sockets signal completions to event loops (`CompletionQueue`).
+  list(APPEND deps ws2_32)
+endif()
 
 if(SPDL_USE_TRACING)
   list(APPEND deps perfetto)
