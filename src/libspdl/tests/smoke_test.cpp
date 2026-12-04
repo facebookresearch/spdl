@@ -267,8 +267,7 @@ TEST(SmokeTest, DecodeVideoFromSerializedView) {
   ASSERT_NE(ref_frames, nullptr);
   EXPECT_GT(ref_frames->get_num_frames(), 0);
 
-  auto view =
-      deserialize_packets_view<MediaType::Video>(buf.data(), buf.size());
+  auto view = deserialize_packets_view<MediaType::Video>(buf);
   ASSERT_NE(view, nullptr);
   EXPECT_TRUE(view->is_view);
 

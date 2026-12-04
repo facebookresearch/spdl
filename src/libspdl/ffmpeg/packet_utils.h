@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <tuple>
 #include <vector>
 
@@ -77,11 +78,11 @@ std::vector<uint8_t> serialize_packets(const Packets<media>& packets);
 /// internal/process-local.
 ///
 /// @tparam media Media type (Audio, Video, or Image).
-/// @param data Serialized byte vector.
+/// @param data Serialized bytes.
 /// @return Deserialized Packets (owning their payloads).
 template <MediaType media>
 std::unique_ptr<Packets<media>> deserialize_packets(
-    const std::vector<uint8_t>& data);
+    std::span<const uint8_t> data);
 
 /// Deserialize a byte buffer **without copying payloads**: each AVPacket points
 /// directly into `data` (`AVPacket::buf == NULL`, non-owning). The returned
@@ -94,12 +95,10 @@ std::unique_ptr<Packets<media>> deserialize_packets(
 /// deep-copies (FFmpeg copies when `buf == NULL`), so derived packets are safe.
 ///
 /// @tparam media Media type (Audio, Video, or Image).
-/// @param data Pointer to the serialized buffer.
-/// @param size Size of the serialized buffer in bytes.
+/// @param data Serialized bytes.
 /// @return Deserialized Packets viewing `data`.
 template <MediaType media>
 std::unique_ptr<Packets<media>> deserialize_packets_view(
-    const uint8_t* data,
-    size_t size);
+    std::span<const uint8_t> data);
 
 } // namespace spdl::core

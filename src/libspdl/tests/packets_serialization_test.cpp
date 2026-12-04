@@ -212,8 +212,7 @@ TEST(PacketsSerializationTest, ViewAliasesBufferWithPadding) {
           /*duration=*/2));
 
   auto buf = serialize_packets(packets);
-  auto restored =
-      deserialize_packets_view<MediaType::Audio>(buf.data(), buf.size());
+  auto restored = deserialize_packets_view<MediaType::Audio>(buf);
 
   ASSERT_NE(restored, nullptr);
   EXPECT_TRUE(restored->is_view);
@@ -260,8 +259,7 @@ TEST(PacketsSerializationTest, ViewCloneDeepCopiesAndOutlivesBuffer) {
 
   AVPacket* clone = nullptr;
   {
-    auto view =
-        deserialize_packets_view<MediaType::Audio>(buf.data(), buf.size());
+    auto view = deserialize_packets_view<MediaType::Audio>(buf);
     ASSERT_EQ(view->pkts.size(), 1u);
     AVPacket* vp = detail::get_packets(view->pkts)[0];
     EXPECT_EQ(vp->buf, nullptr); // non-owning view

@@ -24,6 +24,7 @@
 #include <concepts>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <utility>
 
@@ -394,18 +395,17 @@ class ByteWriter {
 };
 
 class ByteReader {
-  const uint8_t* data_;
-  size_t size_;
+  std::span<const uint8_t> data_;
   size_t offset_ = 0;
 
  public:
-  ByteReader(const uint8_t* data, size_t size) : data_(data), size_(size) {}
+  explicit ByteReader(std::span<const uint8_t> data) : data_(data) {}
 
   void read_raw(void* dst, size_t size) {
-    if (offset_ + size > size_) {
+    if (offset_ + size > data_.size()) {
       throw std::runtime_error("Deserialization buffer underflow");
     }
-    std::memcpy(dst, data_ + offset_, size);
+    std::memcpy(dst, data_.data() + offset_, size);
     offset_ += size;
   }
 
@@ -442,11 +442,11 @@ class ByteReader {
 
   // Pointer to the current read position; valid while the buffer is alive.
   const uint8_t* peek() const {
-    return data_ + offset_;
+    return data_.data() + offset_;
   }
 
   void skip(size_t size) {
-    if (offset_ + size > size_) {
+    if (offset_ + size > data_.size()) {
       throw std::runtime_error("Deserialization buffer underflow");
     }
     offset_ += size;
@@ -936,8 +936,8 @@ static std::unique_ptr<Packets<media>> read_packets_header(ByteReader& r) {
 
 template <MediaType media>
 std::unique_ptr<Packets<media>> deserialize_packets(
-    const std::vector<uint8_t>& data) {
-  ByteReader r(data.data(), data.size());
+    std::span<const uint8_t> data) {
+  ByteReader r(data);
   auto result = read_packets_header<media>(r);
 
   auto num_packets = r.read<int32_t>();
@@ -952,9 +952,8 @@ std::unique_ptr<Packets<media>> deserialize_packets(
 
 template <MediaType media>
 std::unique_ptr<Packets<media>> deserialize_packets_view(
-    const uint8_t* data,
-    size_t size) {
-  ByteReader r(data, size);
+    std::span<const uint8_t> data) {
+  ByteReader r(data);
   auto result = read_packets_header<media>(r);
 
   auto num_packets = r.read<int32_t>();
@@ -973,17 +972,17 @@ template std::vector<uint8_t> serialize_packets(const VideoPackets&);
 template std::vector<uint8_t> serialize_packets(const ImagePackets&);
 
 template std::unique_ptr<AudioPackets> deserialize_packets<MediaType::Audio>(
-    const std::vector<uint8_t>&);
+    std::span<const uint8_t>);
 template std::unique_ptr<VideoPackets> deserialize_packets<MediaType::Video>(
-    const std::vector<uint8_t>&);
+    std::span<const uint8_t>);
 template std::unique_ptr<ImagePackets> deserialize_packets<MediaType::Image>(
-    const std::vector<uint8_t>&);
+    std::span<const uint8_t>);
 
 template std::unique_ptr<AudioPackets>
-deserialize_packets_view<MediaType::Audio>(const uint8_t*, size_t);
+    deserialize_packets_view<MediaType::Audio>(std::span<const uint8_t>);
 template std::unique_ptr<VideoPackets>
-deserialize_packets_view<MediaType::Video>(const uint8_t*, size_t);
+    deserialize_packets_view<MediaType::Video>(std::span<const uint8_t>);
 template std::unique_ptr<ImagePackets>
-deserialize_packets_view<MediaType::Image>(const uint8_t*, size_t);
+    deserialize_packets_view<MediaType::Image>(std::span<const uint8_t>);
 
 } // namespace spdl::core
