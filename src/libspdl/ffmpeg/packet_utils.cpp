@@ -21,6 +21,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <concepts>
 #include <cstring>
 #include <optional>
 #include <stdexcept>
@@ -345,7 +346,7 @@ class ByteWriter {
     buf_.insert(buf_.end(), p, p + size);
   }
 
-  template <typename T>
+  template <std::integral T>
   void write(T val) {
     write_raw(&val, sizeof(T));
   }
@@ -408,7 +409,7 @@ class ByteReader {
     offset_ += size;
   }
 
-  template <typename T>
+  template <std::integral T>
   T read() {
     T val;
     read_raw(&val, sizeof(T));
