@@ -599,3 +599,12 @@ class ImagePackets:
         Returns:
             A clone of the packets.
         """
+
+def built_with_cuda() -> bool:
+    """Whether SPDL is built with CUDA support."""
+
+def built_with_nvcodec() -> bool:
+    """Whether SPDL is built with NVDEC (NVIDIA Video Codec SDK) support."""
+
+def built_with_nvjpeg() -> bool:
+    """Whether SPDL is built with nvJPEG support."""
