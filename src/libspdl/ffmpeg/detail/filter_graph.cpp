@@ -8,13 +8,12 @@
 
 #include "libspdl/ffmpeg/detail/filter_graph.h"
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
-
-#include <glog/logging.h>
 
 #include <cmath>
 #include <cstring>
@@ -276,7 +275,7 @@ Rational FilterGraphImpl::get_sink_time_base() const {
 Generator<AVFramePtr> FilterGraphImpl::filter(AVFrame* frame) {
 #define TS(OBJ, BASE) (static_cast<double>(OBJ->pts) * BASE.num / BASE.den)
 
-  VLOG(9)
+  SPDL_VLOG(9)
       << (frame ? detail::format(
                       "{:21s} {:.3f} ({})",
                       " --- raw frame:",
@@ -295,7 +294,7 @@ Generator<AVFramePtr> FilterGraphImpl::filter(AVFrame* frame) {
       case AVERROR_EOF:
         co_return;
       default: {
-        VLOG(9) << detail::format(
+        SPDL_VLOG(9) << detail::format(
             "{:21s} {:.3f} ({})",
             " ---- filtered frame:",
             TS(ret, get_sink_time_base()),

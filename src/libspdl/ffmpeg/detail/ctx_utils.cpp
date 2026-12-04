@@ -8,13 +8,12 @@
 
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
-
-#include <glog/logging.h>
 
 #include <cassert>
 #include <filesystem>
@@ -230,14 +229,14 @@ AVCodecContextPtr get_decode_codec_ctx_ptr(
     const std::optional<OptionDict>& decoder_options) {
   AVCodecContextPtr codec_ctx = alloc_codec_context(params->codec_id, decoder);
 
-  VLOG(9) << "Configuring codec context.";
+  SPDL_VLOG(9) << "Configuring codec context.";
   {
     TRACE_EVENT("decoding", "avcodec_parameters_to_context");
     CHECK_AVERROR(
         avcodec_parameters_to_context(codec_ctx.get(), params),
         "Failed to set CodecContext parameter.")
   }
-  VLOG(9) << "Codec: " << codec_ctx->codec->name;
+  SPDL_VLOG(9) << "Codec: " << codec_ctx->codec->name;
 
   codec_ctx->pkt_timebase = to_av(pkt_timebase);
   open_codec_for_decode(codec_ctx.get(), decoder_options);
@@ -353,7 +352,7 @@ void close_format(AVFormatContext* format_ctx, WriteTrailerFn write_trailer) {
   // until avformat_free_context, so it is available for both diagnostics.
   const int close_error = close_guard.close();
   if (trailer_error < 0 && close_error < 0) {
-    LOG(ERROR) << av_error(
+    SPDL_LOG(ERROR) << av_error(
         close_error,
         "Failed to close output after the trailer also failed: {}",
         format_ctx->url);

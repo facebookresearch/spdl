@@ -24,6 +24,16 @@ if (SPDL_USE_ROCM)
   list(APPEND SPDL_COMMON_DEFS SPDL_USE_ROCM)
 endif ()
 
+# Logging (core/detail/logging.h) uses glog when the glog::glog target exists,
+# and a minimal stderr logger otherwise. SPDL_GLOG_DEPS is what the targets
+# that log link.
+if (TARGET glog::glog)
+  list(APPEND SPDL_COMMON_DEFS SPDL_USE_GLOG)
+  set(SPDL_GLOG_DEPS glog::glog CACHE INTERNAL "")
+else ()
+  set(SPDL_GLOG_DEPS "" CACHE INTERNAL "")
+endif ()
+
 if (MSVC)
    # Temporary.
    # TODO: Set the visibility of public functions.

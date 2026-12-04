@@ -13,8 +13,6 @@
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
 
-#include <glog/logging.h>
-
 #include <span>
 
 namespace spdl::cuda::detail {
@@ -125,7 +123,7 @@ CUvideodecoder get_decoder(CUVIDDECODECREATEINFO* param) {
   CUvideodecoder decoder;
   TRACE_EVENT("nvdec", "cuvidCreateDecoder");
   CHECK_CU(cuvidCreateDecoder(&decoder, param), "Failed to create decoder.");
-  VLOG(9) << "Created CUvideodecoder: " << decoder;
+  SPDL_VLOG(9) << "Created CUvideodecoder: " << decoder;
   return decoder;
 }
 
@@ -139,7 +137,7 @@ CUVIDDECODECREATEINFO get_create_info(
     int target_width,
     int target_height,
     unsigned int num_output_surfaces) {
-  // LOG(INFO) << core::detail::format(
+  // SPDL_LOG(INFO) << core::detail::format(
   //    "Output sufrace format: {}", get_surface_format_name(output_fmt));
 
   int width = video_fmt->display_area.right - video_fmt->display_area.left -

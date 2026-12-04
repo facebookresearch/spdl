@@ -18,8 +18,6 @@
 #include "libspdl/cuda/nvdec/detail/buffer.h"
 #include "libspdl/cuda/nvdec/detail/utils.h"
 
-#include <glog/logging.h>
-
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
@@ -198,8 +196,9 @@ void Lane::run() {
   parsers_.clear();
   if (stream_) {
     if (auto status = cuStreamDestroy(stream_); status != CUDA_SUCCESS) {
-      LOG(WARNING) << "Failed to destroy the CUDA stream of an NVDEC lane ("
-                   << get_error_name(status) << ")";
+      SPDL_LOG(WARNING)
+          << "Failed to destroy the CUDA stream of an NVDEC lane ("
+          << get_error_name(status) << ")";
     }
   }
 }
@@ -313,8 +312,9 @@ void Lane::release_decoder() noexcept {
   try {
     mapped_.unmap_all();
   } catch (const std::exception& e) {
-    LOG(WARNING) << "Failed to unmap NVDEC frames. The decoder is destroyed "
-                 << "instead of reused: " << e.what();
+    SPDL_LOG(WARNING)
+        << "Failed to unmap NVDEC frames. The decoder is destroyed "
+        << "instead of reused: " << e.what();
     // Frames may still be mapped on the decoder, so no other lane may lease
     // it. Destroying it releases the mappings.
     mapped_.abandon();

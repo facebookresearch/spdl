@@ -7,17 +7,16 @@
  */
 
 #include "libspdl/core/detail/tracing.h"
+#include "libspdl/core/detail/logging.h"
 
 #ifdef SPDL_USE_TRACING
-
-#include <glog/logging.h>
 
 PERFETTO_TRACK_EVENT_STATIC_STORAGE();
 
 namespace spdl::core::detail {
 
 void init_perfetto() {
-  LOG(INFO) << "Initializing Tracing";
+  SPDL_LOG(INFO) << "Initializing Tracing";
   perfetto::TracingInitArgs args;
   args.backends = perfetto::kInProcessBackend;
   perfetto::Tracing::Initialize(args);
@@ -34,7 +33,7 @@ void configure_perfetto(const std::string& name) {
 std::unique_ptr<perfetto::TracingSession> start_tracing_session(
     int fd,
     int buffer_size) {
-  LOG(INFO) << "Starting tracing";
+  SPDL_LOG(INFO) << "Starting tracing";
   // The trace config defines which types of data sources are enabled for
   // recording. In this example we just need the "track_event" data source,
   // which corresponds to the TRACE_EVENT trace points.
@@ -50,7 +49,7 @@ std::unique_ptr<perfetto::TracingSession> start_tracing_session(
 }
 
 void stop_tracing_session(std::unique_ptr<perfetto::TracingSession> session) {
-  LOG(INFO) << "Stopping tracing";
+  SPDL_LOG(INFO) << "Stopping tracing";
   perfetto::TrackEvent::Flush();
   session->StopBlocking();
 }

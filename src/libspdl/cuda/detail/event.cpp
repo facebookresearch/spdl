@@ -7,11 +7,10 @@
  */
 
 #include "libspdl/cuda/detail/event.h"
+#include "libspdl/core/detail/logging.h"
 
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
-
-#include <glog/logging.h>
 
 namespace spdl::cuda {
 
@@ -26,11 +25,11 @@ ReadyEvent::~ReadyEvent() {
   try {
     detail::CUDAContextPushGuard guard{device_index_};
     if (auto status = cuEventDestroy(event_); status != CUDA_SUCCESS) {
-      LOG(WARNING) << "Failed to destroy a CUDA event ("
-                   << detail::get_error_name(status) << ")";
+      SPDL_LOG(WARNING) << "Failed to destroy a CUDA event ("
+                        << detail::get_error_name(status) << ")";
     }
   } catch (const std::exception& e) {
-    LOG(WARNING) << "Failed to destroy a CUDA event: " << e.what();
+    SPDL_LOG(WARNING) << "Failed to destroy a CUDA event: " << e.what();
   }
 }
 

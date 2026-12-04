@@ -15,8 +15,6 @@
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
-#include <glog/logging.h>
-
 #include <cassert>
 
 extern "C" {
@@ -476,7 +474,7 @@ get_video_frame(AVPixelFormat fmt, size_t width, size_t height, int64_t pts) {
 }
 
 void no_free(void*, uint8_t* data) {
-  VLOG(15) << detail::format("Not free-ing data @ {}", (void*)data);
+  SPDL_VLOG(15) << detail::format("Not free-ing data @ {}", (void*)data);
 }
 
 // Create an AVBufferRef object that points to an existing buffer,

@@ -8,6 +8,7 @@
 
 #include <libspdl/cuda/utils.h>
 
+#include "libspdl/core/detail/logging.h"
 #include "libspdl/cuda/detail/utils.h"
 
 // Make sure CUDA_API_PER_THREAD_DEFAULT_STREAM is defined by compiler
@@ -18,16 +19,14 @@
 
 #include <cuda.h>
 
-#include <glog/logging.h>
-
 namespace spdl::cuda {
 
 void init_cuda() {
   int c;
   if (cuDeviceGetCount(&c) == CUDA_SUCCESS) {
-    VLOG(5) << "CUDA context has been already initialized.";
+    SPDL_VLOG(5) << "CUDA context has been already initialized.";
   } else {
-    VLOG(5) << "Initializing CUDA context.";
+    SPDL_VLOG(5) << "Initializing CUDA context.";
     // Note: You can make cuInit fail by setting CUDA_VISIBLE_DEVICES to empty
     // string.
     if (CUresult res = cuInit(0); res != CUDA_SUCCESS) {
