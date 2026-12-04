@@ -7,6 +7,7 @@
  */
 
 #include <libspdl/core/packets.h>
+#include <libspdl/core/rational_utils.h>
 #include <libspdl/ffmpeg/packet_utils.h>
 
 #include "libspdl/ffmpeg/detail/containers.h"
@@ -103,15 +104,12 @@ TEST(PacketsSerializationTest, RoundTripPreservesMetadataAndPayload) {
   ASSERT_NE(restored, nullptr);
   EXPECT_EQ(restored->src, packets.src);
   EXPECT_EQ(restored->stream_index, packets.stream_index);
-  EXPECT_EQ(restored->time_base.num, packets.time_base.num);
-  EXPECT_EQ(restored->time_base.den, packets.time_base.den);
+  EXPECT_EQ(restored->time_base, packets.time_base);
 
   ASSERT_TRUE(restored->timestamp.has_value());
   auto [start, end] = *restored->timestamp;
-  EXPECT_EQ(start.num, 1);
-  EXPECT_EQ(start.den, 10);
-  EXPECT_EQ(end.num, 5);
-  EXPECT_EQ(end.den, 10);
+  EXPECT_EQ(start, (Rational{1, 10}));
+  EXPECT_EQ(end, (Rational{5, 10}));
 
   const auto& orig = detail::get_packets(packets.pkts);
   const auto& got = detail::get_packets(restored->pkts);

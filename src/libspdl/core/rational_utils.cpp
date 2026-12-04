@@ -13,6 +13,7 @@
 #include <climits>
 #include <cstdlib>
 #include <numeric>
+#include <ostream>
 
 namespace spdl::core {
 namespace {
@@ -135,6 +136,10 @@ Rational make_rational(const std::tuple<int64_t, int64_t>& val) {
 
 double to_double(const Rational& val) {
   return val.num / static_cast<double>(val.den);
+}
+
+std::ostream& operator<<(std::ostream& os, const Rational& val) {
+  return os << val.num << "/" << val.den;
 }
 
 } // namespace spdl::core

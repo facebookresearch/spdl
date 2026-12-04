@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#include <libspdl/core/rational_utils.h>
 #include <libspdl/ffmpeg/frames.h>
 
 #include <gtest/gtest.h>
@@ -26,8 +27,7 @@ TEST(FramesTest, MoveConstructionPreservesTimeBase) {
   VideoFrames destination(std::move(source));
 
   EXPECT_EQ(destination.get_id(), 17);
-  EXPECT_EQ(destination.get_time_base().num, 1);
-  EXPECT_EQ(destination.get_time_base().den, 90'000);
+  EXPECT_EQ(destination.get_time_base(), (Rational{1, 90'000}));
 }
 
 TEST(FramesTest, MoveAssignmentPreservesTimeBase) {
@@ -37,8 +37,7 @@ TEST(FramesTest, MoveAssignmentPreservesTimeBase) {
   destination = std::move(source);
 
   EXPECT_EQ(destination.get_id(), 17);
-  EXPECT_EQ(destination.get_time_base().num, 1);
-  EXPECT_EQ(destination.get_time_base().den, 90'000);
+  EXPECT_EQ(destination.get_time_base(), (Rational{1, 90'000}));
 }
 
 std::vector<int64_t> get_pts(const VideoFrames& frames) {

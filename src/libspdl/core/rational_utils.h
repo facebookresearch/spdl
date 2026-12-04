@@ -11,6 +11,7 @@
 #include <libspdl/core/types.h>
 
 #include <cstdint>
+#include <iosfwd>
 #include <tuple>
 
 namespace spdl::core {
@@ -46,5 +47,8 @@ Rational make_rational(const std::tuple<int64_t, int64_t>& val);
 /// @param val Rational value to convert.
 /// @return Double representation.
 double to_double(const Rational& val);
+
+/// Write a rational as ``num/den``.
+std::ostream& operator<<(std::ostream& os, const Rational& val);
 
 } // namespace spdl::core

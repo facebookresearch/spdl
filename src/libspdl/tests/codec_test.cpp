@@ -7,6 +7,7 @@
  */
 
 #include <libspdl/core/codec.h>
+#include <libspdl/core/rational_utils.h>
 
 #include "libspdl/ffmpeg/detail/containers.h"
 
@@ -21,12 +22,6 @@ extern "C" {
 
 namespace spdl::core {
 namespace {
-
-void expect_rational_eq(Rational actual, Rational expected) {
-  const std::pair actual_value{actual.num, actual.den};
-  const std::pair expected_value{expected.num, expected.den};
-  EXPECT_EQ(actual_value, expected_value);
-}
 
 VideoCodec make_codec(int width, Rational time_base, Rational frame_rate) {
   AVCodecParameters* parameters = avcodec_parameters_alloc();
@@ -55,8 +50,8 @@ TEST(CodecTest, PropertiesAreReadFromParameters) {
 TEST(CodecTest, DefaultAndMovedFromCodecsCanBeCopiedSafely) {
   VideoCodec empty;
   EXPECT_EQ(detail::get_codecpar(empty), nullptr);
-  expect_rational_eq(empty.get_time_base(), Rational{});
-  expect_rational_eq(empty.get_frame_rate(), Rational{});
+  EXPECT_EQ(empty.get_time_base(), (Rational{}));
+  EXPECT_EQ(empty.get_frame_rate(), (Rational{}));
 
   // NOLINTNEXTLINE(performance-unnecessary-copy-initialization)
   VideoCodec empty_copy(empty);
@@ -83,8 +78,8 @@ TEST(CodecTest, CopyAssignmentReplacesParametersAndPreservesMetadata) {
   EXPECT_NE(detail::get_codecpar(destination), detail::get_codecpar(source));
   EXPECT_EQ(detail::get_codecpar(destination)->width, 640);
   EXPECT_EQ(destination.get_width(), 640);
-  expect_rational_eq(destination.get_time_base(), Rational{1, 90'000});
-  expect_rational_eq(destination.get_frame_rate(), Rational{30, 1});
+  EXPECT_EQ(destination.get_time_base(), (Rational{1, 90'000}));
+  EXPECT_EQ(destination.get_frame_rate(), (Rational{30, 1}));
 
   VideoCodec* const destination_alias = &destination;
   destination = *destination_alias;
