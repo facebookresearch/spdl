@@ -65,14 +65,15 @@ std::string get_internal_err_str(
 //
 //   SPDL_LOG(severity) << ...;          // severity: INFO, WARNING or ERROR
 //   SPDL_LOG_EVERY_N(severity, n) << ...;
+//   SPDL_LOG_FIRST_N(severity, n) << ...;
 //   SPDL_VLOG(level) << ...;
 //   SPDL_VLOG_IS_ON(level)
 //
-// With `SPDL_USE_GLOG`, which the build defines when glog is available, they
-// are glog's `LOG`, `LOG_EVERY_N`, `VLOG` and `VLOG_IS_ON`. Otherwise a
-// minimal logger writes each message to stderr as one line. It reads glog's
-// environment variables: a message is written if its severity is at least
-// `GLOG_stderrthreshold` (0: INFO, 1: WARNING, 2: ERROR; default 1, since
+// With `SPDL_USE_GLOG`, which the Buck build defines, they are glog's `LOG`,
+// `LOG_EVERY_N`, `LOG_FIRST_N`, `VLOG` and `VLOG_IS_ON`. Otherwise (the CMake
+// build) a minimal logger writes each message to stderr as one line. It reads
+// glog's environment variables: a message is written if its severity is at
+// least `GLOG_stderrthreshold` (0: INFO, 1: WARNING, 2: ERROR; default 1, since
 // there are no log files), and `SPDL_VLOG(level)` if `level` is at most
 // `GLOG_v` (default 0).
 //
@@ -85,6 +86,7 @@ std::string get_internal_err_str(
 
 #define SPDL_LOG(severity) LOG(severity)
 #define SPDL_LOG_EVERY_N(severity, n) LOG_EVERY_N(severity, n)
+#define SPDL_LOG_FIRST_N(severity, n) LOG_FIRST_N(severity, n)
 #define SPDL_VLOG(level) VLOG(level)
 #define SPDL_VLOG_IS_ON(level) VLOG_IS_ON(level)
 
@@ -109,6 +111,11 @@ bool vlog_is_on(int level);
 
 inline bool every_n(std::atomic<uint64_t>& counter, uint64_t n) {
   return counter.fetch_add(1, std::memory_order_relaxed) % n == 0;
+}
+
+inline bool first_n(std::atomic<uint64_t>& counter, uint64_t n) {
+  return counter.load(std::memory_order_relaxed) < n &&
+      counter.fetch_add(1, std::memory_order_relaxed) < n;
 }
 
 // Collects one message and writes it to stderr on destruction.
@@ -155,6 +162,18 @@ struct LogVoidify {
   SPDL_DETAIL_LOG_IF(                                \
       ::spdl::core::detail::kLogSeverity_##severity, \
       ::spdl::core::detail::every_n(                 \
+          []() -> std::atomic<uint64_t>& {           \
+            static std::atomic<uint64_t> counter{0}; \
+            return counter;                          \
+          }(),                                       \
+          (n)) &&                                    \
+          ::spdl::core::detail::log_is_on(           \
+              ::spdl::core::detail::kLogSeverity_##severity))
+
+#define SPDL_LOG_FIRST_N(severity, n)                \
+  SPDL_DETAIL_LOG_IF(                                \
+      ::spdl::core::detail::kLogSeverity_##severity, \
+      ::spdl::core::detail::first_n(                 \
           []() -> std::atomic<uint64_t>& {           \
             static std::atomic<uint64_t> counter{0}; \
             return counter;                          \

@@ -16,7 +16,9 @@
 #include "libspdl/ffmpeg/detail/rational.h"
 
 #include <cassert>
+#include <cstring>
 #include <filesystem>
+#include <vector>
 
 namespace spdl::core::detail {
 namespace {
@@ -283,7 +285,7 @@ void open_codec_for_encode(
     // https://ffmpeg.org/doxygen/4.1/libopusenc_8c.html#aa1d649e48cd2ec00cfe181cf9d0f3251
     if (std::strcmp(codec_ctx->codec->name, "vorbis") == 0) {
       if (!av_dict_get(option, "strict", nullptr, 0)) {
-        LOG_FIRST_N(WARNING, 1)
+        SPDL_LOG_FIRST_N(WARNING, 1)
             << "\"vorbis\" encoder is selected. Enabling '-strict experimental'. "
                "If this is not desired, please provide \"strict\" encoder option "
                "with desired value.";
@@ -292,7 +294,7 @@ void open_codec_for_encode(
     }
     if (std::strcmp(codec_ctx->codec->name, "opus") == 0) {
       if (!av_dict_get(option, "strict", nullptr, 0)) {
-        LOG_FIRST_N(WARNING, 1)
+        SPDL_LOG_FIRST_N(WARNING, 1)
             << "\"opus\" encoder is selected. Enabling '-strict experimental'. "
                "If this is not desired, please provide \"strict\" encoder option "
                "with desired value.";

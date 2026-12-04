@@ -9,9 +9,8 @@
 #include "libspdl/rocm/detail/amdgpu.h"
 
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 #include "libspdl/rocm/detail/hip.h"
-
-#include <glog/logging.h>
 
 #include <fcntl.h>
 #include <sys/ioctl.h>
@@ -311,8 +310,9 @@ DeviceInfo query_device(int device_index) {
     }
   }
   if (info.num_decode_engines == 0) {
-    LOG(WARNING) << "Failed to query the number of video decode engines of "
-                 << info.render_node << ". Assuming 1.";
+    SPDL_LOG(WARNING)
+        << "Failed to query the number of video decode engines of "
+        << info.render_node << ". Assuming 1.";
     info.num_decode_engines = 1;
   }
   AmdgpuCodecInfo caps[8] = {};
@@ -322,8 +322,8 @@ DeviceInfo query_device(int device_index) {
           caps[i].valid != 0, caps[i].max_width, caps[i].max_height};
     }
   } else {
-    LOG(WARNING) << "Failed to query the video decode capabilities of "
-                 << info.render_node << ".";
+    SPDL_LOG(WARNING) << "Failed to query the video decode capabilities of "
+                      << info.render_node << ".";
   }
   ::close(fd);
   return info;

@@ -9,9 +9,8 @@
 #include "libspdl/rocm/detail/va.h"
 
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 #include "libspdl/rocm/detail/hip.h"
-
-#include <glog/logging.h>
 
 #include <dlfcn.h>
 #include <elf.h>
@@ -103,7 +102,7 @@ std::pair<void*, void*> open_pair(
     const std::string reason =
         core::detail::format("{}: {}", name, err ? err : "unknown error");
     if (warn) {
-      LOG(WARNING) << "Failed to load " << reason;
+      SPDL_LOG(WARNING) << "Failed to load " << reason;
     }
     if (error) {
       *error = reason;
@@ -167,8 +166,8 @@ std::pair<void*, void*> open_in_search_dirs() {
                          .string());
     }
   } catch (const std::exception& e) {
-    VLOG(1) << "The HIP runtime's directory is not searched for libva: "
-            << e.what();
+    SPDL_VLOG(1) << "The HIP runtime's directory is not searched for libva: "
+                 << e.what();
   }
   for (const auto& dir : dirs) {
     for (const auto& [va_name, drm_name] : kNames) {
@@ -546,18 +545,20 @@ void check_driver_llvm(void* va) {
   const auto loaded = std::filesystem::path{info.dli_fname}.filename().string();
   const auto driver = find_driver(va);
   if (!driver) {
-    LOG(WARNING) << "The VA-API driver was not found, so whether it links an "
-                    "LLVM other than the loaded "
-                 << loaded << " is not checked.";
+    SPDL_LOG(WARNING)
+        << "The VA-API driver was not found, so whether it links an "
+           "LLVM other than the loaded "
+        << loaded << " is not checked.";
     return;
   }
   std::vector<std::string> unresolved;
   const auto llvm = find_llvm_dependency(*driver, unresolved);
   if (!llvm && !unresolved.empty()) {
-    LOG(WARNING) << "Whether the VA-API driver " << driver->string()
-                 << " links an LLVM other than the loaded " << loaded
-                 << " is not fully checked: "
-                 << core::detail::join(unresolved, ", ") << " were not found.";
+    SPDL_LOG(WARNING) << "Whether the VA-API driver " << driver->string()
+                      << " links an LLVM other than the loaded " << loaded
+                      << " is not fully checked: "
+                      << core::detail::join(unresolved, ", ")
+                      << " were not found.";
   }
   if (llvm && !is_loaded_llvm(*llvm, sym)) {
     throw std::runtime_error(

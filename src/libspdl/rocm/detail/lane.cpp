@@ -9,12 +9,11 @@
 #include "libspdl/rocm/detail/lane.h"
 
 #include "libspdl/core/detail/format.h"
+#include "libspdl/core/detail/logging.h"
 #include "libspdl/rocm/detail/hip.h"
 #include "libspdl/rocm/detail/rocdec.h"
 
 #include <libspdl/core/rational_utils.h>
-
-#include <glog/logging.h>
 
 #include <fcntl.h>
 #include <unistd.h>

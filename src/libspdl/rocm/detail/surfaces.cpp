@@ -9,8 +9,7 @@
 #include "libspdl/rocm/detail/surfaces.h"
 
 #include "libspdl/core/detail/format.h"
-
-#include <glog/logging.h>
+#include "libspdl/core/detail/logging.h"
 
 #include <unistd.h>
 
@@ -140,7 +139,7 @@ SurfaceSet::~SurfaceSet() {
 
 void SurfaceSet::release() {
   if (hipSetDevice(device_index_) != hipSuccess) {
-    LOG(ERROR) << "hipSetDevice failed while releasing decode surfaces.";
+    SPDL_LOG(ERROR) << "hipSetDevice failed while releasing decode surfaces.";
   }
   for (auto& s : surfaces) {
     if (s.copied && s.copy_pending) {
@@ -148,13 +147,13 @@ void SurfaceSet::release() {
     }
     for (void* p : s.mapped) {
       if (auto st = hipFree(p); st != hipSuccess) {
-        LOG(ERROR) << "hipFree failed: " << hipGetErrorString(st);
+        SPDL_LOG(ERROR) << "hipFree failed: " << hipGetErrorString(st);
       }
     }
     for (auto m : s.imports) {
       if (auto st = hipDestroyExternalMemory(m); st != hipSuccess) {
-        LOG(ERROR) << "hipDestroyExternalMemory failed: "
-                   << hipGetErrorString(st);
+        SPDL_LOG(ERROR) << "hipDestroyExternalMemory failed: "
+                        << hipGetErrorString(st);
       }
     }
     s.mapped.clear();
@@ -166,7 +165,7 @@ void SurfaceSet::release() {
     if (auto st = va().DestroySurfaces(
             display_, ids.data(), static_cast<int>(ids.size()));
         st != VA_STATUS_SUCCESS) {
-      LOG(ERROR) << "vaDestroySurfaces failed: " << va().ErrorStr(st);
+      SPDL_LOG(ERROR) << "vaDestroySurfaces failed: " << va().ErrorStr(st);
     }
   }
   ids.clear();
