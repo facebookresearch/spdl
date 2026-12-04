@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace spdl::core::ext {
@@ -22,8 +23,8 @@ namespace spdl::core::ext {
 template <MediaType media>
 struct PacketsHooks {
   std::vector<uint8_t> (*serialize)(const Packets<media>&);
-  PacketsPtr<media> (*deserialize)(const std::vector<uint8_t>&);
-  PacketsPtr<media> (*deserialize_view)(const uint8_t*, size_t);
+  PacketsPtr<media> (*deserialize)(std::span<const uint8_t>);
+  PacketsPtr<media> (*deserialize_view)(std::span<const uint8_t>);
   std::vector<double> (*get_timestamps)(const Packets<media>&, bool raw);
 };
 
@@ -33,6 +34,6 @@ struct FFmpegHooks {
   PacketsHooks<MediaType::Image> image;
 };
 
-inline constexpr char kFFmpegHooksCapsule[] = "spdl.io.lib.FFmpegHooks.v1";
+inline constexpr char kFFmpegHooksCapsule[] = "spdl.io.lib.FFmpegHooks.v2";
 
 } // namespace spdl::core::ext

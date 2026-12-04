@@ -26,14 +26,24 @@
 #include <fmt/ranges.h>
 
 #include <atomic>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace nb = nanobind;
 
 namespace spdl::core::ext {
 
 namespace {
+std::span<const uint8_t> to_byte_span(std::string_view sv) {
+  return {reinterpret_cast<const uint8_t*>(sv.data()), sv.size()};
+}
+
+std::span<const uint8_t> to_byte_span(const nb::bytes& b) {
+  return {reinterpret_cast<const uint8_t*>(b.c_str()), b.size()};
+}
+
 struct FFmpegExtension {
   std::atomic<const FFmpegHooks*> hooks{nullptr};
   // The package whose loader imports `_spdl_ffmpeg`.
@@ -91,13 +101,13 @@ std::vector<uint8_t> serialize_packets(const Packets<media>& packets) {
 }
 
 template <MediaType media>
-PacketsPtr<media> deserialize_packets(const std::vector<uint8_t>& data) {
+PacketsPtr<media> deserialize_packets(std::span<const uint8_t> data) {
   return hooks<media>().deserialize(data);
 }
 
 template <MediaType media>
-PacketsPtr<media> deserialize_packets_view(const uint8_t* data, size_t size) {
-  return hooks<media>().deserialize_view(data, size);
+PacketsPtr<media> deserialize_packets_view(std::span<const uint8_t> data) {
+  return hooks<media>().deserialize_view(data);
 }
 
 template <MediaType media>
@@ -182,8 +192,7 @@ void register_packets(nb::module_& m) {
       .def_static(
           "deserialize",
           [](const nb::bytes& state) -> AudioPacketsPtr {
-            std::vector<uint8_t> data(
-                state.c_str(), state.c_str() + state.size());
+            const auto data = to_byte_span(state);
             nb::gil_scoped_release g;
             return deserialize_packets<MediaType::Audio>(data);
           },
@@ -197,11 +206,10 @@ void register_packets(nb::module_& m) {
       .def_static(
           "deserialize_view",
           [](const nb::memoryview& data) -> AudioPacketsPtr {
-            auto sv = ::spdl::detail::memoryview_to_sv(data);
-            const auto* p = reinterpret_cast<const uint8_t*>(sv.data());
-            auto n = sv.size();
+            const auto bytes =
+                to_byte_span(::spdl::detail::memoryview_to_sv(data));
             nb::gil_scoped_release g;
-            return deserialize_packets_view<MediaType::Audio>(p, n);
+            return deserialize_packets_view<MediaType::Audio>(bytes);
           },
           nb::arg("data"),
           nb::keep_alive<0, 1>(),
@@ -309,8 +317,7 @@ void register_packets(nb::module_& m) {
       .def_static(
           "deserialize",
           [](const nb::bytes& state) -> VideoPacketsPtr {
-            std::vector<uint8_t> data(
-                state.c_str(), state.c_str() + state.size());
+            const auto data = to_byte_span(state);
             nb::gil_scoped_release g;
             return deserialize_packets<MediaType::Video>(data);
           },
@@ -324,11 +331,10 @@ void register_packets(nb::module_& m) {
       .def_static(
           "deserialize_view",
           [](const nb::memoryview& data) -> VideoPacketsPtr {
-            auto sv = ::spdl::detail::memoryview_to_sv(data);
-            const auto* p = reinterpret_cast<const uint8_t*>(sv.data());
-            auto n = sv.size();
+            const auto bytes =
+                to_byte_span(::spdl::detail::memoryview_to_sv(data));
             nb::gil_scoped_release g;
-            return deserialize_packets_view<MediaType::Video>(p, n);
+            return deserialize_packets_view<MediaType::Video>(bytes);
           },
           nb::arg("data"),
           nb::keep_alive<0, 1>(),
@@ -471,8 +477,7 @@ void register_packets(nb::module_& m) {
       .def_static(
           "deserialize",
           [](const nb::bytes& state) -> ImagePacketsPtr {
-            std::vector<uint8_t> data(
-                state.c_str(), state.c_str() + state.size());
+            const auto data = to_byte_span(state);
             nb::gil_scoped_release g;
             return deserialize_packets<MediaType::Image>(data);
           },
@@ -486,11 +491,10 @@ void register_packets(nb::module_& m) {
       .def_static(
           "deserialize_view",
           [](const nb::memoryview& data) -> ImagePacketsPtr {
-            auto sv = ::spdl::detail::memoryview_to_sv(data);
-            const auto* p = reinterpret_cast<const uint8_t*>(sv.data());
-            auto n = sv.size();
+            const auto bytes =
+                to_byte_span(::spdl::detail::memoryview_to_sv(data));
             nb::gil_scoped_release g;
-            return deserialize_packets_view<MediaType::Image>(p, n);
+            return deserialize_packets_view<MediaType::Image>(bytes);
           },
           nb::arg("data"),
           nb::keep_alive<0, 1>(),
