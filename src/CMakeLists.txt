@@ -6,6 +6,7 @@ option(SPDL_USE_CUDA "Enable CUDA support" OFF)
 option(SPDL_USE_NVCODEC "Enable NVCODEC support" OFF)
 option(SPDL_USE_NVJPEG "Enable nvJPEG support" OFF)
 option(SPDL_USE_NPPI "Enable NVIDIA 2D Image And Signal Performance Primitives support" OFF)
+option(SPDL_USE_ROCM "Enable the AMD GPU video decoder" OFF)
 option(SPDL_LINK_STATIC_NVJPEG "Link nvJPEG and NPPI statically." OFF)
 
 option(SPDL_DEBUG_REFCOUNT "Enable debug print for reference counting of AVFrame objects." OFF)
@@ -85,6 +86,10 @@ if (SPDL_USE_TRACING)
 endif()
 if (SPDL_USE_NVCODEC)
   add_subdirectory(third_party/nvcodec)
+endif()
+
+if (SPDL_USE_ROCM)
+  add_subdirectory(third_party/libva)
 endif()
 
 if (NOT DEFINED SPDL_PYTHON_BINDING_INSTALL_PREFIX)
