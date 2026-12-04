@@ -23,6 +23,21 @@ extern "C" {
 namespace spdl::core {
 namespace {
 
+// Which getters exist for which media type.
+template <MediaType media>
+concept CodecHasSampleRate =
+    requires(const Codec<media>& codec) { codec.get_sample_rate(); };
+template <MediaType media>
+concept CodecHasWidth =
+    requires(const Codec<media>& codec) { codec.get_width(); };
+
+static_assert(CodecHasSampleRate<MediaType::Audio>);
+static_assert(!CodecHasSampleRate<MediaType::Video>);
+static_assert(!CodecHasSampleRate<MediaType::Image>);
+static_assert(!CodecHasWidth<MediaType::Audio>);
+static_assert(CodecHasWidth<MediaType::Video>);
+static_assert(CodecHasWidth<MediaType::Image>);
+
 VideoCodec make_codec(int width, Rational time_base, Rational frame_rate) {
   AVCodecParameters* parameters = avcodec_parameters_alloc();
   if (!parameters) {

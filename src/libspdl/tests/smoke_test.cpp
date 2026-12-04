@@ -36,6 +36,21 @@ std::string getTestDataPath(const std::string& filename) {
 namespace spdl::core {
 namespace {
 
+// Which decoder operations exist for which media type.
+template <MediaType media>
+concept DecoderHasBufferSize =
+    requires(Decoder<media>& decoder) { decoder.set_buffer_size(1); };
+template <MediaType media>
+concept DecoderCanFlush =
+    requires(Decoder<media>& decoder) { decoder.flush(); };
+
+static_assert(!DecoderHasBufferSize<MediaType::Audio>);
+static_assert(DecoderHasBufferSize<MediaType::Video>);
+static_assert(!DecoderHasBufferSize<MediaType::Image>);
+static_assert(DecoderCanFlush<MediaType::Audio>);
+static_assert(DecoderCanFlush<MediaType::Video>);
+static_assert(!DecoderCanFlush<MediaType::Image>);
+
 using test::getTestDataPath;
 
 TEST(SmokeTest, DecodeAudio) {
