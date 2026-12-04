@@ -21,6 +21,33 @@ extern "C" {
 namespace spdl::core {
 namespace {
 
+// Which operations exist for which media type.
+template <MediaType media>
+concept FramesHaveSampleRate =
+    requires(const Frames<media>& frames) { frames.get_sample_rate(); };
+template <MediaType media>
+concept FramesHaveWidth =
+    requires(const Frames<media>& frames) { frames.get_width(); };
+template <MediaType media>
+concept FramesCanBeSliced =
+    requires(const Frames<media>& frames) { frames.slice(0, 1, 1); };
+template <MediaType media>
+concept FramesCanBeSplit =
+    requires(Frames<media>& frames) { frames.take_front(1); };
+
+static_assert(FramesHaveSampleRate<MediaType::Audio>);
+static_assert(!FramesHaveSampleRate<MediaType::Video>);
+static_assert(!FramesHaveSampleRate<MediaType::Image>);
+static_assert(!FramesHaveWidth<MediaType::Audio>);
+static_assert(FramesHaveWidth<MediaType::Video>);
+static_assert(FramesHaveWidth<MediaType::Image>);
+static_assert(!FramesCanBeSliced<MediaType::Audio>);
+static_assert(FramesCanBeSliced<MediaType::Video>);
+static_assert(!FramesCanBeSliced<MediaType::Image>);
+static_assert(FramesCanBeSplit<MediaType::Audio>);
+static_assert(FramesCanBeSplit<MediaType::Video>);
+static_assert(!FramesCanBeSplit<MediaType::Image>);
+
 TEST(FramesTest, MoveConstructionPreservesTimeBase) {
   VideoFrames source(17, Rational{1, 90'000});
 

@@ -6,6 +6,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#include <libspdl/ffmpeg/encoder.h>
+#include <libspdl/ffmpeg/muxer.h>
+
 #include "libspdl/ffmpeg/detail/encoder.h"
 
 #include <gtest/gtest.h>
@@ -20,6 +23,28 @@ extern "C" {
 
 namespace spdl::core::detail {
 namespace {
+
+// Encoding and muxing exist for audio and video only.
+template <MediaType media>
+concept HasEncoder = requires { typename Encoder<media>; };
+template <MediaType media>
+concept CanRemux = requires(Muxer& muxer, const Codec<media>& codec) {
+  muxer.add_remux_stream(codec);
+};
+template <MediaType media>
+concept CanMux = requires(Muxer& muxer, Packets<media>& packets) {
+  muxer.write(0, packets);
+};
+
+static_assert(HasEncoder<MediaType::Audio>);
+static_assert(HasEncoder<MediaType::Video>);
+static_assert(!HasEncoder<MediaType::Image>);
+static_assert(CanRemux<MediaType::Audio>);
+static_assert(CanRemux<MediaType::Video>);
+static_assert(!CanRemux<MediaType::Image>);
+static_assert(CanMux<MediaType::Audio>);
+static_assert(CanMux<MediaType::Video>);
+static_assert(!CanMux<MediaType::Image>);
 
 TEST(EncoderTest, UnsupportedSampleRateFormattingStopsAtZeroSentinel) {
   const AVCodec* codec = avcodec_find_encoder(AV_CODEC_ID_AAC);
