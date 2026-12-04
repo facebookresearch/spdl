@@ -12,6 +12,7 @@ __all__ = [
     "built_with_cuda",
     "built_with_nvcodec",
     "built_with_nvjpeg",
+    "built_with_rocm",
 ]
 
 
@@ -52,3 +53,18 @@ def built_with_nvjpeg() -> bool:
     from spdl.io.lib import _spdl_core
 
     return _spdl_core.built_with_nvjpeg()
+
+
+def built_with_rocm() -> bool:
+    """Check if SPDL is compiled with ROCm support.
+
+    It loads neither the ROCm extension nor the HIP runtime.
+
+    Returns:
+        True if SPDL is compiled with ROCm support.
+
+    .. versionadded:: 0.10.0
+    """
+    from spdl.io.lib import _spdl_core
+
+    return _spdl_core.built_with_rocm()

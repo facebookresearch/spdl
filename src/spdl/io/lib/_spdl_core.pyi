@@ -608,3 +608,6 @@ def built_with_nvcodec() -> bool:
 
 def built_with_nvjpeg() -> bool:
     """Whether SPDL is built with nvJPEG support."""
+
+def built_with_rocm() -> bool:
+    """Whether SPDL is built with ROCm support."""

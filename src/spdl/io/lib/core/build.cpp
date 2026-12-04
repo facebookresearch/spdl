@@ -29,6 +29,11 @@ constexpr bool kBuiltWithNvjpeg = true;
 #else
 constexpr bool kBuiltWithNvjpeg = false;
 #endif
+#ifdef SPDL_USE_ROCM
+constexpr bool kBuiltWithRocm = true;
+#else
+constexpr bool kBuiltWithRocm = false;
+#endif
 } // namespace
 
 void register_build_info(nb::module_& m) {
@@ -44,5 +49,9 @@ void register_build_info(nb::module_& m) {
       "built_with_nvjpeg",
       [] { return kBuiltWithNvjpeg; },
       "Whether SPDL is built with nvJPEG support.");
+  m.def(
+      "built_with_rocm",
+      [] { return kBuiltWithRocm; },
+      "Whether SPDL is built with ROCm support.");
 }
 } // namespace spdl::core::ext

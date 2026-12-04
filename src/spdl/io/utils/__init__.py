@@ -10,6 +10,7 @@ from ._build import (
     built_with_cuda,
     built_with_nvcodec,
     built_with_nvjpeg,
+    built_with_rocm,
 )
 from ._ffmpeg import (
     get_ffmpeg_filters,
@@ -28,6 +29,7 @@ __all__ = [
     "built_with_cuda",
     "built_with_nvcodec",
     "built_with_nvjpeg",
+    "built_with_rocm",
     "get_ffmpeg_filters",
     "get_ffmpeg_log_level",
     "get_ffmpeg_versions",

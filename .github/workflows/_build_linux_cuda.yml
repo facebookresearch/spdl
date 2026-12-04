@@ -29,6 +29,10 @@ on:
         default: "nvdec"
         type: string
         description: 'Whether build NVDEC extension. Valid value is "nvdec" or not.'
+      use-rocm:
+        default: "rocm"
+        type: string
+        description: 'Whether build the ROCm extension (AMD GPU video decoding). Valid value is "rocm" or not.'
       run-test:
         required: false
         default: 'false'
@@ -44,6 +48,12 @@ env:
   SPDL_USE_TRACING: 1
   SPDL_USE_CUDA: 1
   SPDL_USE_NVCODEC: "${{ inputs.use-nvdec == 'nvdec' }}"
+  # The AMD GPU decoder, built against the ROCm SDK of TheRock's Python
+  # packages. A build is for one ROCm major version (that of PyTorch's ROCm
+  # wheels).
+  SPDL_USE_ROCM: "${{ inputs.use-rocm == 'rocm' }}"
+  ROCM_INDEX_URL: "https://stable.repo.amd.com/rocm/whl-next/"
+  ROCM_VERSION: "10.2.0"
 
 jobs:
   build:
@@ -75,6 +85,20 @@ jobs:
           # Sanity check
           set -e
           nvcc --version
+
+          # Install the ROCm SDK (HIP and rocDecode's headers). Its venv only
+          # holds the SDK, whose wheels do not depend on the Python version; the
+          # package is built with the Python set up above.
+          if [ "${{ inputs.use-rocm }}" = "rocm" ]; then
+            rocm_venv="/opt/rocm-sdk"
+            /opt/python/cp312-cp312/bin/python -m venv "${rocm_venv}"
+            retry_with_backoff "${rocm_venv}/bin/python" -m pip install -q \
+                --index-url "${ROCM_INDEX_URL}" "rocm[devel]==${ROCM_VERSION}"
+            "${rocm_venv}/bin/rocm-sdk" init
+            ROCM_PATH="$("${rocm_venv}/bin/rocm-sdk" path --root)"
+            export ROCM_PATH
+            export CMAKE_PREFIX_PATH="${ROCM_PATH}${CMAKE_PREFIX_PATH:+:${CMAKE_PREFIX_PATH}}"
+          fi
 
           # Build package
           uv build --no-python-downloads --all-packages --wheel
@@ -207,7 +231,7 @@ jobs:
 
           nvidia-smi
 
-          python .github/scripts/check_cuda.py "${{inputs.use-nvdec}}"
+          python .github/scripts/check_gpu.py "${{inputs.use-nvdec}}" "${{inputs.use-rocm}}"
           run_python_tests "${{ inputs.test-concurrency }}" \
               tests/cuda/ \
               tests/io/
