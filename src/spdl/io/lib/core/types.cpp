@@ -187,7 +187,10 @@ driver (CPU).
           "Clips waiting for a lane now. Their outputs are already allocated.")
       .def_ro("running", &DecodersStats::running, "Clips being decoded now.")
       .def_ro("clips", &DecodersStats::clips, "Clips decoded.")
-      .def_ro("frames", &DecodersStats::frames, "Frames output.")
+      .def_ro(
+          "frames",
+          &DecodersStats::frames,
+          "Frames output (with ``frame_indices``, only the selected ones).")
       .def_ro(
           "failed",
           &DecodersStats::failed,

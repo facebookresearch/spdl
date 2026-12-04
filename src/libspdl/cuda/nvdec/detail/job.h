@@ -49,6 +49,9 @@ struct DecodeJob {
   // if any. The job keeps the result alive until the job is released on a
   // caller thread.
   spdl::core::Future<CUDABuffer> future;
+  // The frames of the time window to output (strictly increasing); all if
+  // empty.
+  std::vector<int64_t> frame_indices;
   // When the job entered the queue of the lanes.
   std::chrono::steady_clock::time_point queued_at{};
 

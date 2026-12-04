@@ -141,6 +141,59 @@ class TestCudaDecoders(unittest.TestCase):
             hyp = spdl.io.to_torch(decoders.decode_future(packets).result()).cpu()
         torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
 
+    def test_frame_indices(self) -> None:
+        """Only the selected frames of the time window are output, in any format,
+        through each decoding method."""
+        packets = spdl.io.demux_video(
+            self.srcs[0].path, timestamp=(0.4, 1.2), bsf="h264_mp4toannexb"
+        )
+        ref_nv12 = _reference_nv12(packets.clone())
+        ref_rgb = spdl.io.to_torch(
+            spdl.io.decode_packets_nvdec(
+                packets.clone(), device_config=_cuda_config(), pix_fmt="rgb"
+            )
+        ).cpu()
+        indices = [0, 3, 4, ref_nv12.shape[0] - 1]
+
+        async def decode_async(
+            decoders: spdl.io.CudaDecoders,
+        ) -> spdl.io.CUDABuffer:
+            return await decoders.decode_async(packets.clone(), frame_indices=indices)
+
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            nv12 = decoders.decode(packets.clone(), frame_indices=indices)
+            rgb = decoders.decode_future(
+                packets.clone(), pix_fmt="rgb", frame_indices=indices
+            ).result()
+            nv12_async = asyncio.run(decode_async(decoders))
+            stats = decoders.stats()
+
+        torch.testing.assert_close(
+            spdl.io.to_torch(nv12).cpu(), ref_nv12[indices], rtol=0, atol=0
+        )
+        torch.testing.assert_close(
+            spdl.io.to_torch(nv12_async).cpu(), ref_nv12[indices], rtol=0, atol=0
+        )
+        torch.testing.assert_close(
+            spdl.io.to_torch(rgb).cpu(), ref_rgb[indices], rtol=0, atol=0
+        )
+        self.assertEqual(stats.frames, 3 * len(indices))
+
+    def test_frame_indices_errors(self) -> None:
+        """Invalid frame indices fail the clip, and only that clip."""
+        packets = spdl.io.demux_video(
+            self.srcs[0].path, timestamp=(0.4, 1.2), bsf="h264_mp4toannexb"
+        )
+        num_frames = _reference_nv12(packets.clone()).shape[0]
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            for indices in ([], [2, 1], [1, 1], [-1, 2]):
+                with self.subTest(indices=indices), self.assertRaises(ValueError):
+                    decoders.decode(packets.clone(), frame_indices=indices)
+            with self.assertRaisesRegex(RuntimeError, "out of range"):
+                decoders.decode(packets.clone(), frame_indices=[0, num_frames])
+            buffer = decoders.decode(packets.clone(), frame_indices=[num_frames - 1])
+        self.assertEqual(_num_frames(buffer), 1)
+
     def test_dlpack(self) -> None:
         """The result is exported through DLPack, ordered by its ready event."""
         with spdl.io.cuda_decoders(_cuda_config()) as decoders:
@@ -414,7 +467,7 @@ class TestCudaDecoders(unittest.TestCase):
             # The completion queue of an event loop that does not run, so that
             # the test drains it.
             queue = decoders._get_loop_state(loop).queue
-            future = decoders._native.decode_future(self._demux(0), "nv12", queue)
+            future = decoders._native.decode_future(self._demux(0), "nv12", queue, [])
             first = future.result()
             drained = []
             deadline = time.monotonic() + 60

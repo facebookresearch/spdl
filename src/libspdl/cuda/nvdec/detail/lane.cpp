@@ -241,6 +241,8 @@ void Lane::decode(DecodeJob& job) {
   }
   time_base_ = packets.time_base;
   window_ = packets.timestamp;
+  window_index_ = 0;
+  next_index_ = 0;
   callback_error_ = nullptr;
   job.alloc_event->wait_on(stream_);
 
@@ -257,6 +259,14 @@ void Lane::decode(DecodeJob& job) {
   parse(eos);
   // Wait for the last copies (normally done already) and return the surfaces.
   mapped_.unmap_all();
+
+  if (const auto& indices = job.frame_indices; next_index_ < indices.size()) {
+    SPDL_FAIL(
+        fmt::format(
+            "Frame index {} is out of range: the time window has {} frames.",
+            indices[next_index_],
+            window_index_));
+  }
 
   if (num_frames_ == 0) {
     SPDL_FAIL("No frames were decoded.");
@@ -418,6 +428,14 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
             spdl::core::to_rational(info->timestamp, time_base_), start, end)) {
       return 1;
     }
+  }
+  // Frames that are not selected stay unmapped: no copy, no conversion.
+  if (const auto& indices = job_->frame_indices; !indices.empty()) {
+    const int64_t index = window_index_++;
+    if (next_index_ >= indices.size() || indices[next_index_] != index) {
+      return 1;
+    }
+    ++next_index_;
   }
   if (num_frames_ >= job_->max_frames) {
     SPDL_FAIL(

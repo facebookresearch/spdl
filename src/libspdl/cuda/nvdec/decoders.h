@@ -101,17 +101,23 @@ class CudaDecoders {
   /// Annex B format.
   /// @param format Pixel format of the output.
   /// @param queue If given, the future's ID is pushed to it on completion.
+  /// @param frame_indices If not empty, only these frames of the time window
+  /// (indices from its first frame, non-negative and strictly increasing) are
+  /// output; the other frames are decoded but not mapped, converted or
+  /// copied. An index beyond the frames of the window fails the clip.
   CudaFuture decode_future(
       spdl::core::VideoPacketsPtr packets,
       NvDecOutputFormat format = NvDecOutputFormat::NV12,
-      const spdl::core::CompletionQueue* queue = nullptr);
+      const spdl::core::CompletionQueue* queue = nullptr,
+      std::vector<int64_t> frame_indices = {});
 
   /// Decode one clip and wait for it. Same as
   /// `get_frames(decode_future(...))`,
   /// including the stream ordering of the result. Rethrows the clip's error.
   CUDABuffer decode(
       spdl::core::VideoPacketsPtr packets,
-      NvDecOutputFormat format = NvDecOutputFormat::NV12);
+      NvDecOutputFormat format = NvDecOutputFormat::NV12,
+      std::vector<int64_t> frame_indices = {});
 
   /// Whether the GPU can decode the stream.
   bool supports(const spdl::core::VideoCodec& codec);

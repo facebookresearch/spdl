@@ -137,26 +137,32 @@ void register_cuda_decoders(nb::module_& m) {
           "decode",
           [](CudaDecoders& self,
              spdl::core::VideoPacketsPtr packets,
-             const std::string& pix_fmt) {
+             const std::string& pix_fmt,
+             std::vector<int64_t> frame_indices) {
             auto format = to_output_format(pix_fmt);
             nb::gil_scoped_release release;
-            return self.decode(std::move(packets), format);
+            return self.decode(
+                std::move(packets), format, std::move(frame_indices));
           },
           nb::arg("packets"),
-          nb::arg("pix_fmt"))
+          nb::arg("pix_fmt"),
+          nb::arg("frame_indices"))
       .def(
           "decode_future",
           [](CudaDecoders& self,
              spdl::core::VideoPacketsPtr packets,
              const std::string& pix_fmt,
-             const spdl::core::CompletionQueue* queue) {
+             const spdl::core::CompletionQueue* queue,
+             std::vector<int64_t> frame_indices) {
             auto format = to_output_format(pix_fmt);
             nb::gil_scoped_release release;
-            return self.decode_future(std::move(packets), format, queue);
+            return self.decode_future(
+                std::move(packets), format, queue, std::move(frame_indices));
           },
           nb::arg("packets"),
           nb::arg("pix_fmt"),
-          nb::arg("queue").none())
+          nb::arg("queue").none(),
+          nb::arg("frame_indices"))
       .def(
           "supports",
           &CudaDecoders::supports,

@@ -32,6 +32,15 @@ namespace {
 constexpr uintptr_t kPerThreadDefaultStream = 0x2;
 constexpr int kLanesPerEngine = 2;
 
+void check_frame_indices(const std::vector<int64_t>& indices) {
+  for (size_t i = 0; i < indices.size(); ++i) {
+    if (indices[i] < 0 || (i > 0 && indices[i] <= indices[i - 1])) {
+      throw std::invalid_argument(
+          "The frame indices must be non-negative and strictly increasing.");
+    }
+  }
+}
+
 // The number of packets with a timestamp in the time window, which bounds the
 // number of frames the parser outputs within the window.
 size_t count_frames(const spdl::core::VideoPackets& packets) {
@@ -294,7 +303,8 @@ class CudaDecodersImpl {
   CudaFuture decode_future(
       spdl::core::VideoPacketsPtr packets,
       NvDecOutputFormat format,
-      std::optional<spdl::core::CompletionQueue> queue) {
+      std::optional<spdl::core::CompletionQueue> queue,
+      std::vector<int64_t> frame_indices) {
     release_retired();
     start();
     if (!packets) {
@@ -302,6 +312,7 @@ class CudaDecodersImpl {
     }
     try {
       check_packets(*packets);
+      check_frame_indices(frame_indices);
     } catch (const NvDecUnsupportedStreamError&) {
       ++counters_.unsupported;
       ++counters_.failed;
@@ -312,7 +323,10 @@ class CudaDecodersImpl {
     }
     const size_t width = packets->codec->get_width();
     const size_t height = packets->codec->get_height();
-    const size_t max_frames = std::max<size_t>(count_frames(*packets), 1);
+    size_t max_frames = std::max<size_t>(count_frames(*packets), 1);
+    if (!frame_indices.empty()) {
+      max_frames = (std::min)(max_frames, frame_indices.size());
+    }
     auto job = std::make_shared<DecodeJob>(
         std::move(packets),
         format,
@@ -321,6 +335,7 @@ class CudaDecodersImpl {
         height,
         max_frames,
         std::move(queue));
+    job->frame_indices = std::move(frame_indices);
     job->output =
         cuda_buffer(get_shape(format, max_frames, width, height), config_);
     {
@@ -456,15 +471,21 @@ void CudaDecoders::start() {
 CudaFuture CudaDecoders::decode_future(
     spdl::core::VideoPacketsPtr packets,
     NvDecOutputFormat format,
-    const spdl::core::CompletionQueue* queue) {
+    const spdl::core::CompletionQueue* queue,
+    std::vector<int64_t> frame_indices) {
   return impl_->decode_future(
-      std::move(packets), format, queue ? std::optional{*queue} : std::nullopt);
+      std::move(packets),
+      format,
+      queue ? std::optional{*queue} : std::nullopt,
+      std::move(frame_indices));
 }
 
 CUDABuffer CudaDecoders::decode(
     spdl::core::VideoPacketsPtr packets,
-    NvDecOutputFormat format) {
-  return get_frames(decode_future(std::move(packets), format));
+    NvDecOutputFormat format,
+    std::vector<int64_t> frame_indices) {
+  return get_frames(decode_future(
+      std::move(packets), format, nullptr, std::move(frame_indices)));
 }
 
 bool CudaDecoders::supports(const spdl::core::VideoCodec& codec) {

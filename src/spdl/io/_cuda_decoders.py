@@ -127,6 +127,15 @@ class _LoopState:
             self._sock.close()
 
 
+def _indices(frame_indices: Sequence[int] | None) -> list[int]:
+    """The native form of ``frame_indices``, where an empty list means all."""
+    if frame_indices is None:
+        return []
+    if len(frame_indices) == 0:
+        raise ValueError("`frame_indices` must not be empty. Pass `None` for all.")
+    return list(frame_indices)
+
+
 class CudaDecoders:
     """CudaDecoders()
 
@@ -241,7 +250,13 @@ class CudaDecoders:
     def __exit__(self, *_: object) -> None:
         self.shutdown(wait=True)
 
-    def decode(self, packets: VideoPackets, *, pix_fmt: PixFmt = "nv12") -> CUDABuffer:
+    def decode(
+        self,
+        packets: VideoPackets,
+        *,
+        pix_fmt: PixFmt = "nv12",
+        frame_indices: Sequence[int] | None = None,
+    ) -> CUDABuffer:
         """Decode one clip and wait for it.
 
         The calling thread waits with the GIL released, and no Python future
@@ -265,23 +280,39 @@ class CudaDecoders:
 
                 The format is chosen per clip; the decoders are shared by all
                 formats.
+            frame_indices: The frames of the time window to output, as
+                indices from its first frame (in presentation order),
+                non-negative and strictly increasing. ``None`` outputs all
+                frames. The other frames are still decoded, because later
+                frames can refer to them, but they are not mapped, converted
+                or copied. When a clip samples a few of its frames (e.g. 16 of
+                64 for training), this saves GPU work and CUDA calls, and the
+                output holds only ``len(frame_indices)`` frames.
 
         Returns:
             The decoded frames.
 
         Raises:
             NvDecUnsupportedStreamError: The GPU does not support the stream.
-            ValueError: The packets are not in Annex B format.
+            ValueError: The packets are not in Annex B format, or
+                ``frame_indices`` is empty, negative or not strictly
+                increasing.
+            RuntimeError: Decoding failed, e.g. an index in ``frame_indices``
+                is beyond the frames of the time window.
 
         The frames are ordered on the stream of the CUDA config on the device:
         no host synchronization is needed. If that stream is the per-thread
         default stream (the default of :py:func:`cuda_config`), it is the one of
         the thread that receives the result.
         """
-        return self._native.decode(packets, pix_fmt)
+        return self._native.decode(packets, pix_fmt, _indices(frame_indices))
 
     def decode_future(
-        self, packets: VideoPackets, *, pix_fmt: PixFmt = "nv12"
+        self,
+        packets: VideoPackets,
+        *,
+        pix_fmt: PixFmt = "nv12",
+        frame_indices: Sequence[int] | None = None,
     ) -> _CudaFuture:
         """Like :py:meth:`decode`, but return a future without waiting.
 
@@ -291,6 +322,7 @@ class CudaDecoders:
         Args:
             packets: See :py:meth:`decode`.
             pix_fmt: See :py:meth:`decode`.
+            frame_indices: See :py:meth:`decode`.
 
         Returns:
             The future of the clip. It implements
@@ -303,10 +335,16 @@ class CudaDecoders:
             fails only its own future. The result is ordered like that of
             :py:meth:`decode`.
         """
-        return self._native.decode_future(packets, pix_fmt, None)
+        return self._native.decode_future(
+            packets, pix_fmt, None, _indices(frame_indices)
+        )
 
     def decode_async(
-        self, packets: VideoPackets, *, pix_fmt: PixFmt = "nv12"
+        self,
+        packets: VideoPackets,
+        *,
+        pix_fmt: PixFmt = "nv12",
+        frame_indices: Sequence[int] | None = None,
     ) -> asyncio.Future[CUDABuffer]:
         """Like :py:meth:`decode`, but return an asyncio future.
 
@@ -324,6 +362,7 @@ class CudaDecoders:
         Args:
             packets: See :py:meth:`decode`.
             pix_fmt: See :py:meth:`decode`.
+            frame_indices: See :py:meth:`decode`.
 
         Returns:
             An awaitable future of the decoded frames.
@@ -331,7 +370,9 @@ class CudaDecoders:
         loop = asyncio.get_running_loop()
         state = self._get_loop_state(loop)
         fut = loop.create_future()
-        native = self._native.decode_future(packets, pix_fmt, state.queue)
+        native = self._native.decode_future(
+            packets, pix_fmt, state.queue, _indices(frame_indices)
+        )
         state.pending[native.id] = (fut, native)
         return fut
 

@@ -83,6 +83,15 @@ one thread with :py:meth:`~spdl.io.CudaDecoders.decode_future` or
        buffer = decoders.decode(packets, pix_fmt="rgb")
        frames = torch.from_dlpack(buffer)  # [num_frames, 3, height, width]
 
+When a clip only needs some of its frames, for example 16 frames sampled from a window of 64 for
+training, pass their indices as ``frame_indices``.
+The other frames are still decoded, because later frames can refer to them, but they are not
+converted or copied, and the output holds only the selected frames:
+
+.. code-block:: python
+
+   buffer = decoders.decode(packets, pix_fmt="rgb", frame_indices=range(0, 64, 4))
+
 .. _cuda-decoders-vs-nvdec-decoder:
 
 CudaDecoders or NvDecDecoder?
