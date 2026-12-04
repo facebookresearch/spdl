@@ -28,6 +28,10 @@ per run, and measures what each arm delivers to the training loop:
      - read, demux
      - :py:func:`spdl.io.decode_packets_nvdec` (NVDEC resizes and converts to
        RGB), frame selection and crop
+   * - ``cuda_decoders``
+     - read, demux to Annex B
+     - one ``spdl.io.cuda_decoders`` per GPU (RGB output), frame selection,
+       resize and crop on the GPU, on a side CUDA stream
    * - ``synthetic``
      - none
      - one random batch, reused: the model's own speed
@@ -58,50 +62,77 @@ and each batch carries an event the training step waits for.
 
 **Results**
 
-8 GPUs per host, Kinetics-400 clips (H.264, up to 720p) on local disk, 600
-measured steps after 100 warmup steps per run, arms alternating within a job,
-mean ± standard deviation over runs. ``% of model-only`` is the throughput as a
-fraction of the ``synthetic`` arm's on the same host.
+One host with 8 NVIDIA H100 GPUs, Kinetics-400 clips (H.264, up to 720p) on
+local disk, 600 measured steps after 100 warmup steps per run, arms
+alternating within a job, mean ± standard deviation over runs. ``% of
+model-only`` is the throughput as a fraction of the ``synthetic`` arm's. A
+model that is the bottleneck cannot show a gain from any loader.
 
-.. note::
-
-   **Compare arms within a host only.** The two hosts have different GPUs
-   (vendor and generation), and each was measured on one host. The AMD numbers
-   use untuned ROCm defaults (library defaults, no kernel tuning, not
-   profiled); neither host's model-only rate is a statement about that vendor's
-   training performance. A host whose model is the bottleneck cannot show a
-   gain from any loader.
-
-VideoMAE ViT-B/16, NVIDIA H100 host:
+VideoMAE ViT-B/16:
 
 .. code-block:: text
 
-   arm                              samples/s    % of model-only   data wait   CPU %
-   no loader (model only)          1,398 ± 4               100%       0.000          3.6
-   cpu (64 decode threads/rank)      338 ± 2                24%       0.096         77.2
-   nvdec (7 threads/rank)            359 ± 0                26%       0.591          6.5
-   nvdec (28 threads/rank)           444 ± 1                32%       0.201         12.3
-
-VideoMAE ViT-B/16, AMD MI300X host (read the note above):
-
-.. code-block:: text
-
-   arm                              samples/s    % of model-only   data wait   CPU %
-   no loader (model only)          1,602 ± 34              100%       0.000          4.2
-   cpu (96 decode threads/rank)      716 ± 4                45%       0.070         63.5
+   arm                              samples/s    % of model-only   CPU %
+   no loader (model only)          1,398 ± 4               100%          3.6
+   cpu (64 decode threads/rank)      338 ± 2                24%         77.2
+   nvdec (7 threads/rank)            359 ± 0                26%          6.5
+   nvdec (28 threads/rank)           444 ± 1                32%         12.3
+   cuda_decoders (32 threads)        553 ± 6                40%         20.7
 
 ``CPU %`` is the CPU time of the trainer and loader processes as a percentage
-of the host's CPUs. With VideoMAE's input, data loading is the bottleneck on
-both hosts. On the NVIDIA host, the NVDEC arm with enough threads is 31% faster
-than the CPU arm, at a sixth of its CPU. On the AMD host, the CPU arm with 96
-decoding threads per rank reaches 45% of model-only. With R3D-18 (a light
-model, 0.5 s windows), the AMD host is model-bound (the CPU arm within 2% of
-model-only); on the NVIDIA host the CPU arm reaches 1,629 samples/s (47% of
-model-only) and the NVDEC arm 1,807 with 14 threads per rank.
+of the host's CPUs. With VideoMAE's input, data loading is the bottleneck. The
+NVDEC arm with enough threads is 31% faster than the CPU arm, at a sixth of its
+CPU. With R3D-18 (a light model, 0.5 s windows), the CPU arm reaches 1,629
+samples/s (47% of model-only) and the NVDEC arm 1,807 with 14 threads per rank.
+
+With ``cuda_decoders`` (32 decoding threads per rank), training reaches
+553 samples/s, 40% of model-only and 25% more than the NVDEC arm, at a quarter
+of the CPU arm's CPU. It is limited by the NVDEC engines and by the decoders'
+interference with the training step in the same process (see below). With
+R3D-18, ``cuda_decoders`` reaches 2,244 samples/s, 64% of model-only and 38%
+more than the CPU arm.
 
 .. image:: ../../_static/data/example_benchmark_video_training_h100.png
 
-.. image:: ../../_static/data/example_benchmark_video_training_mi300x.png
+**Where to run** ``cuda_decoders``
+
+With ``cuda_decoders`` in the trainer process, a training step on the H100
+host takes about 175 ms even when its batch is ready, against 91 ms for the
+model alone. The decoders map, convert and copy every frame of the 64-frame
+window on their worker threads, and these CUDA calls, made in the trainer's
+CUDA context, slow down the kernel launches of the training threads (from
+about 5 us to 17-43 us on average, with stalls of up to tens of
+milliseconds): the step becomes bound by kernel launches, and
+``DistributedDataParallel`` makes every rank wait for the slowest one.
+Dropping the decoded frames does not help, nor do fewer frames in flight or
+more hardware queues (``CUDA_DEVICE_MAX_CONNECTIONS``); the same decoders in
+another process on the same GPU leave the step at 105-135 ms. Two options
+remove most of it:
+
+- ``--gpu-decode-in-subprocess`` decodes and post-processes the clips in the
+  loader subprocess (on the rank's GPU) and hands them to the trainer with
+  CUDA IPC (:py:mod:`torch.multiprocessing`).
+- ``--gpu-select-frames`` passes the sampled frame indices to the decoder,
+  which then outputs only those 16 frames instead of the 64 of the window
+  (needs a decoder whose ``decode`` accepts ``frame_indices``).
+
+VideoMAE ViT-B/16, NVIDIA H100 host, ``cuda_decoders`` with 14 lanes (the
+default) and 32 decoding threads per rank, 300 measured steps per run:
+
+.. code-block:: text
+
+   placement                         samples/s   % of model-only   step, data ready   CPU %
+   trainer process                     567 ± 15               41%             174 ms    20.3
+   trainer process, frame selection    690 ± 2                49%             115 ms    14.4
+   loader subprocess                   689 ± 24               49%             150 ms    24.8
+   loader subprocess, frame selection  719 ± 13               51%             141 ms    13.4
+
+Both options, alone or together, reach about half of model-only, against 41%
+in the trainer process and 24% with CPU decoding. The rest of the gap is the
+hardware: at 14 lanes (the default) the NVDEC engines are about 90% busy, as
+each sample decodes about 145 frames. Fewer lanes leave the engines idle (33-35%
+of model-only with 7), and more lanes add conversion work on the GPU without
+adding decoding (40-46% with 21-28).
 
 **Measurement scopes**
 
@@ -167,6 +198,7 @@ import gc
 import glob
 import json
 import logging
+import multiprocessing
 import os
 import random
 import re
@@ -176,7 +208,7 @@ import tempfile
 import threading
 import time
 from collections import defaultdict
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
@@ -195,7 +227,7 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 _LG: logging.Logger = logging.getLogger(__name__)
 
-ARMS: tuple[str, ...] = ("synthetic", "cpu", "nvdec")
+ARMS: tuple[str, ...] = ("synthetic", "cpu", "nvdec", "cuda_decoders")
 """The data-loading arms."""
 
 RECIPES: dict[str, dict[str, Any]] = {
@@ -229,6 +261,13 @@ every ``frame_stride``-th frame of a ``span_frames`` window from a random start.
 ``short_side`` 0 resizes to the output size; otherwise the short side is resized
 to it before the center crop."""
 
+# BT.709 limited range to full range RGB, as SPDL's NVDEC kernels. Rows: R, G,
+# B; columns: Y-16, U-128, V-128.
+_BT709 = (
+    (1.1644, 0.0, 1.8337),
+    (1.1644, -0.2181, -0.5451),
+    (1.1644, 2.1606, 0.0),
+)
 _CPU_FILTER = (
     "{src},scale=w={w}:h={h}:flags=bilinear:in_color_matrix=bt709:in_range=tv:"
     "out_range=pc,crop=w={cw}:h={ch},format=pix_fmts=rgb24,buffersink"
@@ -236,6 +275,7 @@ _CPU_FILTER = (
 _IMAGENET_MEAN = (0.485, 0.456, 0.406)
 _IMAGENET_STD = (0.229, 0.224, 0.225)
 _STEP_ANNOTATION = "benchmark_train_step"
+_POST_ANNOTATION = "benchmark_decode_post"
 
 Batch = dict[str, Any]
 
@@ -286,14 +326,38 @@ class BenchmarkConfig:
     num_fetch_threads: int = 8
     num_demux_threads: int = 3
     num_decode_threads: int = 32
-    """``cpu``: decode concurrency in the loader subprocess; ``nvdec``: decoding
-    threads in the trainer process."""
+    """``cpu``: decode concurrency in the loader subprocess; GPU arms:
+    concurrency of the decode stage."""
+    num_lanes: int | None = None
+    """``cuda_decoders``: lanes (``None``: the default)."""
+    frames_in_flight: int = 2
+    gpu_decoder_mode: str = "thread"
+    """``"thread"`` (blocking calls in a thread pool) or ``"async"``."""
+    gpu_pix_fmt: str = "rgb"
+    """``cuda_decoders`` output: ``"rgb"`` or ``"nv12"``."""
+    gpu_select_frames: bool = False
+    """``cuda_decoders``: pass the sampled frame indices to
+    the decoder, so that it outputs only those frames (needs a ``decode`` that
+    accepts ``frame_indices``)."""
+    gpu_decode_in_subprocess: bool = False
+    """``cuda_decoders``: decode and post-process in the
+    loader subprocess (on the rank's GPU) instead of the trainer process; the
+    clips are handed to the trainer with CUDA IPC."""
     block_pyav: bool = True
     """Make PyAV unimportable in the trainer and loader processes."""
     train_on_synthetic: bool = False
     """Diagnostic: load batches as usual, but train on one fixed batch."""
     profile: bool = False
     """Trace 30 steps of rank 0 with the PyTorch profiler."""
+    decoder_gpu_offset: int = 0
+    """Diagnostic: run the GPU decoders on GPU ``(rank + offset) % n``."""
+    drop_outputs: bool = False
+    """Diagnostic: drop the decoded frames (no post-processing)."""
+    post_only: bool = False
+    """Diagnostic: post-process a synthetic decoded clip, without decoding."""
+    decoder_process: bool = False
+    """Diagnostic: decode in a separate process on the rank's GPU (dropping the
+    frames) while the trainer trains on a fixed batch."""
     cuda_max_connections: int = 0
     """Set ``CUDA_DEVICE_MAX_CONNECTIONS`` (0: CUDA's default)."""
     report_stats_interval: float = 20.0
@@ -403,6 +467,53 @@ def _crop_box(clip: Clip, cfg: BenchmarkConfig) -> tuple[int, int]:
     return (h - cfg.height) // 2, (w - cfg.width) // 2
 
 
+def _select(
+    frames: torch.Tensor, cfg: BenchmarkConfig, idx: list[int] | None = None
+) -> torch.Tensor:
+    # Stacked from views: no host-to-device copy of an index tensor, which
+    # would block the calling thread.
+    if idx is None:
+        idx = _frame_indices(len(frames), cfg.num_frames, cfg.frame_stride)
+    return torch.stack([frames[i] for i in idx])
+
+
+def _finish_rgb(
+    frames: torch.Tensor, cfg: BenchmarkConfig, clip: Clip, idx: list[int] | None = None
+) -> torch.Tensor:
+    """[T, 3, H, W] uint8 -> [3, num_frames, h, w] float in [0, 1]."""
+    x = _select(frames, cfg, idx).float()
+    size = _resize_size(clip, cfg)
+    if x.shape[-2:] != size:
+        x = F.interpolate(x, size=size, mode="bilinear", antialias=True)
+        x = x.round_().clamp_(0, 255)
+    top, left = _crop_box(clip, cfg)
+    x = x[..., top : top + cfg.height, left : left + cfg.width]
+    return x.permute(1, 0, 2, 3).div_(255.0)
+
+
+def _finish_nv12(
+    frames: torch.Tensor, cfg: BenchmarkConfig, clip: Clip, idx: list[int] | None = None
+) -> torch.Tensor:
+    """[T, H*3/2, W] NV12 (uint8) or P016 (uint16) -> [3, num_frames, h, w]
+    float in [0, 1]: resize the planes, crop, then convert (BT.709)."""
+    x = _select(frames, cfg, idx)
+    if x.dtype == torch.uint16:
+        x = (x.to(torch.int32) >> 8).to(torch.uint8)
+    t, h3, w = x.shape
+    h = h3 * 2 // 3
+    size = _resize_size(clip, cfg)
+    top, left = _crop_box(clip, cfg)
+    rows, cols = slice(top, top + cfg.height), slice(left, left + cfg.width)
+    y = x[:, None, :h, :].float()
+    uv = x[:, h:, :].reshape(t, h // 2, w // 2, 2).permute(0, 3, 1, 2).float()
+    y = F.interpolate(y, size=size, mode="bilinear", antialias=True)[:, 0, rows, cols]
+    uv = F.interpolate(uv, size=size, mode="bilinear", antialias=True)[..., rows, cols]
+    y, u, v = y - 16.0, uv[:, 0] - 128.0, uv[:, 1] - 128.0
+    m = _BT709
+    rgb = torch.stack([m[c][0] * y + m[c][1] * u + m[c][2] * v for c in range(3)])
+    return rgb.clamp_(0, 255).round_().div_(255.0)
+
+
 # ---------------------------------------------------------------------------
 # Loader subprocess stages (module-level functions, for pickling)
 # ---------------------------------------------------------------------------
@@ -499,6 +610,156 @@ class _NvdecDecode:
         }
 
 
+class _GpuDecoders:
+    """One ``CudaDecoders`` per GPU, shared by the decode
+    stage's concurrent tasks; outputs are post-processed on a side stream."""
+
+    def __init__(self, cfg: BenchmarkConfig, device: torch.device) -> None:
+        self.cfg = cfg
+        self.train_device = device
+        if cfg.decoder_gpu_offset:
+            n = torch.cuda.device_count()
+            device = torch.device(
+                f"cuda:{((device.index or 0) + cfg.decoder_gpu_offset) % n}"
+            )
+        self.device = device
+        self.side_stream = torch.cuda.Stream(device)
+        self.decoders: Any = None
+        self._fake: torch.Tensor | None = None
+        self._kwargs: dict[str, Any] = {}
+        self._finish: Callable[..., torch.Tensor] = _finish_nv12
+        if cfg.post_only:
+            # A decoded clip of a typical size: 64 RGB frames of 480x360.
+            self._fake = torch.randint(
+                0, 256, (64, 3, 360, 480), dtype=torch.uint8, device=device
+            )
+            self._finish = _finish_rgb
+            return
+        stream = self.side_stream.cuda_stream
+        allocator = (
+            torch.cuda.caching_allocator_alloc,
+            torch.cuda.caching_allocator_delete,
+        )
+        dev_cfg = spdl.io.cuda_config(
+            device_index=device.index or 0, stream=stream, allocator=allocator
+        )
+        decoders = spdl.io.cuda_decoders(
+            dev_cfg, frames_in_flight=cfg.frames_in_flight, num_lanes=cfg.num_lanes
+        )
+        self._kwargs = {"pix_fmt": cfg.gpu_pix_fmt}
+        if cfg.gpu_pix_fmt == "rgb":
+            self._finish = _finish_rgb
+        decoders.__enter__()
+        self.decoders = decoders
+
+    def _selection(
+        self, packets: Any, clip: Clip
+    ) -> tuple[dict[str, Any], list[int] | None]:
+        """With ``gpu_select_frames``, the frames the decoder outputs and their
+        positions in the clip."""
+        if not self.cfg.gpu_select_frames:
+            return self._kwargs, None
+        start, end = clip.start, clip.end
+        n = sum(start <= t < end for t in packets.get_timestamps())
+        idx = _frame_indices(max(n, 1), self.cfg.num_frames, self.cfg.frame_stride)
+        unique = sorted(set(idx))
+        pos = {i: p for p, i in enumerate(unique)}
+        return {**self._kwargs, "frame_indices": unique}, [pos[i] for i in idx]
+
+    def _output(
+        self, frames: Any, clip: Clip, idx: list[int] | None = None
+    ) -> tuple[torch.Tensor, int]:
+        if self.cfg.drop_outputs:
+            return torch.zeros(0, device=self.train_device), clip.label
+        with torch.cuda.device(self.device), torch.cuda.stream(self.side_stream):
+            with torch.profiler.record_function(_POST_ANNOTATION):
+                if not isinstance(frames, torch.Tensor):
+                    frames = torch.from_dlpack(frames)
+                video = self._finish(frames, self.cfg, clip, idx)
+            if self.device != self.train_device:
+                # Diagnostic path (``decoder_gpu_offset``): the copy runs on
+                # ``side_stream`` and is finished before the clip is returned,
+                # so the collate stream can read it.
+                self.side_stream.synchronize()
+                video = video.to(self.train_device)
+                self.side_stream.synchronize()
+        return video, clip.label
+
+    async def decode_async(self, item: tuple[Any, Clip]) -> tuple[torch.Tensor, int]:
+        packets, clip = item
+        if self._fake is not None:
+            return self._output(self._fake, clip)
+        kwargs, idx = self._selection(packets, clip)
+        return self._output(
+            await self.decoders.decode_async(packets, **kwargs), clip, idx
+        )
+
+    def decode(self, item: tuple[Any, Clip]) -> tuple[torch.Tensor, int]:
+        packets, clip = item
+        if self._fake is not None:
+            return self._output(self._fake, clip)
+        kwargs, idx = self._selection(packets, clip)
+        return self._output(self.decoders.decode(packets, **kwargs), clip, idx)
+
+    def stats(self) -> dict[str, int]:
+        if self.decoders is None:
+            return {}
+        s = self.decoders.stats()
+        if isinstance(s, dict):
+            return dict(s)
+        # `spdl.io.DecodersStats` exposes the counters as attributes.
+        return {k: getattr(s, k) for k in dir(s) if not k.startswith("_")}
+
+    def close(self) -> None:
+        if self.decoders is not None:
+            self.decoders.shutdown(wait=False)
+
+
+_SUBPROCESS_INIT = threading.Lock()
+
+
+class _SubprocessDecode:
+    """The GPU decode stage of the loader subprocess (created on first use)."""
+
+    def __init__(self, cfg: BenchmarkConfig, device_index: int) -> None:
+        self.cfg = cfg
+        self.device_index = device_index
+        self.gpu: _GpuDecoders | None = None
+
+    def __call__(self, item: tuple[Any, Clip]) -> tuple[torch.Tensor, int]:
+        if self.gpu is None:
+            with _SUBPROCESS_INIT:
+                if self.gpu is None:
+                    torch.cuda.set_device(self.device_index)
+                    self.gpu = _GpuDecoders(
+                        self.cfg, torch.device(f"cuda:{self.device_index}")
+                    )
+        video, label = self.gpu.decode(item)
+        # CUDA IPC orders the receiver after the sender's current stream when
+        # the clip is pickled, not after the side stream: finish it here.
+        self.gpu.side_stream.synchronize()
+        return video, label
+
+
+def _collate_ipc(
+    items: list[tuple[torch.Tensor, int]],
+    *,
+    device: torch.device,
+    stream: torch.cuda.Stream,
+) -> Batch:
+    """Batch clips received with CUDA IPC (ordered on the default stream when
+    unpickled), and wait for the copy before the clips are released."""
+    label = torch.tensor([lbl for _, lbl in items], dtype=torch.long).pin_memory()
+    stream.wait_stream(torch.cuda.default_stream(device))
+    with torch.cuda.stream(stream):
+        batch: Batch = {
+            "video": torch.stack([v for v, _ in items]),
+            "label": label.to(device, non_blocking=True),
+        }
+    stream.synchronize()
+    return batch
+
+
 def _collate(items: list[dict[str, torch.Tensor]]) -> Batch:
     return {
         "video": torch.stack([it["video"] for it in items]),
@@ -511,13 +772,19 @@ def _collate_on_stream(
     *,
     device: torch.device,
     stream: torch.cuda.Stream,
+    to_device: bool,
 ) -> Batch:
-    """Batch, then copy to the GPU on ``stream``; the batch carries the event to
-    wait for."""
+    """Batch on ``stream``; the batch carries the event to wait for."""
     label = torch.tensor([lbl for _, lbl in items], dtype=torch.long).pin_memory()
-    video = torch.stack([v for v, _ in items]).pin_memory()
     with torch.cuda.stream(stream):
-        video = video.to(device, non_blocking=True).float().div_(255.0)
+        # GPU clips were made on ``stream``, or finished before they were
+        # returned. Their memory must not be reused before the stack runs.
+        for v, _ in items:
+            if v.is_cuda:
+                v.record_stream(stream)
+        video = torch.stack([v for v, _ in items])
+        if to_device:
+            video = video.pin_memory().to(device, non_blocking=True).float().div_(255.0)
         batch: Batch = {"video": video, "label": label.to(device, non_blocking=True)}
         ready = torch.cuda.Event()
         ready.record(stream)
@@ -539,13 +806,36 @@ class Loader:
     iterator: Iterator[Batch]
     """Batches, across epochs."""
     pipeline: Any = None
+    gpu_decoders: Any = None
+    decoder_process: Any = None
+
+    def stats(self) -> dict[str, int] | None:
+        """Counters of the GPU decoders, if any."""
+        if self.decoder_process is not None:
+            _, count, _, started = self.decoder_process
+            elapsed = time.time() - started.value
+            return {
+                "clips": count.value,
+                "clips_per_s_x1000": int(1000 * count.value / elapsed)
+                if started.value
+                else 0,
+            }
+        return self.gpu_decoders.stats() if self.gpu_decoders else None
 
     def close(self) -> None:
-        """Stop the pipeline."""
+        """Stop the pipeline and the decoders."""
         if self.pipeline is not None:
             # Stopping also waits for the loader subprocess to exit, which can
             # take more than 30 seconds before it is terminated.
             self.pipeline.stop(timeout=60)
+        if self.gpu_decoders is not None:
+            self.gpu_decoders.close()
+        if self.decoder_process is not None:
+            proc, _, stop, _ = self.decoder_process
+            stop.set()
+            proc.join(30)
+            if proc.is_alive():
+                proc.kill()
 
 
 def _synthetic(cfg: BenchmarkConfig, device: torch.device) -> Iterator[Batch]:
@@ -564,6 +854,53 @@ def _synthetic(cfg: BenchmarkConfig, device: torch.device) -> Iterator[Batch]:
 def _epochs(pipeline: Any) -> Iterator[Batch]:
     while True:
         yield from pipeline.get_iterator(timeout=600)
+
+
+def _decode_process(
+    cfg: BenchmarkConfig,
+    clips: Sequence[Clip],
+    rank: int,
+    world_size: int,
+    device_index: int,
+    count: Any,
+    stop: Any,
+    started: Any,
+) -> None:
+    """Diagnostic: fetch, demux and decode with ``CudaDecoders`` on
+    the rank's GPU, dropping the frames, until ``stop`` is set. ``rank`` is the
+    global rank, which selects the shard of clips."""
+    torch.set_num_threads(1)
+    device = torch.device(f"cuda:{device_index}")
+    torch.cuda.set_device(device)
+    cfg = dataclasses.replace(cfg, drop_outputs=True)
+    gpu = _GpuDecoders(cfg, device)
+    source = spdl.source.utils.embed_shuffle(
+        DistributedRandomSampler(len(clips), rank=rank, world_size=world_size)
+    )
+    pipeline = (
+        PipelineBuilder()
+        .add_source(source, continuous=True)
+        .pipe(partial(_fetch, clips=clips), concurrency=cfg.num_fetch_threads)
+        .pipe(
+            partial(_demux, bsf="h264_mp4toannexb"), concurrency=cfg.num_demux_threads
+        )
+        .pipe(
+            gpu.decode,
+            concurrency=cfg.num_decode_threads,
+            executor=ThreadPoolExecutor(max_workers=cfg.num_decode_threads),
+        )
+        .add_sink(buffer_size=8)
+        .build(num_threads=4)
+    )
+    with pipeline.auto_stop():
+        while not stop.is_set():
+            for _ in pipeline.get_iterator(timeout=600):
+                if not started.value:
+                    started.value = time.time()
+                count.value += 1
+                if stop.is_set():
+                    break
+    gpu.close()
 
 
 def build_loader(
@@ -587,6 +924,27 @@ def build_loader(
     """
     if cfg.arm == "synthetic":
         return Loader(_synthetic(cfg, device))
+    if cfg.decoder_process:
+        ctx = multiprocessing.get_context("spawn")
+        count, stop, started = ctx.Value("q", 0), ctx.Event(), ctx.Value("d", 0.0)
+        proc = ctx.Process(
+            target=_decode_process,
+            args=(
+                cfg,
+                clips,
+                rank,
+                world_size,
+                device.index or 0,
+                count,
+                stop,
+                started,
+            ),
+            daemon=True,
+        )
+        proc.start()
+        return Loader(
+            _synthetic(cfg, device), decoder_process=(proc, count, stop, started)
+        )
     source = spdl.source.utils.embed_shuffle(
         DistributedRandomSampler(len(clips), rank=rank, world_size=world_size)
     )
@@ -609,13 +967,27 @@ def build_loader(
         ).add_sink(buffer_size=cfg.batch_size * 2)
         threads = max(cfg.num_fetch_threads, cfg.num_decode_threads)
     else:
+        bsf = None if cfg.arm == "nvdec" else "h264_mp4toannexb"
         backend = backend.pipe(
-            partial(_demux, bsf=None),
+            partial(_demux, bsf=bsf),
             concurrency=cfg.num_demux_threads,
             output_order="input",
             name="demux",
-        ).add_sink(buffer_size=3)
+        )
         threads = max(cfg.num_fetch_threads, cfg.num_demux_threads)
+        if cfg.gpu_decode_in_subprocess and cfg.arm == "cuda_decoders":
+            backend = backend.pipe(
+                _SubprocessDecode(cfg, device.index or 0),
+                concurrency=cfg.num_decode_threads,
+                output_order="input",
+                name=f"{cfg.arm}_decode",
+            )
+            threads = (
+                cfg.num_fetch_threads + cfg.num_demux_threads + cfg.num_decode_threads
+            )
+        backend = backend.add_sink(
+            buffer_size=cfg.batch_size if cfg.gpu_decode_in_subprocess else 3
+        )
     src = spdl.pipeline.run_pipeline_in_subprocess(
         backend.get_config(),
         num_threads=threads,
@@ -624,16 +996,18 @@ def build_loader(
         initializer=partial(_init_worker, rank, log_path, cfg.block_pyav),
     )
     frontend = PipelineBuilder().add_source(src, continuous=True)
+    gpu = None
     if cfg.arm == "cpu":
         frontend = frontend.aggregate(cfg.batch_size, drop_last=True).pipe(
             partial(
                 _collate_on_stream,
                 device=device,
                 stream=torch.cuda.Stream(device),
+                to_device=True,
             ),
             name="collate_h2d",
         )
-    else:
+    elif cfg.arm == "nvdec":
         frontend = (
             frontend.pipe(
                 _NvdecDecode(cfg, device),
@@ -645,10 +1019,37 @@ def build_loader(
             .aggregate(cfg.batch_size, drop_last=True)
             .pipe(_collate, name="collate")
         )
+    elif cfg.gpu_decode_in_subprocess:
+        frontend = frontend.aggregate(cfg.batch_size, drop_last=True).pipe(
+            partial(_collate_ipc, device=device, stream=torch.cuda.Stream(device)),
+            name="collate",
+        )
+    else:
+        gpu = _GpuDecoders(cfg, device)
+        if cfg.gpu_decoder_mode == "async":
+            frontend = frontend.pipe(
+                gpu.decode_async,
+                concurrency=cfg.num_decode_threads,
+                output_order="input",
+                name=f"{cfg.arm}_decode",
+            )
+        else:
+            frontend = frontend.pipe(
+                gpu.decode,
+                concurrency=cfg.num_decode_threads,
+                executor=ThreadPoolExecutor(max_workers=cfg.num_decode_threads),
+                output_order="input",
+                name=f"{cfg.arm}_decode",
+            )
+        stream = gpu.side_stream if gpu.device == device else torch.cuda.Stream(device)
+        frontend = frontend.aggregate(cfg.batch_size, drop_last=True).pipe(
+            partial(_collate_on_stream, device=device, stream=stream, to_device=False),
+            name="collate",
+        )
     pipeline = frontend.add_sink(buffer_size=5).build(
         num_threads=2, report_stats_interval=cfg.report_stats_interval
     )
-    return Loader(_epochs(pipeline), pipeline)
+    return Loader(_epochs(pipeline), pipeline, gpu)
 
 
 # ---------------------------------------------------------------------------
@@ -1265,6 +1666,7 @@ def run(cfg: BenchmarkConfig, clips: Sequence[Clip]) -> dict[str, Any] | None:
         "step": _summary(steps),
         "losses": losses,
         "max_reserved_bytes": torch.cuda.max_memory_reserved(device),
+        "decoder_stats": loader.stats(),
         "profile": profile,
     }
     gathered: list[Any] = [None] * world_size
@@ -1311,7 +1713,19 @@ _FLAGS: dict[str, str] = {
     "num_fetch_threads": "fetch-threads",
     "num_demux_threads": "demux-threads",
     "num_decode_threads": "decode-threads",
+    "num_lanes": "lanes",
 }
+
+
+# Options that only the ``cuda_decoders`` arm uses.
+_CUDA_DECODERS_ONLY = (
+    "gpu_select_frames",
+    "gpu_decode_in_subprocess",
+    "decoder_gpu_offset",
+    "drop_outputs",
+    "post_only",
+    "decoder_process",
+)
 
 
 def parse_args(
@@ -1333,6 +1747,8 @@ def parse_args(
             p.add_argument(
                 flag, dest=f.name, action=argparse.BooleanOptionalAction, default=None
             )
+        elif f.name == "num_lanes":
+            p.add_argument(flag, dest=f.name, type=int, default=None)
         else:
             p.add_argument(flag, dest=f.name, type=type(default), default=None)
     args = p.parse_args(argv)
@@ -1348,9 +1764,15 @@ def parse_args(
             if getattr(args, f.name) is not None
         }
     )
-    if values.get("arm", defaults.arm) not in ARMS:
+    cfg = BenchmarkConfig(**values)
+    if cfg.arm not in ARMS:
         p.error(f"--arm must be one of {ARMS}")
-    return BenchmarkConfig(**values), args
+    if cfg.arm != "cuda_decoders":
+        for name in _CUDA_DECODERS_ONLY:
+            if getattr(cfg, name) != getattr(defaults, name):
+                flag = "--" + _FLAGS.get(name, name.replace("_", "-"))
+                p.error(f"{flag} applies only to --arm cuda_decoders")
+    return cfg, args
 
 
 def main(argv: Sequence[str] | None = None) -> None:

@@ -10,9 +10,12 @@
 
 One figure per host (arms are compared within a host only): training
 throughput as a percentage of the host's model-only (``synthetic``) rate, the
-data-wait fraction and the CPU used by the trainer and loader processes, with
-the standard deviation over runs; and the first steps' loss of each arm. Also
-prints a table per host.
+CPU and the host memory used by the trainer and loader processes, and the GPU
+memory, with the standard deviation over runs. Also the first steps' loss of
+each arm, and a table per host.
+
+Colors are color-blind safe (Okabe-Ito); each bar is labeled, so the bars do
+not rely on color.
 
 .. code-block:: shell
 
@@ -41,11 +44,14 @@ _ARM_LABEL = {
     "synthetic": "no loader\n(model only)",
     "cpu": "CPU decoding",
     "nvdec": "NVDEC",
+    "cuda_decoders": "CudaDecoders",
 }
+# Okabe-Ito colors.
 _COLOR = {
-    "synthetic": "0.6",
-    "cpu": "C1",
-    "nvdec": "C2",
+    "synthetic": "#999999",
+    "cpu": "#E69F00",
+    "nvdec": "#0072B2",
+    "cuda_decoders": "#D55E00",
 }
 _METRICS = [
     ("samples_per_s", "samples/s"),
@@ -57,7 +63,22 @@ _METRICS = [
     ("sys.proc_cpu_pct", "benchmark CPU %"),
     ("sys.trainer_cpu_cores", "trainer cores"),
     ("sys.loader_cpu_cores", "loader cores"),
+    ("host_rss_gb", "host memory GB"),
+    ("gpu_mem_gb", "GPU memory GB"),
 ]
+
+
+def _derived(r: dict[str, Any], key: str) -> float | None:
+    """Metrics computed from the recorded ones."""
+    if key == "host_rss_gb":
+        # Peak RSS of the trainer processes plus that of their loaders.
+        t, ld = _get(r, "sys.trainer_rss_max_gb"), _get(r, "sys.loader_rss_max_gb")
+        return t + ld if t is not None and ld is not None else None
+    if key == "gpu_mem_gb":
+        # Peak memory of the most used GPU.
+        mb = _get(r, "sys.gpu_mem_max_mb")
+        return mb / 1024 if mb is not None else None
+    return _get(r, key)
 
 
 def config_label(cfg: dict[str, Any]) -> str:
@@ -66,6 +87,14 @@ def config_label(cfg: dict[str, Any]) -> str:
     parts = [_ARM_LABEL[arm].replace("\n", " ")]
     if arm != "synthetic":
         parts.append(f"{cfg['num_decode_threads']} threads")
+    if arm == "cuda_decoders":
+        if cfg.get("num_lanes"):
+            parts.append(f"{cfg['num_lanes']} lanes")
+        parts.append(cfg["gpu_decoder_mode"])
+        if cfg.get("gpu_select_frames"):
+            parts.append("frame selection")
+        if cfg.get("gpu_decode_in_subprocess"):
+            parts.append("in subprocess")
     if cfg.get("tag"):
         parts.append(cfg["tag"])
     return ", ".join(parts)
@@ -94,7 +123,7 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     for label, rs in groups.items():
         entry: dict[str, Any] = {"arm": rs[0]["config"]["arm"], "runs": len(rs)}
         for key, _ in _METRICS:
-            vals = [v for r in rs if (v := _get(r, key)) is not None]
+            vals = [v for r in rs if (v := _derived(r, key)) is not None]
             if vals:
                 entry[key] = (statistics.fmean(vals), statistics.pstdev(vals))
         losses = [r["mean_loss"] for r in rs]
@@ -113,7 +142,7 @@ def plot_host(host: str, summary: dict[str, dict[str, Any]], out_dir: str) -> No
         None,
     )
     colors = [_COLOR[e["arm"]] for e in summary.values()]
-    fig, axes = plt.subplots(3, 1, figsize=(max(1.6 * len(labels), 6), 12))
+    fig, axes = plt.subplots(4, 1, figsize=(max(1.6 * len(labels), 6), 15))
     panels = [
         (
             "samples_per_s",
@@ -121,17 +150,29 @@ def plot_host(host: str, summary: dict[str, dict[str, Any]], out_dir: str) -> No
             if ref
             else "samples/s",
         ),
-        ("data_wait_fraction", "data-wait fraction of step time"),
         (
             "sys.proc_cpu_pct",
             "CPU used by the trainer and loader processes (% of host CPUs)",
         ),
+        (
+            "host_rss_gb",
+            "host memory of the trainer and loader processes (peak RSS, GB)",
+        ),
+        ("gpu_mem_gb", "GPU memory (peak, most used GPU, GB)"),
     ]
     for ax, (key, title) in zip(axes, panels, strict=True):
         scale = 100 / ref if key == "samples_per_s" and ref else 1.0
         mean = [summary[k].get(key, (0.0, 0.0))[0] * scale for k in labels]
         std = [summary[k].get(key, (0.0, 0.0))[1] * scale for k in labels]
-        ax.bar(range(len(labels)), mean, yerr=std, capsize=4, color=colors)
+        ax.bar(
+            range(len(labels)),
+            mean,
+            yerr=std,
+            capsize=4,
+            color=colors,
+            edgecolor="black",
+            linewidth=0.5,
+        )
         for x, k in enumerate(labels):
             text = _fmt(mean[x])
             if key == "samples_per_s":
@@ -160,12 +201,22 @@ def plot_host(host: str, summary: dict[str, dict[str, Any]], out_dir: str) -> No
     plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(7, 4))
-    for k, e in summary.items():
+    markers = ["o", "s", "^", "D", "v", "P", "X"]
+    styles = ["-", "--", "-.", ":"]
+    for i, (k, e) in enumerate(summary.items()):
         if e["arm"] == "synthetic":
             continue
         c = e["loss"]
+        y = [statistics.fmean(c[j : j + 10]) for j in range(len(c) - 9)]
         ax.plot(
-            [statistics.fmean(c[i : i + 10]) for i in range(len(c) - 9)], label=k, lw=1
+            y,
+            label=k,
+            lw=1,
+            color=_COLOR[e["arm"]],
+            linestyle=styles[i % len(styles)],
+            marker=markers[i % len(markers)],
+            markevery=max(len(y) // 8, 1),
+            markersize=4,
         )
     ax.set_title(f"{host} host: training loss, first steps (10-step mean)", fontsize=9)
     ax.set_xlabel("step")
