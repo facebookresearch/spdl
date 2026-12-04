@@ -20,6 +20,7 @@
 namespace spdl::core::detail {
 
 template <MediaType media>
+  requires TemporalMedia<media>
 class EncoderImpl {
   AVCodecContextPtr codec_ctx_;
   int stream_index_;
@@ -46,6 +47,7 @@ using VideoEncoderImpl = EncoderImpl<MediaType::Video>;
 using VideoEncoderImplPtr = std::unique_ptr<VideoEncoderImpl>;
 
 template <MediaType media>
+  requires TemporalMedia<media>
 EncoderImplPtr<media> make_encoder(
     const AVCodec* codec,
     const EncodeConfigBase<media>& encode_config,

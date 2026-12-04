@@ -23,6 +23,7 @@ Muxer::Muxer(const std::string& uri, const std::optional<std::string>& muxer)
 Muxer::~Muxer() = default;
 
 template <MediaType media>
+  requires TemporalMedia<media>
 EncoderPtr<media> Muxer::add_encode_stream(
     const EncodeConfigBase<media>& codec_config,
     const std::optional<std::string>& encoder,
@@ -42,6 +43,7 @@ template VideoEncoderPtr Muxer::add_encode_stream(
     const std::optional<OptionDict>& encoder_config);
 
 template <MediaType media>
+  requires TemporalMedia<media>
 void Muxer::add_remux_stream(const Codec<media>& codec) {
   pImpl_->add_remux_stream(codec);
   types_.push_back(media);
@@ -70,6 +72,7 @@ std::string to_str(MediaType media) {
 } // namespace
 
 template <MediaType media>
+  requires TemporalMedia<media>
 void Muxer::write(int i, Packets<media>& packets) {
   if (i < 0 || i >= (int)types_.size()) {
     SPDL_FAIL(

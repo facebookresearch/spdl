@@ -13,13 +13,16 @@
 namespace spdl::core {
 
 template <MediaType media>
+  requires TemporalMedia<media>
 Encoder<media>::Encoder(std::unique_ptr<detail::EncoderImpl<media>> p)
     : pImpl_(std::move(p)) {}
 
 template <MediaType media>
+  requires TemporalMedia<media>
 Encoder<media>::~Encoder() = default;
 
 template <MediaType media>
+  requires TemporalMedia<media>
 std::optional<PacketsPtr<media>> Encoder<media>::encode(
     const FramesPtr<media>&& frames) {
   auto packets = pImpl_->encode(std::move(frames));
@@ -30,6 +33,7 @@ std::optional<PacketsPtr<media>> Encoder<media>::encode(
 }
 
 template <MediaType media>
+  requires TemporalMedia<media>
 std::optional<PacketsPtr<media>> Encoder<media>::flush() {
   auto packets = pImpl_->flush();
   if (packets->pkts.size() == 0) {
@@ -39,6 +43,7 @@ std::optional<PacketsPtr<media>> Encoder<media>::flush() {
 }
 
 template <MediaType media>
+  requires TemporalMedia<media>
 int Encoder<media>::get_frame_size() const
   requires AudioMedia<media>
 {

@@ -114,6 +114,7 @@ void MuxerImpl::assert_media_is_supported() const {
 }
 
 template <MediaType media>
+  requires TemporalMedia<media>
 EncoderImplPtr<media> MuxerImpl::add_encode_stream(
     const EncodeConfigBase<media>& codec_config,
     const std::optional<std::string>& encoder_name,
@@ -150,6 +151,7 @@ template VideoEncoderImplPtr MuxerImpl::add_encode_stream(
     const std::optional<OptionDict>& encoder_config);
 
 template <MediaType media>
+  requires TemporalMedia<media>
 void MuxerImpl::add_remux_stream(const Codec<media>& codec) {
   assert_media_is_supported<media>();
 

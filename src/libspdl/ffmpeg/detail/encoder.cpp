@@ -458,15 +458,18 @@ AVCodecContextPtr get_codec_context(
 }
 } // namespace
 template <MediaType media>
+  requires TemporalMedia<media>
 EncoderImpl<media>::EncoderImpl(AVCodecContextPtr codec_ctx, int index)
     : codec_ctx_(std::move(codec_ctx)), stream_index_(index) {}
 
 template <MediaType media>
+  requires TemporalMedia<media>
 AVRational EncoderImpl<media>::get_time_base() const {
   return codec_ctx_->time_base;
 }
 
 template <MediaType media>
+  requires TemporalMedia<media>
 AVCodecParameters* EncoderImpl<media>::get_codec_par(
     AVCodecParameters* out) const {
   if (!out) {
@@ -480,6 +483,7 @@ AVCodecParameters* EncoderImpl<media>::get_codec_par(
 }
 
 template <MediaType media>
+  requires TemporalMedia<media>
 EncoderImplPtr<media> make_encoder(
     const AVCodec* codec,
     const EncodeConfigBase<media>& encode_config,
@@ -630,6 +634,7 @@ Generator<AVPacketPtr> _encode(
 } // namespace
 
 template <MediaType media>
+  requires TemporalMedia<media>
 PacketsPtr<media> EncoderImpl<media>::encode(const FramesPtr<media>&& frames) {
   auto ret = std::make_unique<Packets<media>>(
       frames->get_id(), stream_index_, from_av(codec_ctx_->time_base));
@@ -641,6 +646,7 @@ PacketsPtr<media> EncoderImpl<media>::encode(const FramesPtr<media>&& frames) {
 }
 
 template <MediaType media>
+  requires TemporalMedia<media>
 PacketsPtr<media> EncoderImpl<media>::flush() {
   auto ret = std::make_unique<Packets<media>>(
       0, stream_index_, from_av(codec_ctx_->time_base));
@@ -653,6 +659,7 @@ PacketsPtr<media> EncoderImpl<media>::flush() {
 }
 
 template <MediaType media>
+  requires TemporalMedia<media>
 int EncoderImpl<media>::get_frame_size() const
   requires AudioMedia<media>
 {

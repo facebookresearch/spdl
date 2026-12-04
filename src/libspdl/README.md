@@ -73,8 +73,9 @@ valid media types at compile time:
 - `TemporalMedia` (Audio or Video): `streaming_decode_packets()`, `flush()`
 - `VideoMedia`: `slice()`, `set_buffer_size()`
 
-The `Encoder` template is only instantiated for Audio and Video (encoding a
-single image is handled through the Video path).
+`Encoder` and the muxer's stream functions are constrained to
+`TemporalMedia` (Audio and Video); encoding a single image is handled through
+the Video path.
 
 ## Design decisions
 
