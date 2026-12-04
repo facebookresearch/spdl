@@ -306,7 +306,7 @@ CPUBufferPtr convert_nv12(
 namespace {
 template <MediaType media>
 void check_frame_consistency(const Frames<media>* frames_ptr)
-  requires(media != MediaType::Audio)
+  requires VisualMedia<media>
 {
   auto numel = frames_ptr->get_num_frames();
   if (numel == 0) {

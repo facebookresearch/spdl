@@ -70,7 +70,7 @@ class Encoder {
   ///
   /// @return Number of samples per frame required by the encoder.
   int get_frame_size() const
-    requires(media == MediaType::Audio);
+    requires AudioMedia<media>;
 };
 
 /// Unique pointer to an Encoder instance.

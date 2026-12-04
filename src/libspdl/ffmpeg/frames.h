@@ -118,11 +118,11 @@ class Frames {
 
   /// Move the frames of ``other`` to the end of this container.
   void extend(Frames&& other)
-    requires(media != MediaType::Image);
+    requires TemporalMedia<media>;
 
   /// Move the first ``n`` frames (or all, if fewer) to a new container.
   FramesPtr<media> take_front(size_t n)
-    requires(media != MediaType::Image);
+    requires TemporalMedia<media>;
   // the behavior is different for image
 
   // Get to the PTS of the specified AVFrame as-is.
@@ -144,12 +144,12 @@ class Frames {
   ///
   /// Get the sample rate
   int get_sample_rate() const
-    requires(media == MediaType::Audio);
+    requires AudioMedia<media>;
 
   ///
   /// Get the number of audio channels.
   int get_num_channels() const
-    requires(media == MediaType::Audio);
+    requires AudioMedia<media>;
 
   //////////////////////////////////////////////////////////////////////////////
   // Common to Image/Video
@@ -161,17 +161,17 @@ class Frames {
   /// For example, NV12 has 3 channels, YUV, but U and V are interleaved in the
   /// same plane.
   int get_num_planes() const
-    requires(media == MediaType::Image || media == MediaType::Video);
+    requires VisualMedia<media>;
 
   ///
   /// Get the width of the image.
   int get_width() const
-    requires(media == MediaType::Image || media == MediaType::Video);
+    requires VisualMedia<media>;
 
   ///
   /// Get the height of the image.
   int get_height() const
-    requires(media == MediaType::Image || media == MediaType::Video);
+    requires VisualMedia<media>;
 
   //////////////////////////////////////////////////////////////////////////////
   // Video specific
@@ -180,17 +180,17 @@ class Frames {
   ///
   /// Range slice operation, using Python's slice notation.
   VideoFramesPtr slice(int start, int stop, int step) const
-    requires(media == MediaType::Video);
+    requires VideoMedia<media>;
 
   ///
   /// Slice (`__getitem__`) operation.
   VideoFramesPtr slice(const std::vector<int64_t>& index) const
-    requires(media == MediaType::Video);
+    requires VideoMedia<media>;
 
   ///
   /// Slice (`__getitem__`) operation.
   ImageFramesPtr slice(int64_t index) const
-    requires(media == MediaType::Video);
+    requires VideoMedia<media>;
 };
 
 template <MediaType media>

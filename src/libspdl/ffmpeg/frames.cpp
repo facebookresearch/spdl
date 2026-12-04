@@ -85,7 +85,7 @@ void Frames<media>::push_back(AVFrame* frame) {
 
 template <MediaType media>
 void Frames<media>::extend(Frames&& other)
-  requires(media != MediaType::Image)
+  requires TemporalMedia<media>
 {
   frames_.insert(frames_.end(), other.frames_.begin(), other.frames_.end());
   other.frames_.clear();
@@ -93,7 +93,7 @@ void Frames<media>::extend(Frames&& other)
 
 template <MediaType media>
 FramesPtr<media> Frames<media>::take_front(size_t n)
-  requires(media != MediaType::Image)
+  requires TemporalMedia<media>
 {
   n = std::min<size_t>(n, frames_.size());
   auto ret = std::make_unique<Frames<media>>(id_, time_base_);
@@ -173,14 +173,14 @@ Rational Frames<media>::get_time_base() const {
 ////////////////////////////////////////////////////////////////////////////////
 template <MediaType media>
 int Frames<media>::get_sample_rate() const
-  requires(media == MediaType::Audio)
+  requires AudioMedia<media>
 {
   return frames_.size() ? frames_[0]->sample_rate : -1;
 }
 
 template <MediaType media>
 int Frames<media>::get_num_channels() const
-  requires(media == MediaType::Audio)
+  requires AudioMedia<media>
 {
   return frames_.size() ? GET_NUM_CHANNELS(frames_[0]) : -1;
 }
@@ -190,7 +190,7 @@ int Frames<media>::get_num_channels() const
 ////////////////////////////////////////////////////////////////////////////////
 template <MediaType media>
 int Frames<media>::get_num_planes() const
-  requires(media == MediaType::Image || media == MediaType::Video)
+  requires VisualMedia<media>
 {
   return frames_.size()
       ? av_pix_fmt_count_planes((AVPixelFormat)frames_[0]->format)
@@ -199,14 +199,14 @@ int Frames<media>::get_num_planes() const
 
 template <MediaType media>
 int Frames<media>::get_width() const
-  requires(media == MediaType::Image || media == MediaType::Video)
+  requires VisualMedia<media>
 {
   return frames_.size() ? frames_[0]->width : -1;
 }
 
 template <MediaType media>
 int Frames<media>::get_height() const
-  requires(media == MediaType::Image || media == MediaType::Video)
+  requires VisualMedia<media>
 {
   return frames_.size() ? frames_[0]->height : -1;
 }
@@ -253,7 +253,7 @@ int adjust_indices(const int length, int* start, int* stop, int step) {
 
 template <MediaType media>
 VideoFramesPtr Frames<media>::slice(int start, int stop, int step) const
-  requires(media == MediaType::Video)
+  requires VideoMedia<media>
 {
   const auto numel = (int)frames_.size();
   int len = adjust_indices(numel, &start, &stop, step);
@@ -272,7 +272,7 @@ VideoFramesPtr Frames<media>::slice(int start, int stop, int step) const
 
 template <MediaType media>
 VideoFramesPtr Frames<media>::slice(const std::vector<int64_t>& index) const
-  requires(media == MediaType::Video)
+  requires VideoMedia<media>
 {
   const auto numel = (int)frames_.size();
   for (const auto& i : index) {
@@ -296,7 +296,7 @@ VideoFramesPtr Frames<media>::slice(const std::vector<int64_t>& index) const
 
 template <MediaType media>
 ImageFramesPtr Frames<media>::slice(int64_t i) const
-  requires(media == MediaType::Video)
+  requires VideoMedia<media>
 {
   const auto numel = (int)frames_.size();
   if (i >= numel || i < -numel) {

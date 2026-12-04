@@ -66,42 +66,42 @@ int Codec<media>::get_bits_per_sample() const {
 
 template <MediaType media>
 int Codec<media>::get_width() const
-  requires(media == MediaType::Video || media == MediaType::Image)
+  requires VisualMedia<media>
 {
   return props_.width;
 }
 
 template <MediaType media>
 int Codec<media>::get_height() const
-  requires(media == MediaType::Video || media == MediaType::Image)
+  requires VisualMedia<media>
 {
   return props_.height;
 }
 
 template <MediaType media>
 int Codec<media>::get_sample_rate() const
-  requires(media == MediaType::Audio)
+  requires AudioMedia<media>
 {
   return props_.sample_rate;
 }
 
 template <MediaType media>
 int Codec<media>::get_num_channels() const
-  requires(media == MediaType::Audio)
+  requires AudioMedia<media>
 {
   return props_.num_channels;
 }
 
 template <MediaType media>
 std::string Codec<media>::get_channel_layout() const
-  requires(media == MediaType::Audio)
+  requires AudioMedia<media>
 {
   return props_.channel_layout;
 }
 
 template <MediaType media>
 std::string Codec<media>::get_sample_fmt() const
-  requires(media == MediaType::Audio)
+  requires AudioMedia<media>
 {
   return props_.sample_fmt;
 }
@@ -113,14 +113,14 @@ CodecID Codec<media>::get_codec_id() const {
 
 template <MediaType media>
 std::string Codec<media>::get_pix_fmt() const
-  requires(media == MediaType::Video || media == MediaType::Image)
+  requires VisualMedia<media>
 {
   return props_.pix_fmt;
 }
 
 template <MediaType media>
 Rational Codec<media>::get_sample_aspect_ratio() const
-  requires(media == MediaType::Video || media == MediaType::Image)
+  requires VisualMedia<media>
 {
   return props_.sample_aspect_ratio;
 }

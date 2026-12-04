@@ -65,11 +65,13 @@ libspdl/
 ## Type system
 
 All core types are templated on `MediaType` (Audio, Video, Image). C++20
-`requires` clauses restrict operations to valid media types at compile time:
+`requires` clauses with the concepts in `core/types.h` restrict operations to
+valid media types at compile time:
 
-- Audio-only: `get_sample_rate()`, `get_num_channels()`
-- Video/Image: `get_width()`, `get_height()`, `get_num_planes()`
-- Video-only: `slice()`, `streaming_decode_packets()`
+- `AudioMedia`: `get_sample_rate()`, `get_num_channels()`
+- `VisualMedia` (Video or Image): `get_width()`, `get_height()`, `get_num_planes()`
+- `TemporalMedia` (Audio or Video): `streaming_decode_packets()`, `flush()`
+- `VideoMedia`: `slice()`, `set_buffer_size()`
 
 The `Encoder` template is only instantiated for Audio and Video (encoding a
 single image is handled through the Video path).

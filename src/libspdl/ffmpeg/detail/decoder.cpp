@@ -209,7 +209,7 @@ VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
 
 template <MediaType media>
 void DecoderImpl<media>::set_buffer_size(size_t buffer_size)
-  requires(media == MediaType::Video)
+  requires VideoMedia<media>
 {
   buffer_size_ = buffer_size;
 }
@@ -257,7 +257,7 @@ yield_audio_frames(Generator<AVFramePtr> decoding, uintptr_t id, Rational tb) {
 
 template <MediaType media>
 Generator<FramesPtr<media>> DecoderImpl<media>::flush()
-  requires(media == MediaType::Video || media == MediaType::Audio)
+  requires TemporalMedia<media>
 {
   std::vector<AVPacket*> dummy{};
   auto decoding =
@@ -287,7 +287,7 @@ Generator<FramesPtr<media>> DecoderImpl<media>::flush()
 template <MediaType media>
 Generator<FramesPtr<media>> DecoderImpl<media>::streaming_decode_packets(
     PacketsPtr<media> packets)
-  requires(media == MediaType::Video || media == MediaType::Audio)
+  requires TemporalMedia<media>
 {
   auto tb = get_output_time_base();
   auto decoding = detail::decode_packets(

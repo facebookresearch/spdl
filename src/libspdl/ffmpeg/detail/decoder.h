@@ -48,12 +48,12 @@ class DecoderImpl {
       int num_frames = -1);
 
   void set_buffer_size(size_t num_frames)
-    requires(media == MediaType::Video);
+    requires VideoMedia<media>;
   Generator<FramesPtr<media>> streaming_decode_packets(
       PacketsPtr<media> packets)
-    requires(media == MediaType::Video || media == MediaType::Audio);
+    requires TemporalMedia<media>;
   Generator<FramesPtr<media>> flush()
-    requires(media == MediaType::Video || media == MediaType::Audio);
+    requires TemporalMedia<media>;
 };
 
 } // namespace spdl::core::detail

@@ -30,7 +30,7 @@ Decoder<media>::~Decoder() = default;
 
 template <MediaType media>
 void Decoder<media>::set_buffer_size(size_t size)
-  requires(media == MediaType::Video)
+  requires VideoMedia<media>
 {
   pImpl_->set_buffer_size(size);
 }
@@ -45,14 +45,14 @@ FramesPtr<media> Decoder<media>::decode_packets(
 template <MediaType media>
 Generator<FramesPtr<media>> Decoder<media>::streaming_decode_packets(
     PacketsPtr<media> packets)
-  requires(media == MediaType::Video || media == MediaType::Audio)
+  requires TemporalMedia<media>
 {
   return pImpl_->streaming_decode_packets(std::move(packets));
 }
 
 template <MediaType media>
 Generator<FramesPtr<media>> Decoder<media>::flush()
-  requires(media == MediaType::Video || media == MediaType::Audio)
+  requires TemporalMedia<media>
 {
   return pImpl_->flush();
 }
