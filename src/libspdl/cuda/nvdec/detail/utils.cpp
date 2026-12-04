@@ -815,4 +815,28 @@ std::string get_diff(
   return fmt::format("{}", fmt::join(diffs, "\n    "));
 }
 
+namespace {
+bool is_length_prefixed(std::string_view data) {
+  size_t pos = 0;
+  while (data.size() - pos >= 4) {
+    const auto* p = reinterpret_cast<const unsigned char*>(data.data() + pos);
+    const size_t len = (size_t{p[0]} << 24) | (size_t{p[1]} << 16) |
+        (size_t{p[2]} << 8) | size_t{p[3]};
+    if (len == 0 || len > data.size() - pos - 4) {
+      return false;
+    }
+    pos += 4 + len;
+  }
+  return pos == data.size();
+}
+} // namespace
+
+bool is_annex_b(std::string_view packet) {
+  if (packet.starts_with(std::string_view{"\0\0\0\1", 4})) {
+    return true;
+  }
+  return packet.starts_with(std::string_view{"\0\0\1", 3}) &&
+      !is_length_prefixed(packet);
+}
+
 } // namespace spdl::cuda::detail
