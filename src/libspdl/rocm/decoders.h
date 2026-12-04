@@ -1,0 +1,112 @@
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#pragma once
+
+/// @file decoders.h
+/// @brief Bulk video decoding on the hardware decode engines of an AMD GPU.
+
+#include <libspdl/core/async_decoders.h>
+#include <libspdl/core/codec.h>
+#include <libspdl/core/decoders_stats.h>
+#include <libspdl/core/future.h>
+#include <libspdl/core/packets.h>
+#include <libspdl/rocm/buffer.h>
+#include <libspdl/rocm/types.h>
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace spdl::rocm {
+
+namespace detail {
+class Pool;
+} // namespace detail
+
+/// Raised for a stream the hardware decoder cannot decode (for example
+/// 4:2:2, 12-bit or MPEG-4 Part 2), so that it can be decoded on the CPU.
+class UnsupportedStreamError : public std::runtime_error {
+ public:
+  using std::runtime_error::runtime_error;
+};
+
+/// The result of one clip: its frames, or its error. Completed by a lane
+/// thread.
+using RocmFuture = core::Future<ROCmBuffer>;
+
+/// Per-clip options of `RocmDecoders`.
+struct RocmDecodeOptions {
+  /// If not empty, only these frames of the time window (indices from its
+  /// first frame, strictly increasing) are copied out.
+  std::vector<int64_t> frame_indices{};
+};
+
+/// Decodes many clips on the hardware video decode engines of one AMD GPU.
+///
+/// Lanes (worker threads owned by this object) take submitted clips from a
+/// shared queue. Each lane drives one decode engine through its own VA-API
+/// display, decodes into surfaces that are allocated per size bucket and kept
+/// across clips, and copies the frames out asynchronously into one buffer per
+/// clip. Lane threads never call into Python.
+///
+/// Construction is cheap. The device side is initialized by `start()`, or by
+/// the first `decode_future()`.
+class RocmDecoders {
+  std::unique_ptr<detail::Pool> pool_;
+  std::mutex mutex_;
+
+  detail::Pool& pool();
+
+ public:
+  using Options = RocmDecodeOptions;
+
+  RocmDecoders(ROCmConfig config, RocmDecodersOptions options);
+  RocmDecoders(const RocmDecoders&) = delete;
+  RocmDecoders& operator=(const RocmDecoders&) = delete;
+  RocmDecoders(RocmDecoders&&) = delete;
+  RocmDecoders& operator=(RocmDecoders&&) = delete;
+  /// Waits for the submitted clips, then releases everything.
+  ~RocmDecoders();
+
+  /// Initializes the device side: lane threads, VA-API displays.
+  void start();
+
+  /// Submits one clip. The output memory is allocated on the calling thread.
+  /// A clip that cannot be decoded fails its own future. If `queue` is given,
+  /// the future's ID is pushed to it on completion.
+  RocmFuture decode_future(
+      core::VideoPacketsPtr packets,
+      RocmDecodeOptions options = {},
+      const core::CompletionQueue* queue = nullptr);
+
+  /// Decodes one clip: submits it and waits for its frames, or rethrows the
+  /// clip's error.
+  ROCmBuffer decode(
+      core::VideoPacketsPtr packets,
+      RocmDecodeOptions options = {});
+
+  /// Whether the hardware can decode the stream of `codec` (its codec, bit
+  /// depth and size). Initializes the device side, as `start()`.
+  bool supports(const core::VideoCodec& codec);
+
+  /// Counters and gauges for performance analysis; see
+  /// `spdl.io.RocmDecoders.stats` for their meaning.
+  core::DecodersStats stats() const;
+
+  /// Stops the lanes. With `wait`, the queued clips are decoded first;
+  /// otherwise they fail. Idempotent.
+  void shutdown(bool wait = true);
+};
+
+static_assert(core::AsyncDecoders<RocmDecoders, ROCmBuffer>);
+
+} // namespace spdl::rocm

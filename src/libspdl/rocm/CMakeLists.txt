@@ -21,17 +21,29 @@ endif()
 # (`-DCMAKE_PREFIX_PATH=$(rocm-sdk path --cmake)`).
 find_package(hip REQUIRED)
 
+# rocDecode's headers, for its bitstream parser. The library is loaded at run
+# time.
+find_path(ROCDECODE_INCLUDE_DIR rocdecode/rocparser.h
+  HINTS "${ROCM_PATH}" "$ENV{ROCM_PATH}"
+  PATH_SUFFIXES include
+  REQUIRED)
+
 set(srcs
   buffer.cpp
+  decoders.cpp
   utils.cpp
   detail/amdgpu.cpp
   detail/event.cpp
   detail/hip.cpp
+  detail/lane.cpp
+  detail/pool.cpp
+  detail/rocdec.cpp
+  detail/surfaces.cpp
   detail/va.cpp
 )
 
 # libspdl_rocm links the HIP runtime by soname, so it uses the one the process
-# loaded (e.g. PyTorch's). libva is loaded at run time.
+# loaded (e.g. PyTorch's). libva is loaded at run time, as is rocDecode.
 set(name spdl_rocm)
 message(STATUS "Building ${name}")
 add_library("${name}" SHARED ${srcs})
@@ -44,7 +56,9 @@ target_include_directories(
   "${name}"
   PUBLIC
   "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>"
-  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
+  "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
+  PRIVATE
+  "${ROCDECODE_INCLUDE_DIR}")
 set_source_files_properties(
   ${srcs} PROPERTIES COMPILE_OPTIONS "${SPDL_CXX_CPU_COMPILE_FLAGS}")
 

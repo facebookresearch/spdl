@@ -16,6 +16,7 @@
 #include <functional>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace spdl::rocm {
 
@@ -37,6 +38,41 @@ struct ROCmConfig {
   /// Optional allocator for the output memory, such as PyTorch's caching
   /// allocator. It is called on the thread that submits a clip.
   std::optional<rocm_allocator> allocator;
+};
+
+/// A surface size `(width, height)`.
+using SizeBucket = std::pair<int, int>;
+
+/// The default surface sizes: both orientations of the common sizes.
+inline const std::vector<SizeBucket>& default_size_buckets() {
+  static const std::vector<SizeBucket> buckets = {
+      {640, 480},
+      {480, 640},
+      {1280, 720},
+      {720, 1280},
+      {1920, 1088},
+      {1088, 1920},
+      {3840, 2160},
+      {2160, 3840}};
+  return buckets;
+}
+
+/// Tuning of `RocmDecoders`. Fixed at construction.
+struct RocmDecodersOptions {
+  /// Surface sizes to allocate decode surfaces at. A clip uses the
+  /// smallest-area size that covers its coded width and height. A clip larger
+  /// than every size gets its own surfaces at its coded size; a lane keeps
+  /// only the last of these.
+  std::vector<SizeBucket> size_buckets = default_size_buckets();
+  /// The number of decoded frames that may wait to be copied out while the
+  /// engine keeps decoding.
+  int frames_in_flight = 2;
+  /// Cap on the GPU memory of cached decode surfaces. No cap if unset.
+  std::optional<size_t> max_memory_bytes;
+  /// The number of lanes (worker threads, each decoding one clip at a
+  /// time). Default: twice the number of decode engines of the device, so
+  /// that an engine has work while a lane parses or waits on the host.
+  std::optional<int> num_lanes;
 };
 
 } // namespace spdl::rocm
