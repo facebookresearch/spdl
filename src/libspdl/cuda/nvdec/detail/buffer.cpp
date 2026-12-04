@@ -34,6 +34,58 @@ std::vector<size_t> get_shape(
 constexpr int kMatrixCoefficients = 1;
 } // namespace
 
+void write_frame(
+    CUstream stream,
+    NvDecOutputFormat format,
+    const void* src,
+    size_t pitch,
+    void* dst,
+    size_t width,
+    size_t height) {
+  switch (format) {
+    case NvDecOutputFormat::NV12: {
+      CUDA_MEMCPY2D cfg{
+          .srcXInBytes = 0,
+          .srcY = 0,
+          .srcMemoryType = CU_MEMORYTYPE_DEVICE,
+          .srcHost = nullptr,
+          .srcDevice = (CUdeviceptr)src,
+          .srcArray = nullptr,
+          .srcPitch = pitch,
+
+          .dstXInBytes = 0,
+          .dstY = 0,
+          .dstMemoryType = CU_MEMORYTYPE_DEVICE,
+          .dstHost = nullptr,
+          .dstDevice = (CUdeviceptr)dst,
+          .dstArray = nullptr,
+          .dstPitch = width,
+
+          .WidthInBytes = width,
+          .Height = height + height / 2,
+      };
+      TRACE_EVENT("nvdec", "cuMemcpy2DAsync");
+      CHECK_CU(cuMemcpy2DAsync(&cfg, stream), "Failed to copy a frame.");
+      break;
+    }
+    case NvDecOutputFormat::RGB:
+    case NvDecOutputFormat::BGR: {
+      auto fn = format == NvDecOutputFormat::RGB ? nv12_to_planar_rgb
+                                                 : nv12_to_planar_bgr;
+      fn(stream,
+         (uint8_t*)src,
+         (int)pitch,
+         (uint8_t*)dst,
+         (int)width,
+         (int)width,
+         (int)height,
+         1,
+         kMatrixCoefficients);
+      break;
+    }
+  }
+}
+
 FrameBuffer::FrameBuffer(
     size_t num_frames,
     size_t width,
@@ -42,6 +94,8 @@ FrameBuffer::FrameBuffer(
     NvDecOutputFormat format,
     bool growable)
     : shape_(get_shape(num_frames, width, height, format)),
+      width_(width),
+      height_(height),
       cfg_(cfg),
       format_(format),
       growable_(growable) {}
@@ -83,52 +137,8 @@ void FrameBuffer::push(void* src_ptr, size_t pitch) {
   }
 
   auto* dst_ptr = (uint8_t*)current_->data() + idx_ * frame_bytes();
-  auto stream = (CUstream)cfg_.stream;
-
-  switch (format_) {
-    case NvDecOutputFormat::NV12: {
-      auto h2 = shape_[1], width = shape_[2];
-      CUDA_MEMCPY2D cfg{
-          .srcXInBytes = 0,
-          .srcY = 0,
-          .srcMemoryType = CU_MEMORYTYPE_DEVICE,
-          .srcHost = nullptr,
-          .srcDevice = (CUdeviceptr)src_ptr,
-          .srcArray = nullptr,
-          .srcPitch = pitch,
-
-          .dstXInBytes = 0,
-          .dstY = 0,
-          .dstMemoryType = CU_MEMORYTYPE_DEVICE,
-          .dstHost = nullptr,
-          .dstDevice = (CUdeviceptr)dst_ptr,
-          .dstArray = nullptr,
-          .dstPitch = width,
-
-          .WidthInBytes = width,
-          .Height = h2,
-      };
-      TRACE_EVENT("nvdec", "cuMemcpy2DAsync");
-      CHECK_CU(cuMemcpy2DAsync(&cfg, stream), "Failed to copy a frame.");
-      break;
-    }
-    case NvDecOutputFormat::RGB:
-    case NvDecOutputFormat::BGR: {
-      auto height = (int)shape_[2], width = (int)shape_[3];
-      auto fn = format_ == NvDecOutputFormat::RGB ? nv12_to_planar_rgb
-                                                  : nv12_to_planar_bgr;
-      fn(stream,
-         (uint8_t*)src_ptr,
-         (int)pitch,
-         dst_ptr,
-         width,
-         width,
-         height,
-         1,
-         kMatrixCoefficients);
-      break;
-    }
-  }
+  write_frame(
+      (CUstream)cfg_.stream, format_, src_ptr, pitch, dst_ptr, width_, height_);
 
   // Move the buffer if full
   ++idx_;

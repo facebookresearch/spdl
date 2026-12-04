@@ -13,6 +13,7 @@
 
 #include <fmt/format.h>
 #include <glog/logging.h>
+#include <chrono>
 
 #include <cuda.h>
 
@@ -73,8 +74,12 @@ void MappedFrames::unmap_oldest() {
   auto [frame, event] = mapped_.front();
   {
     TRACE_EVENT("nvdec", "cuEventSynchronize");
+    const auto t0 = std::chrono::steady_clock::now();
     // On failure the frame stays in the list, so `release` retries it.
     CHECK_CU(cuEventSynchronize(event), "Failed to wait for the frame copy.");
+    copy_wait_ns_ += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                         std::chrono::steady_clock::now() - t0)
+                         .count();
   }
   mapped_.pop_front();
   idle_events_.push_back(event);
