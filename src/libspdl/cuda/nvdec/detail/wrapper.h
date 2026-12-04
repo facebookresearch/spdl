@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <memory>
 #include <vector>
@@ -71,6 +72,7 @@ class MappedFrames {
   CUvideodecoder decoder_ = nullptr;
   std::deque<Entry> mapped_;
   std::vector<CUevent> idle_events_;
+  int64_t copy_wait_ns_ = 0;
 
   void unmap_oldest();
 
@@ -104,6 +106,12 @@ class MappedFrames {
 
   // Unmap every frame and destroy the events. Errors are logged.
   void release() noexcept;
+
+  // Total time `map` waited for the reads of older frames because `capacity`
+  // frames were mapped.
+  int64_t copy_wait_ns() const {
+    return copy_wait_ns_;
+  }
 
   // Forget the mappings and events without calling the driver. Used when the
   // owning context cannot be made current.

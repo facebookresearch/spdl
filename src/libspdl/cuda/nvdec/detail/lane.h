@@ -1,0 +1,142 @@
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#pragma once
+
+#include <libspdl/core/types.h>
+
+#include "libspdl/cuda/nvdec/detail/decoder_pool.h"
+#include "libspdl/cuda/nvdec/detail/job.h"
+#include "libspdl/cuda/nvdec/detail/wrapper.h"
+
+#include <cuda.h>
+#include <nvcuvid.h>
+
+#include <atomic>
+#include <cstdint>
+#include <exception>
+#include <functional>
+#include <map>
+#include <optional>
+#include <thread>
+#include <tuple>
+
+namespace spdl::cuda::detail {
+
+// Counters shared by the lanes of a `CudaDecoders`.
+// Shared by the lanes. See `CudaDecoders::stats` for the meaning.
+struct LaneCounters {
+  std::atomic<int64_t> running{0};
+  std::atomic<int64_t> clips{0};
+  std::atomic<int64_t> failed{0};
+  std::atomic<int64_t> unsupported{0};
+  std::atomic<int64_t> frames{0};
+  std::atomic<int64_t> idle_ns{0};
+  std::atomic<int64_t> queue_wait_ns{0};
+  std::atomic<int64_t> busy_ns{0};
+  std::atomic<int64_t> sync_ns{0};
+  std::atomic<int64_t> copy_wait_ns{0};
+  std::atomic<int64_t> setup_ns{0};
+};
+
+int64_t steady_now_ns();
+
+// A worker thread decoding one clip at a time.
+//
+// It owns a CUDA stream, one parser per codec and the ring of mapped frames,
+// and leases decoders from the shared pool for the duration of a clip. It
+// never touches Python objects, so it never needs the GIL.
+class Lane {
+  DeviceState& device_;
+  DecoderPool& pool_;
+  JobQueue& queue_;
+  const unsigned int frames_in_flight_;
+  // Receives every finished job, so that the last reference to its output is
+  // dropped by a caller thread.
+  std::function<void(DecodeJobPtr)> retire_;
+  LaneCounters& counters_;
+
+  CUstream stream_ = nullptr;
+  // When the lane started waiting for a job (steady clock), or 0 while busy.
+  std::atomic<int64_t> idle_since_ns_{0};
+
+  struct Parser {
+    CUvideoparserPtr parser;
+    // The number of decode surfaces the parser was last told to use.
+    unsigned long num_decode_surfaces = 1;
+    // The last sequence the parser reported. A parser may not report an
+    // unchanged sequence again in the next clip.
+    std::optional<CUVIDEOFORMAT> format;
+  };
+  std::map<cudaVideoCodec, Parser> parsers_;
+  Parser* parser_ = nullptr;
+
+  std::optional<PooledDecoder> decoder_;
+  MappedFrames mapped_;
+
+  // State of the clip being decoded.
+  DecodeJob* job_ = nullptr;
+  size_t num_frames_ = 0;
+  spdl::core::Rational time_base_{};
+  std::optional<std::tuple<spdl::core::Rational, spdl::core::Rational>> window_;
+  bool callbacks_disabled_ = false;
+  std::exception_ptr callback_error_;
+
+  std::thread thread_;
+
+  void run();
+  void process(const DecodeJobPtr& job);
+  void decode(DecodeJob& job);
+  void abort_clip() noexcept;
+  void release_decoder() noexcept;
+  void parse(const CUVIDSOURCEDATAPACKET& packet);
+  Parser& get_parser(cudaVideoCodec codec);
+
+ public:
+  Lane(
+      DeviceState& device,
+      DecoderPool& pool,
+      JobQueue& queue,
+      unsigned int frames_in_flight,
+      std::function<void(DecodeJobPtr)> retire,
+      LaneCounters& counters);
+  // Joins the thread. The job queue must be closed first.
+  ~Lane();
+  Lane(const Lane&) = delete;
+  Lane& operator=(const Lane&) = delete;
+  Lane(Lane&&) = delete;
+  Lane& operator=(Lane&&) = delete;
+
+  // The current wait for a job, not yet in `LaneCounters::idle_ns`.
+  int64_t pending_idle_ns(int64_t now_ns) const;
+
+  // Callbacks of the NVDEC parser.
+  // `from_parser` is false when the lane calls it itself, because the parser
+  // did not report an unchanged sequence for a new clip.
+  int handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser = true);
+  int handle_decode_picture(CUVIDPICPARAMS* params);
+  int handle_display_picture(CUVIDPARSERDISPINFO* info);
+
+  template <typename F>
+  int invoke(F&& callback, int failure) noexcept {
+    if (callbacks_disabled_) {
+      return 1;
+    }
+    if (callback_error_) {
+      return failure;
+    }
+    try {
+      return callback();
+    } catch (...) {
+      callback_error_ = std::current_exception();
+      return failure;
+    }
+  }
+};
+
+} // namespace spdl::cuda::detail

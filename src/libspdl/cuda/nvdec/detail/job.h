@@ -1,0 +1,84 @@
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#pragma once
+
+#include <libspdl/core/future.h>
+#include <libspdl/core/packets.h>
+#include <libspdl/cuda/buffer.h>
+#include <libspdl/cuda/nvdec/decoder.h>
+
+#include "libspdl/cuda/detail/event.h"
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <deque>
+#include <exception>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <vector>
+
+namespace spdl::cuda::detail {
+
+// One submitted clip.
+//
+// Its future is completed by a lane thread in C++ only, so lanes never need
+// the Python GIL. Waiters, and the event loop reading a completion queue,
+// convert the result to Python objects.
+struct DecodeJob {
+  spdl::core::VideoPacketsPtr packets;
+  const NvDecOutputFormat format;
+  // Allocated by the submitting thread on the consumer stream.
+  CUDABufferPtr output;
+  // Recorded on the consumer stream after the allocation.
+  std::shared_ptr<ReadyEvent> alloc_event;
+  // The consumer stream (the stream of the CUDA config).
+  const uintptr_t consumer_stream;
+  // Frame size and the maximum number of frames the output holds.
+  const size_t width;
+  const size_t height;
+  const size_t max_frames;
+  // Completed by the lane; pushes its ID to the caller's completion queue,
+  // if any. The job keeps the result alive until the job is released on a
+  // caller thread.
+  spdl::core::Future<CUDABuffer> future;
+  // When the job entered the queue of the lanes.
+  std::chrono::steady_clock::time_point queued_at{};
+
+  DecodeJob(
+      spdl::core::VideoPacketsPtr packets,
+      NvDecOutputFormat format,
+      uintptr_t consumer_stream,
+      size_t width,
+      size_t height,
+      size_t max_frames,
+      std::optional<spdl::core::CompletionQueue> queue);
+};
+
+using DecodeJobPtr = std::shared_ptr<DecodeJob>;
+
+// FIFO of submitted jobs, shared by the lanes.
+class JobQueue {
+  mutable std::mutex mutex_;
+  std::condition_variable cv_;
+  std::deque<DecodeJobPtr> jobs_;
+  bool closed_ = false;
+
+ public:
+  // Return false if the queue is closed.
+  bool push(DecodeJobPtr job);
+  // Block until a job is available. Return nullptr when the queue is closed
+  // and empty.
+  DecodeJobPtr pop();
+  void close();
+  size_t size() const;
+};
+
+} // namespace spdl::cuda::detail

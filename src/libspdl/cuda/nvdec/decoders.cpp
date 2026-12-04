@@ -1,0 +1,497 @@
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#include <libspdl/cuda/nvdec/decoders.h>
+
+#include <libspdl/core/rational_utils.h>
+
+#include "libspdl/core/detail/logging.h"
+#include "libspdl/core/detail/tracing.h"
+#include "libspdl/cuda/detail/event.h"
+#include "libspdl/cuda/detail/utils.h"
+#include "libspdl/cuda/nvdec/detail/decoder_pool.h"
+#include "libspdl/cuda/nvdec/detail/job.h"
+#include "libspdl/cuda/nvdec/detail/lane.h"
+#include "libspdl/cuda/nvdec/detail/utils.h"
+
+#include <fmt/format.h>
+
+#include <charconv>
+#include <mutex>
+#include <string_view>
+#include <thread>
+
+namespace spdl::cuda {
+namespace detail {
+namespace {
+constexpr uintptr_t kPerThreadDefaultStream = 0x2;
+constexpr int kLanesPerEngine = 2;
+
+// The number of packets with a timestamp in the time window, which bounds the
+// number of frames the parser outputs within the window.
+size_t count_frames(const spdl::core::VideoPackets& packets) {
+  size_t ret = 0;
+  if (!packets.timestamp) {
+    for ([[maybe_unused]] auto pkt : packets.pkts.iter_data()) {
+      ++ret;
+    }
+    return ret;
+  }
+  auto [start, end] = *packets.timestamp;
+  for (auto pkt : packets.pkts.iter_data()) {
+    if (spdl::core::is_within_window(
+            spdl::core::to_rational(pkt.pts, packets.time_base), start, end)) {
+      ++ret;
+    }
+  }
+  return ret;
+}
+
+bool is_annex_b(std::string_view data) {
+  return data.starts_with(std::string_view{"\0\0\1", 3}) ||
+      data.starts_with(std::string_view{"\0\0\0\1", 4});
+}
+
+// Check what can be checked before decoding. Throws for streams that cannot
+// be decoded.
+void check_packets(const spdl::core::VideoPackets& packets) {
+  if (!packets.codec) {
+    throw std::invalid_argument(
+        "The packets must have codec information. Packets from streaming "
+        "demuxing do not have it.");
+  }
+  const auto id = packets.codec->get_codec_id();
+  switch (id) {
+    case spdl::core::CodecID::MPEG1VIDEO:
+    case spdl::core::CodecID::MPEG2VIDEO:
+    case spdl::core::CodecID::WMV3:
+    case spdl::core::CodecID::VC1:
+    case spdl::core::CodecID::H264:
+    case spdl::core::CodecID::HEVC:
+    case spdl::core::CodecID::VP8:
+    case spdl::core::CodecID::VP9:
+    case spdl::core::CodecID::MJPEG:
+    case spdl::core::CodecID::AV1:
+      break;
+    default:
+      throw NvDecUnsupportedStreamError(
+          fmt::format(
+              "NVDEC decoding of codec \"{}\" is not supported.",
+              packets.codec->get_name()));
+  }
+  if (id != spdl::core::CodecID::H264 && id != spdl::core::CodecID::HEVC) {
+    return;
+  }
+  auto pkts = packets.pkts.iter_data();
+  auto it = pkts.begin();
+  if (it == pkts.end()) {
+    return;
+  }
+  if (auto pkt = *it;
+      !is_annex_b(std::string_view{(const char*)pkt.data, (size_t)pkt.size})) {
+    throw std::invalid_argument(
+        fmt::format(
+            "The {0} packets are not in Annex B format. Demux them with "
+            "`bsf=\"{0}_mp4toannexb\"`.",
+            packets.codec->get_name()));
+  }
+}
+
+std::vector<size_t>
+get_shape(NvDecOutputFormat format, size_t n, size_t w, size_t h) {
+  if (format == NvDecOutputFormat::NV12) {
+    return {n, h + h / 2, w};
+  }
+  return {n, 3, h, w};
+}
+
+// The bit depth of a pixel format name, minus 8, if NVDEC supports it (8, 10
+// or 12 bits): the trailing digits before "le"/"be" (yuv420p10le, gray12be,
+// p010le), or 8 bits without them (yuv420p, gray) and for "nv12"/"nv21".
+std::optional<unsigned int> parse_bit_depth_minus8(std::string_view name) {
+  if (name.starts_with("nv")) {
+    return 0;
+  }
+  if (name.ends_with("le") || name.ends_with("be")) {
+    name.remove_suffix(2);
+  }
+  const auto pos = name.find_last_not_of("0123456789");
+  const auto digits = name.substr(pos == std::string_view::npos ? 0 : pos + 1);
+  if (digits.empty()) {
+    return 0;
+  }
+  unsigned int depth = 0;
+  std::from_chars(digits.data(), digits.data() + digits.size(), depth);
+  if (depth == 8 || depth == 10 || depth == 12) {
+    return depth - 8;
+  }
+  return std::nullopt;
+}
+
+// Map a pixel format name to the chroma format and bit depth of NVDEC.
+std::optional<std::pair<cudaVideoChromaFormat, unsigned int>> parse_pix_fmt(
+    std::string_view name) {
+  const auto depth = parse_bit_depth_minus8(name);
+  if (!depth) {
+    return std::nullopt;
+  }
+  if (name.starts_with("gray")) {
+    return std::pair{cudaVideoChromaFormat_Monochrome, *depth};
+  }
+  if (name.starts_with("yuv420") || name.starts_with("yuvj420") ||
+      name.starts_with("nv12") || name.starts_with("p010")) {
+    return std::pair{cudaVideoChromaFormat_420, *depth};
+  }
+  if (name.starts_with("yuv422") || name.starts_with("yuvj422")) {
+    return std::pair{cudaVideoChromaFormat_422, *depth};
+  }
+  if (name.starts_with("yuv444") || name.starts_with("yuvj444")) {
+    return std::pair{cudaVideoChromaFormat_444, *depth};
+  }
+  return std::nullopt;
+}
+} // namespace
+
+////////////////////////////////////////////////////////////////////////////////
+// CudaDecodersImpl
+////////////////////////////////////////////////////////////////////////////////
+
+class CudaDecodersImpl {
+  const CUDAConfig config_;
+  const CudaDecodersOptions options_;
+
+  std::mutex start_mutex_;
+  bool started_ = false;
+  bool shut_down_ = false;
+
+  // Created by `start`, in this order, and destroyed in reverse order.
+  std::unique_ptr<DeviceState> device_;
+  std::unique_ptr<Destroyer> destroyer_;
+  std::unique_ptr<DecoderPool> pool_;
+  JobQueue queue_;
+  LaneCounters counters_;
+  std::vector<std::unique_ptr<Lane>> lanes_;
+  int engines_ = 0;
+
+  // Jobs finished by lanes. Released by caller threads (or, after a
+  // background shutdown, by the shutdown thread), so that a lane never drops
+  // the last reference to an output buffer: freeing one through a Python
+  // allocator takes the GIL, which lanes must never wait for.
+  std::mutex retired_mutex_;
+  std::vector<DecodeJobPtr> retired_;
+
+  void release_retired() {
+    std::vector<DecodeJobPtr> jobs;
+    {
+      std::lock_guard<std::mutex> lock{retired_mutex_};
+      jobs.swap(retired_);
+    }
+  }
+
+  void teardown() {
+    queue_.close();
+    lanes_.clear();
+    if (pool_) {
+      pool_->clear();
+    }
+    pool_.reset();
+    destroyer_.reset();
+    device_.reset();
+  }
+
+ public:
+  CudaDecodersImpl(const CUDAConfig& config, const CudaDecodersOptions& options)
+      : config_(config), options_(options) {
+    if (options_.frames_in_flight == 0) {
+      throw std::invalid_argument("`frames_in_flight` must be positive.");
+    }
+    if (options_.num_lanes && *options_.num_lanes <= 0) {
+      throw std::invalid_argument("`num_lanes` must be positive.");
+    }
+    for (const auto& [w, h] : options_.size_buckets) {
+      if (w <= 0 || h <= 0) {
+        throw std::invalid_argument(
+            fmt::format("Size buckets must be positive. Found: {}x{}", w, h));
+      }
+    }
+  }
+
+  ~CudaDecodersImpl() {
+    teardown();
+  }
+
+  CudaDecodersImpl(const CudaDecodersImpl&) = delete;
+  CudaDecodersImpl& operator=(const CudaDecodersImpl&) = delete;
+  CudaDecodersImpl(CudaDecodersImpl&&) = delete;
+  CudaDecodersImpl& operator=(CudaDecodersImpl&&) = delete;
+
+  void start() {
+    std::lock_guard<std::mutex> lock{start_mutex_};
+    if (shut_down_) {
+      throw std::runtime_error("The decoders have been shut down.");
+    }
+    if (started_) {
+      return;
+    }
+    TRACE_EVENT("nvdec", "CudaDecoders::start");
+    try {
+      start_locked();
+    } catch (...) {
+      // Lanes that did start exit only when the queue closes, so a failed
+      // start cannot be retried.
+      shut_down_ = true;
+      teardown();
+      throw;
+    }
+    started_ = true;
+  }
+
+  void start_locked() {
+    device_ = std::make_unique<DeviceState>(config_.device_index);
+    {
+      CUDAContextPushGuard guard{config_.device_index};
+      auto caps =
+          device_->get_caps(cudaVideoCodec_H264, cudaVideoChromaFormat_420, 0);
+      engines_ = std::max<int>(caps.nNumNVDECs, 1);
+    }
+    destroyer_ = std::make_unique<Destroyer>(device_->context());
+    pool_ = std::make_unique<DecoderPool>(
+        *destroyer_, options_.size_buckets, options_.max_memory_bytes);
+    // A lane also spends time on the host per clip (parsing, waiting for
+    // frames, setup), so one lane does not keep an engine busy on short clips.
+    const int num_lanes =
+        options_.num_lanes.value_or(kLanesPerEngine * engines_);
+    for (int i = 0; i < num_lanes; ++i) {
+      lanes_.push_back(
+          std::make_unique<Lane>(
+              *device_,
+              *pool_,
+              queue_,
+              options_.frames_in_flight,
+              [this](DecodeJobPtr job) {
+                std::lock_guard<std::mutex> lock{retired_mutex_};
+                retired_.push_back(std::move(job));
+              },
+              counters_));
+    }
+  }
+
+  // A clip rejected at submission fails through its future, like decoding
+  // errors.
+  CudaFuture failed_job(
+      std::exception_ptr error,
+      std::optional<spdl::core::CompletionQueue> queue) {
+    CudaFuture future{std::move(queue)};
+    future.set_error(std::move(error));
+    return future;
+  }
+
+  CudaFuture decode_future(
+      spdl::core::VideoPacketsPtr packets,
+      NvDecOutputFormat format,
+      std::optional<spdl::core::CompletionQueue> queue) {
+    release_retired();
+    start();
+    if (!packets) {
+      throw std::invalid_argument("The packets must not be None.");
+    }
+    try {
+      check_packets(*packets);
+    } catch (const NvDecUnsupportedStreamError&) {
+      ++counters_.unsupported;
+      ++counters_.failed;
+      return failed_job(std::current_exception(), std::move(queue));
+    } catch (...) {
+      ++counters_.failed;
+      return failed_job(std::current_exception(), std::move(queue));
+    }
+    const size_t width = packets->codec->get_width();
+    const size_t height = packets->codec->get_height();
+    const size_t max_frames = std::max<size_t>(count_frames(*packets), 1);
+    auto job = std::make_shared<DecodeJob>(
+        std::move(packets),
+        format,
+        config_.stream,
+        width,
+        height,
+        max_frames,
+        std::move(queue));
+    job->output =
+        cuda_buffer(get_shape(format, max_frames, width, height), config_);
+    {
+      CUDAContextPushGuard guard{config_.device_index};
+      job->alloc_event = std::make_shared<ReadyEvent>(config_.device_index);
+      job->alloc_event->record((CUstream)config_.stream);
+    }
+    auto future = job->future;
+    if (!queue_.push(std::move(job))) {
+      throw std::runtime_error("The decoders have been shut down.");
+    }
+    return future;
+  }
+
+  bool supports(const spdl::core::VideoCodec& codec) {
+    start();
+    cudaVideoCodec cdc;
+    try {
+      cdc = convert_codec_id(codec.get_codec_id());
+    } catch (const std::domain_error&) {
+      return false;
+    }
+    if (cdc == cudaVideoCodec_MPEG4) {
+      return false;
+    }
+    auto fmt = parse_pix_fmt(codec.get_pix_fmt());
+    if (!fmt || fmt->first == cudaVideoChromaFormat_444) {
+      return false;
+    }
+    CUVIDDECODECAPS caps;
+    {
+      std::lock_guard<std::mutex> lock{start_mutex_};
+      if (!device_) {
+        throw std::runtime_error("The decoders have been shut down.");
+      }
+      CUDAContextPushGuard guard{config_.device_index};
+      caps = device_->get_caps(cdc, fmt->first, fmt->second);
+    }
+    const unsigned w = codec.get_width(), h = codec.get_height();
+    return caps.bIsSupported && w >= caps.nMinWidth && w <= caps.nMaxWidth &&
+        h >= caps.nMinHeight && h <= caps.nMaxHeight &&
+        ((w + 15) >> 4) * ((h + 15) >> 4) <= caps.nMaxMBCount &&
+        (caps.nOutputFormatMask & (1 << cudaVideoSurfaceFormat_NV12));
+  }
+
+  spdl::core::DecodersStats stats() {
+    release_retired();
+    std::lock_guard<std::mutex> lock{start_mutex_};
+    const int64_t now = steady_now_ns();
+    int64_t idle_ns = counters_.idle_ns;
+    for (const auto& lane : lanes_) {
+      idle_ns += lane->pending_idle_ns(now);
+    }
+    const auto pool = pool_ ? pool_->stats() : DecoderPool::Stats{};
+    return {
+        .num_lanes = (int64_t)lanes_.size(),
+        .engines = engines_,
+        .queued = (int64_t)queue_.size(),
+        .running = counters_.running,
+        .clips = counters_.clips,
+        .frames = counters_.frames,
+        .failed = counters_.failed,
+        .unsupported = counters_.unsupported,
+        .idle_ns = idle_ns,
+        .queue_wait_ns = counters_.queue_wait_ns,
+        .busy_ns = counters_.busy_ns,
+        .sync_ns = counters_.sync_ns,
+        .copy_wait_ns = counters_.copy_wait_ns,
+        .setup_ns = counters_.setup_ns,
+        .alloc_ns = pool.create_ns,
+        .hits = pool.hits,
+        .misses = pool.misses,
+        .evictions = pool.evictions,
+        .decoders = pool.decoders,
+        .idle_decoders = pool.idle_decoders,
+        .memory_bytes = pool.memory_bytes,
+        .pending_destroys =
+            destroyer_ ? (int64_t)destroyer_->pending() : int64_t{0},
+        .destroy_ns = destroyer_ ? destroyer_->destroy_ns() : int64_t{0},
+    };
+  }
+
+  // Returns whether the caller should run the teardown.
+  bool begin_shutdown() {
+    std::lock_guard<std::mutex> lock{start_mutex_};
+    if (shut_down_) {
+      return false;
+    }
+    shut_down_ = true;
+    queue_.close();
+    return true;
+  }
+
+  void finish_shutdown() {
+    std::lock_guard<std::mutex> lock{start_mutex_};
+    teardown();
+  }
+
+  void clear_retired() {
+    release_retired();
+  }
+};
+
+} // namespace detail
+
+CUDABuffer get_frames(const CudaFuture& future) {
+  auto buffer = future.get();
+  if (buffer.get_cuda_stream() == detail::kPerThreadDefaultStream) {
+    // Order the per-thread default stream of the receiving thread after the
+    // decoding.
+    buffer.wait_ready(detail::kPerThreadDefaultStream);
+  }
+  return buffer;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// CudaDecoders
+////////////////////////////////////////////////////////////////////////////////
+
+CudaDecoders::CudaDecoders(
+    const CUDAConfig& config,
+    const CudaDecodersOptions& options)
+    : impl_(std::make_shared<detail::CudaDecodersImpl>(config, options)) {}
+
+CudaDecoders::~CudaDecoders() {
+  shutdown(false);
+}
+
+void CudaDecoders::start() {
+  impl_->start();
+}
+
+CudaFuture CudaDecoders::decode_future(
+    spdl::core::VideoPacketsPtr packets,
+    NvDecOutputFormat format,
+    const spdl::core::CompletionQueue* queue) {
+  return impl_->decode_future(
+      std::move(packets), format, queue ? std::optional{*queue} : std::nullopt);
+}
+
+CUDABuffer CudaDecoders::decode(
+    spdl::core::VideoPacketsPtr packets,
+    NvDecOutputFormat format) {
+  return get_frames(decode_future(std::move(packets), format));
+}
+
+bool CudaDecoders::supports(const spdl::core::VideoCodec& codec) {
+  return impl_->supports(codec);
+}
+
+spdl::core::DecodersStats CudaDecoders::stats() const {
+  return impl_->stats();
+}
+
+void CudaDecoders::shutdown(bool wait) {
+  if (!impl_->begin_shutdown()) {
+    return;
+  }
+  if (wait) {
+    impl_->finish_shutdown();
+    impl_->clear_retired();
+    return;
+  }
+  impl_->clear_retired();
+  // The lanes finish the queued clips, then the decoders are destroyed, in
+  // the background. The thread is detached because it may hold the last
+  // reference to `impl_`, so nothing could join it.
+  std::thread([impl = impl_] {
+    impl->finish_shutdown();
+    impl->clear_retired();
+  }).detach();
+}
+
+} // namespace spdl::cuda

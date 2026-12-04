@@ -22,6 +22,10 @@ namespace spdl::cuda::detail {
 
 cudaVideoCodec convert_codec_id(spdl::core::CodecID);
 
+const char* get_codec_name(cudaVideoCodec codec);
+
+const char* get_chroma_name(cudaVideoChromaFormat chroma);
+
 void check_support(CUVIDEOFORMAT* fmt, CUVIDDECODECAPS caps);
 
 bool is_compatible(const CUVIDEOFORMAT* fmt, const CUVIDDECODECAPS& caps);
