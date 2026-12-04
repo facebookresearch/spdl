@@ -10,7 +10,7 @@
 
 #include <libspdl/core/codec.h>
 
-#include <fmt/format.h>
+#include "libspdl/core/detail/format.h"
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/string.h>
@@ -59,7 +59,7 @@ void register_codecs(nb::module_& m) {
           nb::call_guard<nb::gil_scoped_release>(),
           "The channel layout of the audio")
       .def("__repr__", [](const AudioCodec& self) {
-        return fmt::format(
+        return core::detail::format(
             "AudioCodec<name={}, sample_rate={}, num_channels={}, sample_fmt={}>",
             self.get_name(),
             self.get_sample_rate(),

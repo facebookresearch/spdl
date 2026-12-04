@@ -10,8 +10,8 @@
 
 #include <nppdefs.h>
 
-#include <fmt/format.h>
 #include <glog/logging.h>
+#include "libspdl/core/detail/format.h"
 
 #include <cstdint>
 
@@ -25,13 +25,16 @@ NppStreamContext get_npp_stream_context(
 
 } // namespace spdl::cuda::detail
 
-#define CHECK_NPP(expr, msg)                                              \
-  do {                                                                    \
-    auto _status = expr;                                                  \
-    if (_status < 0) {                                                    \
-      SPDL_FAIL(fmt::format("{} ({})", msg, detail::to_string(_status))); \
-    } else if (_status > 0) {                                             \
-      SPDL_WARN(                                                          \
-          fmt::format("[NPP WARNING] ({})", detail::to_string(_status))); \
-    }                                                                     \
+#define CHECK_NPP(expr, msg)                                      \
+  do {                                                            \
+    auto _status = expr;                                          \
+    if (_status < 0) {                                            \
+      SPDL_FAIL(                                                  \
+          ::spdl::core::detail::format(                           \
+              "{} ({})", msg, detail::to_string(_status)));       \
+    } else if (_status > 0) {                                     \
+      SPDL_WARN(                                                  \
+          ::spdl::core::detail::format(                           \
+              "[NPP WARNING] ({})", detail::to_string(_status))); \
+    }                                                             \
   } while (0)

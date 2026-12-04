@@ -10,14 +10,13 @@
 
 #include <libspdl/core/rational_utils.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
-
-#include <fmt/format.h>
 
 #include <algorithm>
 #include <cassert>
@@ -891,7 +890,7 @@ static std::unique_ptr<Packets<media>> read_packets_header(ByteReader& r) {
   auto version = r.read<uint8_t>();
   if (version != SERIALIZATION_VERSION) {
     throw std::runtime_error(
-        fmt::format(
+        detail::format(
             "Unsupported serialization version: {}",
             static_cast<int>(version)));
   }

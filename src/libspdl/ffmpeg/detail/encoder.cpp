@@ -7,6 +7,7 @@
  */
 
 #include "libspdl/ffmpeg/detail/encoder.h"
+#include "libspdl/core/detail/format.h"
 
 #include <libspdl/core/generator.h>
 #include "libspdl/core/detail/logging.h"
@@ -15,10 +16,6 @@
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
-
-#include <fmt/core.h>
-#include <fmt/format.h>
-#include <fmt/ranges.h>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -47,7 +44,7 @@ std::string to_str(const AVPixelFormat* pix_fmts) {
     ret.emplace_back(av_get_pix_fmt_name(*pix_fmts));
     ++pix_fmts;
   }
-  return fmt::to_string(fmt::join(ret, ", "));
+  return detail::join(ret, ", ");
 }
 
 AVPixelFormat get_pix_fmt(
@@ -70,11 +67,12 @@ AVPixelFormat get_pix_fmt(
   if (override) {
     auto fmt = av_get_pix_fmt(override.value().c_str());
     if (fmt == AV_PIX_FMT_NONE) {
-      SPDL_FAIL(fmt::format("Unexpected pixel format: {}.", override.value()));
+      SPDL_FAIL(
+          detail::format("Unexpected pixel format: {}.", override.value()));
     }
     if (!is_pix_fmt_supported(fmt, pix_fmts)) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "`{}` does not support the pixel format `{}`. "
               "Supported values are {}",
               ctx->codec->name,
@@ -87,7 +85,7 @@ AVPixelFormat get_pix_fmt(
     return pix_fmts[0];
   }
   SPDL_FAIL(
-      fmt::format(
+      detail::format(
           "`{}` does not have a default pixel format. Please specify one.",
           ctx->codec->name));
 }
@@ -107,7 +105,7 @@ bool is_frame_rate_supported(AVRational rate, const AVRational* rates) {
 std::vector<std::string> to_str(const AVRational* rates) {
   std::vector<std::string> ret;
   for (; !(rates->num == 0 && rates->den == 0); ++rates) {
-    ret.push_back(fmt::format("{}/{}", rates->num, rates->den));
+    ret.push_back(detail::format("{}/{}", rates->num, rates->den));
   }
   return ret;
 }
@@ -134,7 +132,7 @@ AVRational get_frame_rate(
     const auto& rate = override.value();
     if (rate.num <= 0 || rate.den <= 0) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Frame rate must be positive finite. Found: {}/{}",
               rate.num,
               rate.den));
@@ -142,13 +140,13 @@ AVRational get_frame_rate(
     if (supported_framerates &&
         !is_frame_rate_supported(to_av(rate), supported_framerates)) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Codec `{}` does not support the frame rate `{}/{}`. "
               "Supported values are {}",
               ctx->codec->name,
               rate.num,
               rate.den,
-              fmt::join(to_str(supported_framerates), ", ")));
+              detail::join(to_str(supported_framerates), ", ")));
     }
     return to_av(rate);
   }
@@ -156,7 +154,7 @@ AVRational get_frame_rate(
     return supported_framerates[0];
   }
   SPDL_FAIL(
-      fmt::format(
+      detail::format(
           "Codec `{}` does not have a default frame rate. Please specify one.",
           ctx->codec->name));
 }
@@ -191,20 +189,22 @@ AVCodecContextPtr get_codec_context(
   if (encode_config.colorspace) {
     auto& name = encode_config.colorspace.value();
     int val = av_color_space_from_name(name.c_str());
-    CHECK_AVERROR_NUM(val, fmt::format("Unexpected color space: {}", name))
+    CHECK_AVERROR_NUM(val, detail::format("Unexpected color space: {}", name))
     ctx->colorspace = (AVColorSpace)val;
   }
   if (encode_config.color_primaries) {
     auto& name = encode_config.color_primaries.value();
     int val = av_color_primaries_from_name(name.c_str());
-    CHECK_AVERROR_NUM(val, fmt::format("Unexpected color primaries: {}", name))
+    CHECK_AVERROR_NUM(
+        val, detail::format("Unexpected color primaries: {}", name))
     ctx->color_primaries = (AVColorPrimaries)val;
   }
   if (encode_config.color_trc) {
     auto& name = encode_config.color_trc.value();
     int val = av_color_transfer_from_name(name.c_str());
     CHECK_AVERROR_NUM(
-        val, fmt::format("Unexpected color transfer characteristic: {}", name))
+        val,
+        detail::format("Unexpected color transfer characteristic: {}", name))
     ctx->color_trc = (AVColorTransferCharacteristic)val;
   }
 
@@ -252,15 +252,16 @@ AVSampleFormat get_sample_fmt(
   if (override) {
     auto fmt = av_get_sample_fmt(override.value().c_str());
     if (fmt == AV_SAMPLE_FMT_NONE) {
-      SPDL_FAIL(fmt::format("Unexpected sample format: {}", override.value()));
+      SPDL_FAIL(
+          detail::format("Unexpected sample format: {}", override.value()));
     }
     if (!is_sample_fmt_supported(fmt, sample_fmts)) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Codec `{}` does not support the sample format `{}`. Supported values are `{}`",
               ctx->codec->name,
               override.value(),
-              fmt::join(to_str(sample_fmts), ", ")));
+              detail::join(to_str(sample_fmts), ", ")));
     }
     return fmt;
   }
@@ -268,7 +269,7 @@ AVSampleFormat get_sample_fmt(
     return sample_fmts[0];
   }
   SPDL_FAIL(
-      fmt::format(
+      detail::format(
           "Codec `{}` does not have a default sample format. Please specify one.",
           ctx->codec->name));
 }
@@ -313,7 +314,7 @@ int get_sample_rate(
   if (ctx->codec->id == AV_CODEC_ID_ADPCM_G722) {
     if (override && *override != 16'000) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Codec `{}` does not support the sample rate `{}`. "
               "Supported values are 16000.",
               ctx->codec->name,
@@ -326,15 +327,16 @@ int get_sample_rate(
     auto rate = override.value();
     if (rate <= 0) {
       SPDL_FAIL(
-          fmt::format("Sample rate must be greater than 0. Found: {}", rate));
+          detail::format(
+              "Sample rate must be greater than 0. Found: {}", rate));
     }
     if (!is_sample_rate_supported(rate, supported_samplerates)) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Codec `{}` does not support the sample rate `{}`. Supported values are {}",
               ctx->codec->name,
               rate,
-              fmt::join(to_str(supported_samplerates), ", ")));
+              detail::join(to_str(supported_samplerates), ", ")));
     }
     return rate;
   }
@@ -342,7 +344,7 @@ int get_sample_rate(
     return supported_samplerates[0];
   }
   SPDL_FAIL(
-      fmt::format(
+      detail::format(
           "Codec `{}` does not have a default sample rate. Please specify one.",
           ctx->codec->name));
 }
@@ -395,11 +397,11 @@ void set_channels(AVCodecContext* ctx, int num_channels) {
     p++;
   }
   SPDL_FAIL(
-      fmt::format(
+      detail::format(
           "Codec `{}` does not support {} channels. Supported values are {}.",
           ctx->codec->name,
           num_channels,
-          fmt::join(to_str(ch_layouts), ", ")));
+          detail::join(to_str(ch_layouts), ", ")));
 }
 #else
 std::vector<std::string> to_str(const uint64_t* layouts) {
@@ -420,11 +422,11 @@ int64_t get_channel_layout(const AVCodec* codec, int num_channels) {
     }
   }
   SPDL_FAIL(
-      fmt::format(
+      detail::format(
           "Codec `{}` does not support {} channels. Supported values are {}",
           codec->name,
           num_channels,
-          fmt::join(to_str(codec->channel_layouts), ", ")));
+          detail::join(to_str(codec->channel_layouts), ", ")));
 }
 
 void set_channels(AVCodecContext* ctx, int num_channels) {
@@ -532,14 +534,14 @@ const std::string parse_unmatch(AVCodecContext* c, AVFrame* f) {
     case AVMEDIA_TYPE_VIDEO: {
       if (c->pix_fmt != f->format) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "pix_fmt ({} != {})",
                 av_get_pix_fmt_name(c->pix_fmt),
                 av_get_pix_fmt_name((AVPixelFormat)f->format)));
       }
       if (c->width != f->width || c->height != f->height) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "video_size ({}x{} != {}x{})",
                 c->width,
                 c->height,
@@ -551,30 +553,31 @@ const std::string parse_unmatch(AVCodecContext* c, AVFrame* f) {
     case AVMEDIA_TYPE_AUDIO: {
       if (c->sample_fmt != f->format) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "sample_fmt ({} != {})",
                 av_get_sample_fmt_name(c->sample_fmt),
                 av_get_sample_fmt_name((AVSampleFormat)f->format)));
       }
       if (c->sample_rate != f->sample_rate) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "sample_rate ({} != {})", c->sample_rate, f->sample_rate));
       }
       if (c->frame_size != f->nb_samples) {
         parts.emplace_back(
-            fmt::format("frame_size ({} != {})", c->frame_size, f->nb_samples));
+            detail::format(
+                "frame_size ({} != {})", c->frame_size, f->nb_samples));
       }
       if (GET_NUM_CHANNELS(c) != GET_NUM_CHANNELS(f)) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "num_channels ({} != {})",
                 GET_NUM_CHANNELS(c),
                 GET_NUM_CHANNELS(f)));
       }
       if (GET_LAYOUT(c) != GET_LAYOUT(f)) {
         parts.emplace_back(
-            fmt::format(
+            detail::format(
                 "channel_layout ({} != {})",
                 GET_CHANNEL_LAYOUT_STRING(c),
                 GET_CHANNEL_LAYOUT_STRING(f)));
@@ -585,8 +588,8 @@ const std::string parse_unmatch(AVCodecContext* c, AVFrame* f) {
   }
 
   if (parts.size()) {
-    return fmt::format(
-        "The following arguments do not match: {}", fmt::join(parts, ", "));
+    return detail::format(
+        "The following arguments do not match: {}", detail::join(parts, ", "));
   }
   return {};
 }
@@ -602,7 +605,7 @@ Generator<AVPacketPtr> _encode(
     ret = avcodec_send_frame(codec_ctx, f);
     CHECK_AVERROR_NUM(
         ret,
-        fmt::format(
+        detail::format(
             "Failed to send frame to encode context. {}",
             parse_unmatch(codec_ctx, f)))
     while (ret >= 0) {

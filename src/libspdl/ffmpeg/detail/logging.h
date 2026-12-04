@@ -8,9 +8,8 @@
 
 #pragma once
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
-
-#include <fmt/format.h>
 
 extern "C" {
 #include <libavutil/attributes.h>
@@ -28,12 +27,15 @@ av_always_inline std::string av_err2string(int errnum) {
 }
 } // namespace
 
+inline std::string av_error(int errnum, std::string_view msg) {
+  return detail::format("{} ({})", msg, av_err2string(errnum));
+}
+
 template <typename... Args>
-inline std::string av_error(int errnum, std::string_view tmp, Args&&... args) {
-  return fmt::format(
-      "{} ({})",
-      fmt::vformat(tmp, fmt::make_format_args(std::forward<Args>(args)...)),
-      av_err2string(errnum));
+  requires(sizeof...(Args) > 0)
+inline std::string
+av_error(int errnum, format_string<Args...> fmt, Args&&... args) {
+  return av_error(errnum, detail::format(fmt, std::forward<Args>(args)...));
 }
 } // namespace spdl::core::detail
 

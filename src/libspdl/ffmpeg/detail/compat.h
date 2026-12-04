@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include <fmt/format.h>
+#include "libspdl/core/detail/format.h"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -35,12 +35,12 @@ extern "C" {
 
 #endif
 
-#define GET_CHANNEL_LAYOUT_STRING(x)                \
-  [&]() -> std::string {                            \
-    if (GET_LAYOUT(x)) {                            \
-      return fmt::format("{:#x}", GET_LAYOUT(x));   \
-    }                                               \
-    return fmt::format("{}c", GET_NUM_CHANNELS(x)); \
+#define GET_CHANNEL_LAYOUT_STRING(x)                                 \
+  [&]() -> std::string {                                             \
+    if (GET_LAYOUT(x)) {                                             \
+      return ::spdl::core::detail::format("{:#x}", GET_LAYOUT(x));   \
+    }                                                                \
+    return ::spdl::core::detail::format("{}c", GET_NUM_CHANNELS(x)); \
   }()
 
 // https://github.com/FFmpeg/FFmpeg/blob/4e6debe1df7d53f3f59b37449b82265d5c08a172/doc/APIchanges#L252-L260

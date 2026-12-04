@@ -10,6 +10,7 @@
 
 #include <libspdl/core/rational_utils.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 
@@ -17,7 +18,6 @@
 #include "libspdl/cuda/nvdec/detail/decoder.h"
 #include "libspdl/cuda/nvdec/detail/utils.h"
 
-#include <fmt/format.h>
 #include <glog/logging.h>
 
 #include <sys/types.h>
@@ -220,7 +220,7 @@ inline void warn_if_error(CUvideodecoder decoder, int picture_index) {
   }
   if (CUDA_SUCCESS == result) {
     if (status.decodeStatus > cuvidDecodeStatus_Success) {
-      VLOG(9) << fmt::format(
+      VLOG(9) << core::detail::format(
           "{} (error code: {})",
           get_desc(status.decodeStatus),
           int(status.decodeStatus));
@@ -248,7 +248,7 @@ void NvDecDecoderCore::release_device_resources_in_context() noexcept {
   if (cu_ctx_) {
     const CUresult status = push_current_(cu_ctx_);
     if (status != CUDA_SUCCESS) {
-      LOG(WARNING) << fmt::format(
+      LOG(WARNING) << core::detail::format(
           "Failed to make the NVDEC context current during resource cleanup "
           "({}: {}); abandoning device resources to avoid cleanup under the wrong "
           "context",
@@ -263,7 +263,7 @@ void NvDecDecoderCore::release_device_resources_in_context() noexcept {
     CUcontext popped_context = nullptr;
     const CUresult status = cuCtxPopCurrent(&popped_context);
     if (status != CUDA_SUCCESS) {
-      LOG(WARNING) << fmt::format(
+      LOG(WARNING) << core::detail::format(
           "Failed to restore the CUDA context after NVDEC resource cleanup "
           "({}: {})",
           get_error_name(status),
@@ -308,30 +308,38 @@ void NvDecDecoderCore::init_decoder(
     int tgt_h) {
   if (auto tb = codec.get_time_base(); tb.num <= 0 || tb.den <= 0) {
     SPDL_FAIL_INTERNAL(
-        fmt::format("Invalid time base was found: {}/{}", tb.num, tb.den));
+        core::detail::format(
+            "Invalid time base was found: {}/{}", tb.num, tb.den));
   }
   if (crop.left < 0) {
     SPDL_FAIL(
-        fmt::format("crop_left must be non-negative. Found: {}", crop.left));
+        core::detail::format(
+            "crop_left must be non-negative. Found: {}", crop.left));
   }
   if (crop.top < 0) {
     SPDL_FAIL(
-        fmt::format("crop_top must be non-negative. Found: {}", crop.top));
+        core::detail::format(
+            "crop_top must be non-negative. Found: {}", crop.top));
   }
   if (crop.right < 0) {
     SPDL_FAIL(
-        fmt::format("crop_right must be non-negative. Found: {}", crop.right));
+        core::detail::format(
+            "crop_right must be non-negative. Found: {}", crop.right));
   }
   if (crop.bottom < 0) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "crop_bottom must be non-negative. Found: {}", crop.bottom));
   }
   if (tgt_w > 0 && tgt_w % 2) {
-    SPDL_FAIL(fmt::format("target_width must be positive. Found: {}", tgt_w));
+    SPDL_FAIL(
+        core::detail::format(
+            "target_width must be positive. Found: {}", tgt_w));
   }
   if (tgt_h > 0 && tgt_h % 2) {
-    SPDL_FAIL(fmt::format("target_height must be positive. Found: {}", tgt_h));
+    SPDL_FAIL(
+        core::detail::format(
+            "target_height must be positive. Found: {}", tgt_h));
   }
   const bool switching_device =
       device_config_.device_index != device_config.device_index;
@@ -359,7 +367,7 @@ void NvDecDecoderCore::init_decoder(
           if (status == CUDA_SUCCESS) {
             release_device_resources();
           } else {
-            LOG(WARNING) << fmt::format(
+            LOG(WARNING) << core::detail::format(
                 "Failed to make the replacement NVDEC context current during "
                 "initialization rollback ({}: {}); abandoning device resources",
                 get_error_name(status),
@@ -372,7 +380,7 @@ void NvDecDecoderCore::init_decoder(
         cu_ctx_ = nullptr;
         const CUresult status = cuCtxSetCurrent(calling_ctx);
         if (status != CUDA_SUCCESS) {
-          LOG(WARNING) << fmt::format(
+          LOG(WARNING) << core::detail::format(
               "Failed to restore the CUDA context after NVDEC initialization "
               "failed ({}: {})",
               get_error_name(status),
@@ -403,7 +411,8 @@ void NvDecDecoderCore::init_decoder(
     new_device_state_installed = true;
   }
   if (codec.get_codec_id() == spdl::core::CodecID::Unknown) {
-    SPDL_FAIL(fmt::format("Unsupported codec ID: {}", codec.get_name()));
+    SPDL_FAIL(
+        core::detail::format("Unsupported codec ID: {}", codec.get_name()));
   }
   auto cdc = convert_codec_id(codec.get_codec_id());
   if (!parser_ || codec_ != cdc) {
@@ -474,7 +483,7 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
 
   if (output_fmt != cudaVideoSurfaceFormat_NV12) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "Only NV12 output is supported. Found: {}",
             get_surface_format_name(output_fmt)));
   }
@@ -652,7 +661,7 @@ int NvDecDecoderCore::handle_display_picture(CUVIDPARSERDISPINFO* disp_info) {
 
   auto pts = to_rational(disp_info->timestamp, timebase_);
 
-  VLOG(9) << fmt::format(
+  VLOG(9) << core::detail::format(
       " --- Frame  PTS={:.3f} ({})", to_double(pts), disp_info->timestamp);
 
   if (time_window_) {
@@ -669,11 +678,11 @@ int NvDecDecoderCore::handle_display_picture(CUVIDPARSERDISPINFO* disp_info) {
   auto width = decoder_param_.ulTargetWidth;
   auto height = decoder_param_.ulTargetHeight;
 
-  VLOG(9) << fmt::format("{} x {}", width, height);
+  VLOG(9) << core::detail::format("{} x {}", width, height);
 
   if (decoder_param_.OutputFormat != cudaVideoSurfaceFormat_NV12) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "Only NV12 is supported. Found: {}",
             get_surface_format_name(decoder_param_.OutputFormat)));
   }
@@ -747,7 +756,7 @@ int NvDecDecoderCore::handle_sei_msg(CUVIDSEIMESSAGEINFO*) {
 void NvDecDecoderCore::decode_packet(
     const spdl::core::RawPacketData& pkt,
     unsigned long flags) {
-  VLOG(9) << fmt::format("pkt.pts {}:", pkt.pts);
+  VLOG(9) << core::detail::format("pkt.pts {}:", pkt.pts);
   switch (codec_id_) {
     case spdl::core::CodecID::MPEG4: {
       // TODO: Add special handling par

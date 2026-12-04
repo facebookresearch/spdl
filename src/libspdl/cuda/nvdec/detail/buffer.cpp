@@ -7,14 +7,13 @@
  */
 
 #include "libspdl/cuda/nvdec/detail/buffer.h"
+#include "libspdl/core/detail/format.h"
 
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/color_conversion.h"
 #include "libspdl/cuda/detail/utils.h"
 
 #include <cuda.h>
-
-#include <fmt/format.h>
 
 namespace spdl::cuda::detail {
 namespace {
@@ -149,7 +148,7 @@ void FrameBuffer::push(void* src_ptr, size_t pitch) {
 
 CUDABufferPtr FrameBuffer::pop() {
   if (queue_.empty()) {
-    SPDL_FAIL_INTERNAL(fmt::format("There is no buffer available."));
+    SPDL_FAIL_INTERNAL(core::detail::format("There is no buffer available."));
   }
   CUDABufferPtr ret = std::move(queue_.front());
   queue_.pop_front();

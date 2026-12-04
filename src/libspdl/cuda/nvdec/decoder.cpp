@@ -8,12 +8,11 @@
 
 #include <libspdl/cuda/nvdec/decoder.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 
 #include "libspdl/cuda/nvdec/detail/decoder.h"
-
-#include <fmt/format.h>
 
 // Macro for hiding argument names if not using this module.
 // So as to workaround -Werror=unused-variable
@@ -33,33 +32,39 @@ void validate_nvdec_params(
     int height) {
   if (cuda_device_index < 0) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "cuda_device_index must be non-negative. Found: {}",
             cuda_device_index));
   }
   if (crop.left < 0) {
     SPDL_FAIL(
-        fmt::format("crop.left must be non-negative. Found: {}", crop.left));
+        core::detail::format(
+            "crop.left must be non-negative. Found: {}", crop.left));
   }
   if (crop.top < 0) {
     SPDL_FAIL(
-        fmt::format("crop.top must be non-negative. Found: {}", crop.top));
+        core::detail::format(
+            "crop.top must be non-negative. Found: {}", crop.top));
   }
   if (crop.right < 0) {
     SPDL_FAIL(
-        fmt::format("crop.right must be non-negative. Found: {}", crop.right));
+        core::detail::format(
+            "crop.right must be non-negative. Found: {}", crop.right));
   }
   if (crop.bottom < 0) {
     SPDL_FAIL(
-        fmt::format(
+        core::detail::format(
             "crop.bottom must be non-negative. Found: {}", crop.bottom));
   }
   if (width > 0 && width % 2) {
-    SPDL_FAIL(fmt::format("width must be positive and even. Found: {}", width));
+    SPDL_FAIL(
+        core::detail::format(
+            "width must be positive and even. Found: {}", width));
   }
   if (height > 0 && height % 2) {
     SPDL_FAIL(
-        fmt::format("height must be positive and even. Found: {}", height));
+        core::detail::format(
+            "height must be positive and even. Found: {}", height));
   }
 }
 } // namespace

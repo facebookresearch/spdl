@@ -7,6 +7,7 @@
  */
 
 #include "libspdl/ffmpeg/detail/demuxer.h"
+#include "libspdl/core/detail/format.h"
 
 #include <libspdl/core/rational_utils.h>
 
@@ -15,8 +16,6 @@
 #include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
-
-#include <fmt/format.h>
 
 #include <set>
 
@@ -30,7 +29,7 @@ void init_fmt_ctx(AVFormatContext* fmt_ctx) {
   TRACE_EVENT("demuxing", "avformat_find_stream_info");
   CHECK_AVERROR(
       avformat_find_stream_info(fmt_ctx, nullptr),
-      fmt::format("Failed to find stream information: {}.", fmt_ctx->url))
+      detail::format("Failed to find stream information: {}.", fmt_ctx->url))
 
   // Disable all the non-media streams
   for (int i = 0; i < (int)fmt_ctx->nb_streams; ++i) {
@@ -48,7 +47,7 @@ void enable_for_stream(AVFormatContext* fmt_ctx, const std::set<int>& indices) {
   for (auto i : indices) {
     if (i < 0 || (int)fmt_ctx->nb_streams <= i) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Stream index must be in range of [0, {}). Found: {}",
               fmt_ctx->nb_streams,
               i));
@@ -56,7 +55,7 @@ void enable_for_stream(AVFormatContext* fmt_ctx, const std::set<int>& indices) {
     auto t = fmt_ctx->streams[i]->codecpar->codec_type;
     if (!(t == AVMEDIA_TYPE_AUDIO || t == AVMEDIA_TYPE_VIDEO)) {
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Only audio/video streams are supported. Stream index {} is {}.",
               i,
               av_get_media_type_string(t)));
@@ -116,7 +115,7 @@ int DemuxerImpl::get_default_stream_index() const {
   }();
   int i = av_find_best_stream(fmt_ctx_, t, -1, -1, nullptr, 0);
   CHECK_AVERROR_NUM(
-      i, fmt::format("Failed to find an audio stream in {}", fmt_ctx_->url))
+      i, detail::format("Failed to find an audio stream in {}", fmt_ctx_->url))
   return i;
 }
 
@@ -153,7 +152,7 @@ int DemuxerImpl::get_default_stream_index(MediaType media) const {
   }
   if (idx < 0) {
     SPDL_FAIL(
-        fmt::format(
+        detail::format(
             "No {} stream was found in {}.",
             av_get_media_type_string(type),
             fmt_ctx_->url));
@@ -189,7 +188,8 @@ Generator<AVPacketPtr> DemuxerImpl::demux(
     }
     if (errnum < 0 && errnum != AVERROR_EOF) {
       CHECK_AVERROR_NUM(
-          errnum, fmt::format("Failed to read a packet. ({})", fmt_ctx_->url))
+          errnum,
+          detail::format("Failed to read a packet. ({})", fmt_ctx_->url))
     }
     if (errnum == AVERROR_EOF) {
       break;
@@ -224,7 +224,7 @@ Generator<AVPacketPtr> DemuxerImpl::demux(
                   stream_index,
                   dts_seek_target,
                   AVSEEK_FLAG_BACKWARD),
-              "Failed to seek to DTS-based timestamp {} [{}/{}}]",
+              "Failed to seek to DTS-based timestamp {} [{}/{}]",
               dts_seek_target,
               tb.den,
               tb.num);
@@ -345,7 +345,7 @@ mk_packets(AVStream* stream, const char* src, std::vector<AVPacketPtr>&& pkts) {
     default:;
   }
   SPDL_FAIL(
-      fmt::format(
+      detail::format(
           "Unexpected media type was provided: {}",
           av_get_media_type_string(stream->codecpar->codec_type)));
 }

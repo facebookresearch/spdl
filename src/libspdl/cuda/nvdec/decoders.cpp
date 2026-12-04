@@ -10,6 +10,7 @@
 
 #include <libspdl/core/rational_utils.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/event.h"
@@ -18,8 +19,6 @@
 #include "libspdl/cuda/nvdec/detail/job.h"
 #include "libspdl/cuda/nvdec/detail/lane.h"
 #include "libspdl/cuda/nvdec/detail/utils.h"
-
-#include <fmt/format.h>
 
 #include <charconv>
 #include <condition_variable>
@@ -49,7 +48,7 @@ void check_crop_and_scale(
   const auto& c = options.crop;
   if (c.left < 0 || c.top < 0 || c.right < 0 || c.bottom < 0) {
     throw std::invalid_argument(
-        fmt::format(
+        core::detail::format(
             "The crop must be non-negative. Found: left={}, top={}, right={}, "
             "bottom={}",
             c.left,
@@ -59,7 +58,7 @@ void check_crop_and_scale(
   }
   if ((size_t)c.left + c.right >= width || (size_t)c.top + c.bottom >= height) {
     throw std::invalid_argument(
-        fmt::format(
+        core::detail::format(
             "The crop (left={}, top={}, right={}, bottom={}) leaves no pixels "
             "of the {}x{} frame.",
             c.left,
@@ -74,7 +73,7 @@ void check_crop_and_scale(
         std::pair{"scale_height", options.scale_height}}) {
     if (v != -1 && (v <= 0 || v % 2)) {
       throw std::invalid_argument(
-          fmt::format(
+          core::detail::format(
               "`{}` must be positive and even, or -1. Found: {}", name, v));
     }
   }
@@ -135,7 +134,7 @@ void check_packets(const spdl::core::VideoPackets& packets) {
     case spdl::core::CodecID::Unknown:
     case spdl::core::CodecID::MPEG4:
       throw NvDecUnsupportedStreamError(
-          fmt::format(
+          core::detail::format(
               "NVDEC decoding of codec \"{}\" is not supported.",
               packets.codec->get_name()));
   }
@@ -150,7 +149,7 @@ void check_packets(const spdl::core::VideoPackets& packets) {
   if (auto pkt = *it;
       !is_annex_b(std::string_view{(const char*)pkt.data, (size_t)pkt.size})) {
     throw std::invalid_argument(
-        fmt::format(
+        core::detail::format(
             "The {0} packets are not in Annex B format. Demux them with "
             "`bsf=\"{0}_mp4toannexb\"`.",
             packets.codec->get_name()));
@@ -299,7 +298,8 @@ class CudaDecodersImpl {
     for (const auto& [w, h] : options_.size_buckets) {
       if (w <= 0 || h <= 0) {
         throw std::invalid_argument(
-            fmt::format("Size buckets must be positive. Found: {}x{}", w, h));
+            core::detail::format(
+                "Size buckets must be positive. Found: {}x{}", w, h));
       }
     }
   }

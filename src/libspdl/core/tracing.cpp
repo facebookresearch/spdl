@@ -8,10 +8,10 @@
 
 #include <libspdl/core/tracing.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 
-#include <fmt/format.h>
 #include <glog/logging.h>
 
 #include <memory>
@@ -111,7 +111,7 @@ void trace_counter(int _(i), Number _(val)) {
     _CASE(7)
     default:
       SPDL_FAIL(
-          fmt::format(
+          detail::format(
               "Counter {} is not supported. The valid value range is [0, 7].",
               i));
   }
