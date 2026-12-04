@@ -18,7 +18,6 @@ if (SPDL_BUILD_PYTHON_BINDING)
 endif()
 
 set(deps
-  ${SPDL_FMT_DEPS}
   glog::glog
   CUDA::cudart
   CUDA::cuda_driver

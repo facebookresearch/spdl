@@ -79,7 +79,7 @@ foreach(version 9 8 7 6 5 4)
     add_executable("${target}" ${test_sources})
     target_link_libraries("${target}" PRIVATE
       "spdl_ffmpeg${version}" "ffmpeg${version}"
-      GTest::gtest_main ${SPDL_FMT_DEPS} glog::glog
+      GTest::gtest_main glog::glog
       )
     target_compile_definitions("${target}" PRIVATE
       "TEST_DATA_DIR=\"${test_data_dir}\""

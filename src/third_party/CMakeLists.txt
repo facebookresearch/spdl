@@ -20,7 +20,6 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 # the following disables the export.
 set(CMAKE_EXPORT_NO_PACKAGE_REGISTRY true)
 
-add_subdirectory(fmt)
 add_subdirectory(glog)
 add_subdirectory(zlib)
 add_subdirectory(libdeflate)
