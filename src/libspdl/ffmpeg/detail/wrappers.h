@@ -10,6 +10,7 @@
 
 #include <libspdl/core/types.h>
 
+#include <concepts>
 #include <memory>
 #include <utility>
 
@@ -140,6 +141,7 @@ OptionDict parse_dict(const AVDictionary* metadata);
 // pointer. As they are re-allocated by FFmpeg functions.
 // Examples are AVDictionary and AVFilterInOut.
 template <typename T, auto DeleteFunc>
+  requires std::same_as<decltype(DeleteFunc), void (*)(T**)>
 class DPtr {
   T* p = nullptr;
 
