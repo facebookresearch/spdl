@@ -38,7 +38,7 @@ set(name _spdl_cuda)
 message(STATUS "Building ${name}")
 
 set(defs "-DSPDL_CUDA_EXT_NAME=${name}")
-set(deps fmt::fmt glog::glog spdl_core spdl_fused_external)
+set(deps ${SPDL_FMT_DEPS} glog::glog spdl_core spdl_fused_external)
 if (SPDL_USE_CUDA)
   list(APPEND deps spdl_cuda)
 endif()
