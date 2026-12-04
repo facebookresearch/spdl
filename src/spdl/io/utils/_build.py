@@ -5,7 +5,8 @@
 # LICENSE file in the root directory of this source tree.
 
 
-from spdl.io.lib import _libspdl_cuda
+# Each function imports `_spdl_core` when called, so that importing this
+# module loads no extension.
 
 __all__ = [
     "built_with_cuda",
@@ -17,37 +18,37 @@ __all__ = [
 def built_with_cuda() -> bool:
     """Check if SPDL is compiled with CUDA support.
 
+    It loads neither the CUDA extension nor the CUDA runtime.
+
     Returns:
-        True if SPDL is compiled with CUDA support and
-        the related libraries are properly loaded.
+        True if SPDL is compiled with CUDA support.
     """
-    try:
-        return _libspdl_cuda.built_with_cuda()
-    except Exception:
-        return False
+    from spdl.io.lib import _spdl_core
+
+    return _spdl_core.built_with_cuda()
 
 
 def built_with_nvcodec() -> bool:
     """Check if SPDL is compiled with NVCODEC support.
 
+    It loads neither the CUDA extension nor the CUDA runtime.
+
     Returns:
-        True if SPDL is compiled with NVCODEC support and
-        the related libraries are properly loaded.
+        True if SPDL is compiled with NVCODEC support.
     """
-    try:
-        return _libspdl_cuda.built_with_nvcodec()
-    except Exception:
-        return False
+    from spdl.io.lib import _spdl_core
+
+    return _spdl_core.built_with_nvcodec()
 
 
 def built_with_nvjpeg() -> bool:
     """Check if SPDL is compiled with NVJPEG support.
 
+    It loads neither the CUDA extension nor the CUDA runtime.
+
     Returns:
-        True if SPDL is compiled with NVJPEG support and
-        the related libraries are properly loaded.
+        True if SPDL is compiled with NVJPEG support.
     """
-    try:
-        return _libspdl_cuda.built_with_nvjpeg()
-    except Exception:
-        return False
+    from spdl.io.lib import _spdl_core
+
+    return _spdl_core.built_with_nvjpeg()

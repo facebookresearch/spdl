@@ -18,6 +18,7 @@ message(STATUS "########################################")
 set(src
   register.cpp
   buffer.cpp
+  build.cpp
   codec.cpp
   future.cpp
   logging.cpp

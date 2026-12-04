@@ -23,5 +23,6 @@ NB_MODULE(_spdl_core, m) {
   spdl::core::ext::register_codecs(m);
   spdl::core::ext::register_packets(m);
   spdl::core::ext::register_futures(m);
+  spdl::core::ext::register_build_info(m);
 }
 } // namespace
