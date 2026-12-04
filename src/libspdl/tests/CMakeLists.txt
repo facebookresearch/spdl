@@ -54,6 +54,7 @@ add_custom_command(
 add_custom_target(libspdl_test_data DEPENDS ${test_data})
 
 set(test_sources
+  async_decoders_test.cpp
   buffer_test.cpp
   bytes_test.cpp
   codec_test.cpp
