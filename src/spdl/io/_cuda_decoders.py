@@ -30,13 +30,24 @@ if TYPE_CHECKING:
 PixFmt = Literal["nv12", "rgb", "bgr"]
 
 
-def _indices(frame_indices: Sequence[int] | None) -> list[int]:
-    """The native form of ``frame_indices``, where an empty list means all."""
-    if frame_indices is None:
-        return []
-    if len(frame_indices) == 0:
+def _options(
+    pix_fmt: str,
+    frame_indices: Sequence[int] | None,
+    crop: tuple[int, int, int, int],
+    scale_width: int,
+    scale_height: int,
+) -> Any:
+    """The native per-clip options. Raises ``ValueError`` for invalid ones the
+    native side cannot represent."""
+    if frame_indices is not None and len(frame_indices) == 0:
         raise ValueError("`frame_indices` must not be empty. Pass `None` for all.")
-    return list(frame_indices)
+    return _libspdl_cuda._CudaDecodeOptions(  # type: ignore[attr-defined]
+        pix_fmt,
+        [] if frame_indices is None else list(frame_indices),
+        crop,
+        scale_width,
+        scale_height,
+    )
 
 
 class CudaDecoders:
@@ -224,14 +235,14 @@ class CudaDecoders:
         default stream (the default of :py:func:`cuda_config`), it is the one of
         the thread that receives the result.
         """
-        return self._native.decode(
-            packets,
+        options = _options(
             pix_fmt,
-            _indices(frame_indices),
+            frame_indices,
             (crop_left, crop_top, crop_right, crop_bottom),
             scale_width,
             scale_height,
         )
+        return self._native.decode(packets, options)
 
     def decode_future(
         self,
@@ -269,15 +280,14 @@ class CudaDecoders:
             fails only its own future. The result is ordered like that of
             :py:meth:`decode`.
         """
-        return self._native.decode_future(
-            packets,
+        options = _options(
             pix_fmt,
-            None,
-            _indices(frame_indices),
+            frame_indices,
             (crop_left, crop_top, crop_right, crop_bottom),
             scale_width,
             scale_height,
         )
+        return self._native.decode_future(packets, options, None)
 
     def decode_async(
         self,
@@ -315,12 +325,15 @@ class CudaDecoders:
         Returns:
             An awaitable future of the decoded frames.
         """
-        indices = _indices(frame_indices)
-        crop = (crop_left, crop_top, crop_right, crop_bottom)
+        options = _options(
+            pix_fmt,
+            frame_indices,
+            (crop_left, crop_top, crop_right, crop_bottom),
+            scale_width,
+            scale_height,
+        )
         return self._loops.submit(
-            lambda queue: self._native.decode_future(
-                packets, pix_fmt, queue, indices, crop, scale_width, scale_height
-            )
+            lambda queue: self._native.decode_future(packets, options, queue)
         )
 
     def supports(self, codec: VideoCodec) -> bool:

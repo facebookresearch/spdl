@@ -581,9 +581,10 @@ class TestCudaDecoders(unittest.TestCase):
             # The completion queue of an event loop that does not run, so that
             # the test drains it.
             queue = decoders._loops.get(loop).queue
-            future = decoders._native.decode_future(
-                self._demux(0), "nv12", queue, [], (0, 0, 0, 0), -1, -1
+            options = spdl.io._cuda_decoders._options(
+                "nv12", None, (0, 0, 0, 0), -1, -1
             )
+            future = decoders._native.decode_future(self._demux(0), options, queue)
             first = future.result()
             drained = []
             deadline = time.monotonic() + 60
