@@ -16,6 +16,11 @@
 
 namespace spdl::rocm {
 
+/// Directories to search for rocDecode (`librocdecode.so.1`) first, e.g. the
+/// copy that ROCm's Python packages ship. Must be called before the first
+/// decode to take effect.
+void set_rocdecode_search_dirs(std::vector<std::string> dirs);
+
 /// Directories to search for libva and libva-drm before the system's library
 /// path, e.g. the copies that ROCm's Python packages ship. Must be called
 /// before the first decode to take effect.
