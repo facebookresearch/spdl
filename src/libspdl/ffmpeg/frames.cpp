@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <iterator>
 
 extern "C" {
 #include <libavutil/frame.h>
@@ -274,7 +275,7 @@ template <MediaType media>
 VideoFramesPtr Frames<media>::slice(const std::vector<int64_t>& index) const
   requires VideoMedia<media>
 {
-  const auto numel = (int)frames_.size();
+  const auto numel = std::ssize(frames_);
   for (const auto& i : index) {
     if (i >= numel || i < -numel) {
       throw std::out_of_range(
@@ -298,7 +299,7 @@ template <MediaType media>
 ImageFramesPtr Frames<media>::slice(int64_t i) const
   requires VideoMedia<media>
 {
-  const auto numel = (int)frames_.size();
+  const auto numel = std::ssize(frames_);
   if (i >= numel || i < -numel) {
     throw std::out_of_range(
         fmt::format("Index {} is outside of [0, {})", i, numel));
