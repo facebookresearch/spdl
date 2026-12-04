@@ -20,6 +20,7 @@ namespace spdl::core {
 
 namespace detail {
 template <MediaType media>
+  requires TemporalMedia<media>
 class EncoderImpl;
 }
 
@@ -30,6 +31,7 @@ class EncoderImpl;
 ///
 /// @tparam media The media type (Audio or Video).
 template <MediaType media>
+  requires TemporalMedia<media>
 class Encoder {
   std::unique_ptr<detail::EncoderImpl<media>> pImpl_;
 

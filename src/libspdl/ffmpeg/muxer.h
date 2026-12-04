@@ -59,6 +59,7 @@ class Muxer {
   /// @param encoder_config Optional encoder-specific options.
   /// @return Encoder instance for the new stream.
   template <MediaType media>
+    requires TemporalMedia<media>
   EncoderPtr<media> add_encode_stream(
       const EncodeConfigBase<media>& codec_config,
       const std::optional<std::string>& encoder,
@@ -69,6 +70,7 @@ class Muxer {
   /// @tparam media Media type (Audio or Video).
   /// @param codec Codec information from the source.
   template <MediaType media>
+    requires TemporalMedia<media>
   void add_remux_stream(const Codec<media>& codec);
 
   /// Open the muxer for writing.
@@ -82,6 +84,7 @@ class Muxer {
   /// @param i Stream index.
   /// @param packets Packets to write.
   template <MediaType media>
+    requires TemporalMedia<media>
   void write(int i, Packets<media>& packets);
 
   /// Flush any buffered packets.

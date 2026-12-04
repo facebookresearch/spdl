@@ -31,12 +31,14 @@ class MuxerImpl {
 
  public:
   template <MediaType media>
+    requires TemporalMedia<media>
   EncoderImplPtr<media> add_encode_stream(
       const EncodeConfigBase<media>& codec_config,
       const std::optional<std::string>& encoder,
       const std::optional<OptionDict>& encoder_config);
 
   template <MediaType media>
+    requires TemporalMedia<media>
   void add_remux_stream(const Codec<media>& codec);
 
   void open(const std::optional<OptionDict>& muxer_config);
