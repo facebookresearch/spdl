@@ -1,0 +1,438 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the BSD-style license found in the
+# LICENSE file in the root directory of this source tree.
+
+import asyncio
+import sys
+import threading
+import time
+import unittest
+from typing import Literal
+
+import spdl.io
+import spdl.io.utils
+import torch
+
+from ..fixture import FFMPEG_CLI, get_sample, load_ref_video, SrcInfo
+
+if not spdl.io.utils.built_with_nvcodec():
+    raise unittest.SkipTest("SPDL is not compiled with NVCODEC support")
+
+DEFAULT_CUDA = 0
+
+# (encoder, size, extension, bsf)
+_CLIPS = [
+    ("libx264", "320x240", "mp4", "h264_mp4toannexb"),
+    ("libx265", "320x240", "mp4", "hevc_mp4toannexb"),
+    ("libx264", "640x480", "mp4", "h264_mp4toannexb"),
+    ("libvpx-vp9", "480x272", "webm", None),
+    ("libx264", "240x320", "mp4", "h264_mp4toannexb"),
+]
+
+
+def _make_clip(encoder: str, size: str, ext: str) -> SrcInfo:
+    return get_sample(
+        f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size={size},format=yuv420p "
+        f"-c:v {encoder} -t 1 sample.{ext}"
+    )
+
+
+def _num_frames(buffer: spdl.io.CUDABuffer) -> int:
+    return buffer.__cuda_array_interface__["shape"][0]
+
+
+def _cuda_config() -> spdl.io.CUDAConfig:
+    return spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+
+
+def _reference_nv12(packets: spdl.io.VideoPackets) -> torch.Tensor:
+    """NV12 frames decoded by a fresh `NvDecDecoder`."""
+    assert packets.codec is not None
+    decoder = spdl.io.nvdec_decoder(_cuda_config(), packets.codec, use_cache=False)
+    return spdl.io.to_torch(decoder.decode_packets(packets)).cpu()
+
+
+async def submit_one(
+    decoders: spdl.io.CudaDecoders, packets: spdl.io.VideoPackets
+) -> None:
+    await decoders.decode_async(packets)
+
+
+class _LoopWithoutAddReader(asyncio.SelectorEventLoop):
+    """Like the proactor loop of Windows, which has no add_reader."""
+
+    def add_reader(self, *args: object, **kwargs: object) -> None:
+        raise NotImplementedError
+
+
+class TestCudaDecoders(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.srcs = [_make_clip(enc, size, ext) for enc, size, ext, _ in _CLIPS]
+
+    def _demux(self, i: int) -> spdl.io.VideoPackets:
+        return spdl.io.demux_video(self.srcs[i].path, bsf=_CLIPS[i][3])
+
+    def test_nv12_matches_nvdec_decoder(self) -> None:
+        """Mixed codecs and sizes, on shared decoders, match fresh decoders bit for bit."""
+        order = [0, 1, 2, 3, 4, 0, 2, 1, 3, 4]
+        refs = [_reference_nv12(self._demux(i)) for i in order]
+
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=2) as decoders:
+            futures = [decoders.decode_future(self._demux(i)) for i in order]
+            hyps = [spdl.io.to_torch(f.result()).cpu() for f in futures]
+            stats = decoders.stats()
+
+        for hyp, ref in zip(hyps, refs, strict=True):
+            torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+        self.assertEqual(stats.clips, len(order))
+        self.assertEqual(stats.failed, 0)
+        # Each lane creates at most one decoder per codec.
+        self.assertLessEqual(stats.misses, 2 * 3)
+        self.assertGreater(stats.hits, 0)
+
+    def test_rgb_matches_decode_packets_nvdec(self) -> None:
+        """RGB and BGR are chosen per clip and match `decode_packets_nvdec`."""
+        cfg = _cuda_config()
+        with spdl.io.cuda_decoders(cfg) as decoders:
+            pix_fmts: list[Literal["nv12", "rgb", "bgr"]] = [
+                "rgb",
+                "bgr",
+                "nv12",
+                "rgb",
+            ]
+            for pix_fmt in pix_fmts:
+                for i in range(len(_CLIPS)):
+                    hyp = spdl.io.to_torch(
+                        decoders.decode_future(self._demux(i), pix_fmt=pix_fmt).result()
+                    ).cpu()
+                    if pix_fmt == "nv12":
+                        ref = _reference_nv12(self._demux(i))
+                    else:
+                        ref = spdl.io.to_torch(
+                            spdl.io.decode_packets_nvdec(
+                                spdl.io.demux_video(self.srcs[i].path),
+                                device_config=cfg,
+                                pix_fmt=pix_fmt,
+                            )
+                        ).cpu()
+                    torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+
+    def test_matches_software_decode(self) -> None:
+        """NV12 output matches FFmpeg's software decoder."""
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            hyp = spdl.io.to_torch(
+                decoders.decode_future(self._demux(0)).result()
+            ).cpu()
+        ref = load_ref_video(
+            self.srcs[0].path, (-1, 360, 320), filter_desc="format=pix_fmts=nv12"
+        )
+        torch.testing.assert_close(hyp, torch.from_numpy(ref), rtol=0, atol=0)
+
+    def test_time_window(self) -> None:
+        """Only the frames in the time window are returned."""
+        packets = spdl.io.demux_video(
+            self.srcs[0].path, timestamp=(0.4, 0.8), bsf="h264_mp4toannexb"
+        )
+        ref = _reference_nv12(packets.clone())
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            hyp = spdl.io.to_torch(decoders.decode_future(packets).result()).cpu()
+        torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+
+    def test_dlpack(self) -> None:
+        """The result is exported through DLPack, ordered by its ready event."""
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            buffer = decoders.decode_future(self._demux(2), pix_fmt="rgb").result()
+            stream = torch.cuda.Stream()
+            with torch.cuda.stream(stream):
+                tensor = torch.from_dlpack(buffer)
+                total = tensor.sum(dtype=torch.int64)
+            ref = spdl.io.to_torch(buffer)
+            torch.cuda.synchronize()
+        self.assertEqual(tensor.shape, (25, 3, 480, 640))
+        self.assertEqual(tensor.device, torch.device(f"cuda:{DEFAULT_CUDA}"))
+        self.assertEqual(total.item(), ref.sum(dtype=torch.int64).item())
+
+    def test_failure_fails_only_its_future(self) -> None:
+        """A clip that cannot be decoded fails its own future; the others decode."""
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            good1 = decoders.decode_future(self._demux(0))
+            # H.264 packets without Annex B conversion.
+            bad = decoders.decode_future(spdl.io.demux_video(self.srcs[0].path))
+            good2 = decoders.decode_future(self._demux(1))
+
+            self.assertEqual(_num_frames(good1.result()), 25)
+            with self.assertRaisesRegex(ValueError, "h264_mp4toannexb"):
+                bad.result()
+            self.assertIsInstance(bad.exception(), ValueError)
+            self.assertEqual(_num_frames(good2.result()), 25)
+
+    def test_unsupported_codec(self) -> None:
+        """Codecs NVDEC cannot decode raise NvDecUnsupportedStreamError."""
+        src = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc -c:v mpeg4 -t 1 sample.mp4"
+        )
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            packets = spdl.io.demux_video(src.path)
+            assert packets.codec is not None
+            self.assertFalse(decoders.supports(packets.codec))
+            future = decoders.decode_future(packets)
+            with self.assertRaises(spdl.io.NvDecUnsupportedStreamError):
+                future.result()
+            stats = decoders.stats()
+        self.assertEqual((stats.failed, stats.unsupported), (1, 1))
+
+    def test_stats(self) -> None:
+        """stats() reports the counters used for performance analysis."""
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=2) as decoders:
+            for i in range(len(_CLIPS)):
+                decoders.decode(self._demux(i))
+            # H.264 packets without Annex B conversion.
+            bad = decoders.decode_future(spdl.io.demux_video(self.srcs[0].path))
+            self.assertIsNotNone(bad.exception())
+            time.sleep(0.05)
+            stats = decoders.stats()
+
+        expected_keys = {
+            *("num_lanes", "engines", "queued", "running"),
+            *("clips", "frames", "failed", "unsupported"),
+            *("idle_ns", "queue_wait_ns", "busy_ns", "sync_ns", "copy_wait_ns"),
+            *("setup_ns", "alloc_ns", "hits", "misses", "evictions"),
+            *("decoders", "idle_decoders", "memory_bytes"),
+            *("pending_destroys", "destroy_ns"),
+        }
+        fields = {k for k in dir(stats) if not k.startswith("_")}
+        self.assertEqual(fields, expected_keys)
+        self.assertEqual(stats.num_lanes, 2)
+        self.assertEqual((stats.queued, stats.running), (0, 0))
+        self.assertEqual(stats.clips, len(_CLIPS))
+        self.assertEqual(stats.frames, 25 * len(_CLIPS))
+        self.assertEqual((stats.failed, stats.unsupported), (1, 0))
+        self.assertEqual(stats.hits + stats.misses, len(_CLIPS))
+        # The parts of the lanes' time are bounded by it.
+        self.assertGreater(stats.busy_ns, 0)
+        self.assertGreater(stats.sync_ns, 0)
+        self.assertLessEqual(
+            stats.sync_ns + stats.setup_ns + stats.copy_wait_ns,
+            stats.busy_ns,
+        )
+        self.assertLessEqual(stats.alloc_ns, stats.setup_ns)
+        # Two lanes, one clip at a time: one lane waits while the other works.
+        self.assertGreater(stats.idle_ns, 0)
+
+    def test_supports(self) -> None:
+        """H.264 4:2:0 is supported."""
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            packets = self._demux(0)
+            assert packets.codec is not None
+            self.assertTrue(decoders.supports(packets.codec))
+
+    def test_decode_waits_with_gil_released(self) -> None:
+        """decode() returns the frames (or raises the clip's error) and lets other
+        Python threads run while it waits."""
+        ref = _reference_nv12(self._demux(2))
+        progress = 0
+        stop = threading.Event()
+
+        def spin() -> None:
+            nonlocal progress
+            while not stop.is_set():
+                progress += 1
+
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+            packets = self._demux(2)
+            # With a long switch interval, the spinner can run only while this
+            # thread releases the GIL.
+            interval = sys.getswitchinterval()
+            sys.setswitchinterval(0.1)
+            spinner = threading.Thread(target=spin)
+            try:
+                spinner.start()
+                before = progress
+                buffer = decoders.decode(packets)
+                during = progress - before
+            finally:
+                stop.set()
+                spinner.join()
+                sys.setswitchinterval(interval)
+            hyp = spdl.io.to_torch(buffer).cpu()
+            with self.assertRaisesRegex(ValueError, "h264_mp4toannexb"):
+                # H.264 packets without Annex B conversion.
+                decoders.decode(spdl.io.demux_video(self.srcs[0].path))
+
+        torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+        self.assertGreater(during, 0)
+
+    def test_decode_async(self) -> None:
+        """Async futures are completed on the event loop, with each transport.
+
+        "fd" is the default on Linux. "socket" (the default on Windows) is read
+        with add_reader, or with a reader task on loops without add_reader,
+        like the proactor loop of Windows.
+        """
+        refs = [_reference_nv12(self._demux(i)) for i in range(len(_CLIPS))]
+        for transport, loop_cls in [
+            ("fd", asyncio.SelectorEventLoop),
+            ("socket", asyncio.SelectorEventLoop),
+            ("socket", _LoopWithoutAddReader),
+        ]:
+            with self.subTest(transport=transport, loop=loop_cls.__name__):
+                decoders = spdl.io.cuda_decoders(_cuda_config())
+                decoders._async_transport = transport
+
+                async def run(
+                    decoders: spdl.io.CudaDecoders,
+                ) -> list[torch.Tensor | BaseException]:
+                    futures = [
+                        decoders.decode_async(self._demux(i))
+                        for i in range(len(_CLIPS))
+                    ]
+                    # H.264 packets without Annex B conversion.
+                    futures.append(
+                        decoders.decode_async(spdl.io.demux_video(self.srcs[0].path))
+                    )
+                    results = await asyncio.gather(*futures, return_exceptions=True)
+                    return [
+                        r if isinstance(r, BaseException) else spdl.io.to_torch(r).cpu()
+                        for r in results
+                    ]
+
+                loop = loop_cls()
+                try:
+                    *hyps, bad = loop.run_until_complete(run(decoders))
+                finally:
+                    loop.close()
+                decoders.shutdown()
+                self.assertIsInstance(bad, ValueError)
+                for hyp, ref in zip(hyps, refs, strict=True):
+                    assert isinstance(hyp, torch.Tensor)
+                    torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+
+    def test_decode_async_on_many_loops(self) -> None:
+        """Closed event loops (and their sockets) do not accumulate."""
+        for transport in ("fd", "socket"):
+            with self.subTest(transport=transport):
+                decoders = spdl.io.cuda_decoders(_cuda_config(), num_lanes=1)
+                decoders._async_transport = transport
+
+                async def run(decoders: spdl.io.CudaDecoders) -> int:
+                    buffer = await decoders.decode_async(self._demux(0))
+                    return _num_frames(buffer)
+
+                frames = [asyncio.run(run(decoders)) for _ in range(3)]
+                num_loops = len(decoders._loops)
+                decoders.shutdown()
+                self.assertEqual(frames, [25, 25, 25])
+                self.assertEqual(num_loops, 1)
+
+    def test_closed_loop_releases_undrained_completions(self) -> None:
+        """A loop closed with completions it never read closes its completion
+        queue, and the outputs of those clips are released."""
+        cfg = spdl.io.cuda_config(
+            device_index=DEFAULT_CUDA,
+            allocator=(
+                torch.cuda.caching_allocator_alloc,
+                torch.cuda.caching_allocator_delete,
+            ),
+        )
+        for transport in ("fd", "socket"):
+            with self.subTest(transport=transport):
+                decoders = spdl.io.cuda_decoders(cfg, num_lanes=1)
+                decoders._async_transport = transport
+                # Measured before any clip: a finished clip's frames stay
+                # with its job until a later call releases the job.
+                torch.cuda.synchronize()
+                mem = torch.cuda.memory_allocated(DEFAULT_CUDA)
+                decoders.decode(self._demux(0))  # Start the lane.
+
+                async def submit(decoders: spdl.io.CudaDecoders) -> None:
+                    for _ in range(4):
+                        decoders.decode_async(self._demux(0))
+
+                loop = asyncio.SelectorEventLoop()
+                loop.run_until_complete(submit(decoders))
+                state = decoders._loops[loop]
+                # One lane decodes in order, so the async clips are done
+                # (and their completions queued, unread) after this one.
+                decoders.decode(self._demux(0))
+                mem_held = torch.cuda.memory_allocated(DEFAULT_CUDA)
+                loop.close()
+                # The next decode_async forgets the closed loop.
+                asyncio.run(submit_one(decoders, self._demux(0)))
+                forgotten = loop not in decoders._loops
+                decoders.shutdown()
+                torch.cuda.synchronize()
+
+                self.assertGreater(mem_held, mem)
+                self.assertTrue(forgotten)
+                # The native queue closed its descriptor (or its socket end).
+                self.assertEqual(state.queue.fileno(), -1)
+                if state._sock is not None:
+                    self.assertEqual(state._sock.fileno(), -1)
+                self.assertEqual(state.queue.drain(), [])
+                self.assertEqual(torch.cuda.memory_allocated(DEFAULT_CUDA), mem)
+
+    def test_result_timeout_while_another_thread_waits(self) -> None:
+        """Each caller of result() honors its own timeout."""
+        decoders = spdl.io.cuda_decoders(_cuda_config(), num_lanes=1)
+        # Occupy the only lane, so that the last clip stays queued.
+        blockers = [decoders.decode_future(self._demux(2)) for _ in range(8)]
+        future = decoders.decode_future(self._demux(0))
+        waiter = threading.Thread(target=future.result)
+        waiter.start()
+        t0 = time.monotonic()
+        with self.assertRaises(TimeoutError):
+            future.result(timeout=0.001)
+        elapsed = time.monotonic() - t0
+        waiter.join()
+        for f in blockers:
+            f.result()
+        decoders.shutdown()
+        self.assertLess(elapsed, 0.5)
+
+    def test_lazy_start_and_shutdown(self) -> None:
+        """Without a context manager, the first decoding call starts it; shutdown stops it."""
+        decoders = spdl.io.cuda_decoders(_cuda_config(), num_lanes=1)
+        future = decoders.decode_future(self._demux(0))
+        self.assertEqual(_num_frames(future.result(timeout=60)), 25)
+        self.assertTrue(future.done())
+        # Like `concurrent.futures.Future`, the result can be read again.
+        self.assertEqual(_num_frames(future.result()), 25)
+        self.assertIsNone(future.exception())
+        self.assertEqual(decoders.stats().num_lanes, 1)
+        decoders.shutdown()
+        with self.assertRaises(RuntimeError):
+            decoders.decode_future(self._demux(0))
+
+    def test_completion_queue_reports_the_clip_id(self) -> None:
+        """A completed clip reports its ID to the completion queue, and its
+        result can be read any number of times."""
+        loop = asyncio.new_event_loop()
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+            # The completion queue of an event loop that does not run, so that
+            # the test drains it.
+            queue = decoders._get_loop_state(loop).queue
+            future = decoders._native.decode_future(self._demux(0), "nv12", queue)
+            first = future.result()
+            drained = []
+            deadline = time.monotonic() + 60
+            while not drained and time.monotonic() < deadline:
+                drained = queue.drain()
+                time.sleep(0.01)
+            second = future.result()
+        loop.close()
+        self.assertEqual(drained, [future.id])
+        self.assertEqual([_num_frames(first), _num_frames(second)], [25, 25])
+
+    def test_eviction(self) -> None:
+        """With no memory budget for idle decoders, they are evicted but one stays."""
+        with spdl.io.cuda_decoders(
+            _cuda_config(), num_lanes=1, max_memory_bytes=0
+        ) as decoders:
+            for i in [0, 1, 3, 0]:
+                decoders.decode_future(self._demux(i)).result()
+            stats = decoders.stats()
+        self.assertGreater(stats.evictions, 0)
+        self.assertEqual(stats.decoders, 1)

@@ -54,6 +54,89 @@ The simplest way to use hardware-accelerated decoding is with :py:func:`~spdl.io
    tensor = spdl.io.to_torch(buffer)
    # tensor is on GPU: tensor.device == torch.device('cuda:0')
 
+.. _bulk-decoding-cuda-decoders:
+
+Decoding Many Clips with CudaDecoders
+-------------------------------------
+
+To decode many clips, for example in a training data pipeline, use :py:func:`~spdl.io.cuda_decoders`.
+It creates a :py:class:`~spdl.io.CudaDecoders` for one GPU, which decodes the clips on its own worker
+threads (lanes), with a pool of NVDEC decoders shared by all lanes.
+Call :py:meth:`~spdl.io.CudaDecoders.decode` from any number of threads, or keep many clips in flight from
+one thread with :py:meth:`~spdl.io.CudaDecoders.decode_future` or
+:py:meth:`~spdl.io.CudaDecoders.decode_async`.
+
+.. code-block:: python
+
+   import spdl.io
+   import torch
+
+   cfg = spdl.io.cuda_config(
+       device_index=0,
+       allocator=(
+           torch.cuda.caching_allocator_alloc,
+           torch.cuda.caching_allocator_delete,
+       ),
+   )
+   with spdl.io.cuda_decoders(cfg) as decoders:
+       packets = spdl.io.demux_video("video.mp4", bsf="h264_mp4toannexb")
+       buffer = decoders.decode(packets, pix_fmt="rgb")
+       frames = torch.from_dlpack(buffer)  # [num_frames, 3, height, width]
+
+.. _cuda-decoders-vs-nvdec-decoder:
+
+CudaDecoders or NvDecDecoder?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+:py:class:`~spdl.io.NvDecDecoder` (used by :py:func:`~spdl.io.decode_packets_nvdec`) is owned by one
+Python thread and keeps its own small cache of decoders.
+:py:class:`~spdl.io.CudaDecoders` keeps the decoders of one GPU in one object and decodes on its own
+threads.
+Their characteristics follow from that difference:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 40 40
+
+   * -
+     - ``NvDecDecoder`` (one per Python thread)
+     - ``CudaDecoders`` (one per GPU)
+   * - Who decodes
+     - The calling thread, inside the call (with the GIL released)
+     - Worker threads owned by the object (2 per NVDEC engine by default), which never take the GIL
+   * - Concurrency
+     - One Python thread per clip being decoded
+     - Any number of threads calling ``decode``, or one thread keeping many clips in flight
+   * - Decoder cache
+     - Per thread, up to 4 decoders each
+     - One pool per GPU, shared by all lanes, bounded by ``max_memory_bytes``
+   * - Creating decoders
+     - Every thread creates its own
+     - Once per pool, reused by every lane
+   * - Destroying decoders (about 0.2 s each)
+     - Inline, on the decoding thread
+     - On a background thread, off the decoding path
+   * - Output buffer
+     - Allocated when the clip starts decoding
+     - Allocated when the clip is submitted, so queued clips already hold theirs
+   * - Crop, resize, streaming decoding
+     - Supported
+     - Not supported yet
+
+In practice:
+
+- **Easier to use**: one object decodes for the whole process. There is no thread pool to size to the
+  engines, no per-thread decoder cache to manage, and no decoder teardown on the decoding threads.
+- **Same steady-state throughput**: with warm decoders, both decode at the same speed for the same
+  number of decoder threads (Python threads that each own an ``NvDecDecoder``, or lanes).
+- **Faster when decoders must be created**: at startup with varied clips, or when the clips vary more
+  than the per-thread caches can hold, the shared pool creates far fewer decoders. On a corpus of short
+  clips mixing codecs and resolutions, ``CudaDecoders`` decoded the first pass 1.5x faster with 14
+  decoder threads and 2.1x faster with 28.
+- **Same memory**: with as many clips in flight as lanes, the peak GPU memory matches that of the same
+  number of ``NvDecDecoder`` threads. The shared pool needs fewer decoders when clips vary, and queued
+  clips hold their outputs, so more clips in flight than lanes add memory without adding throughput.
+
 Hardware-Accelerated Resize and Crop
 -------------------------------------
 
@@ -550,6 +633,7 @@ See Also
 - :doc:`basic` - High-level loading functions
 - :doc:`decoding_overview` - Understanding the decoding pipeline
 - :py:func:`spdl.io.decode_packets_nvdec` - Hardware-accelerated decoding function
+- :py:func:`spdl.io.cuda_decoders` - Bulk decoding of many clips on one GPU
 - :py:func:`spdl.io.streaming_load_video_nvdec` - Streaming hardware-accelerated decoding
 - :py:func:`spdl.io.nv12_to_rgb` - NV12 to RGB conversion
 - :py:class:`spdl.io.BSF` - Bitstream filter class

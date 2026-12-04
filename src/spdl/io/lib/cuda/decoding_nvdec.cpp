@@ -105,6 +105,14 @@ This decoder supports two decoding workflows:
       if codec.name in ("h264", "hevc"):
           packets = spdl.io.apply_bsf(packets, f"{codec.name}_mp4toannexb")
 
+.. note::
+
+   To decode many clips, :py:func:`cuda_decoders` is easier to use: one
+   object per GPU manages the decoding threads and a shared decoder pool, and
+   destroys evicted decoders off the decoding path. With warm decoders, both
+   decode at the same speed for the same number of decoder threads. See
+   :ref:`cuda-decoders-vs-nvdec-decoder`.
+
 .. versionchanged:: 0.9.0
 
    - AV1 videos are decoded on GPUs whose NVDEC supports AV1.
@@ -118,6 +126,7 @@ This decoder supports two decoding workflows:
    - :py:func:`decode_packets_nvdec`: Decode video packets using NVDEC
    - :py:func:`streaming_load_video_nvdec`: Decode video frames in streaming fashion
    - :py:mod:`streaming_nvdec_decoding`: Tutorial for streaming video decode
+   - :py:func:`cuda_decoders`: Bulk decoding of many clips
 )")
       .def(
           "_reset",

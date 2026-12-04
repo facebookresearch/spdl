@@ -21,6 +21,7 @@ from . import (
     _config,
     _convert,
     _core,
+    _cuda_decoders,
     _fuse,
     _preprocessing,
     _tar,
@@ -36,6 +37,7 @@ _mods = [
     _array,
     # Low-level APIs
     _core,
+    _cuda_decoders,
     _convert,
     _fuse,
     _preprocessing,
@@ -76,6 +78,7 @@ _LIBSPDL_CUDA_ITEMS = [
     "CUDABuffer",
     "CUDAConfig",
     "NvDecDecoder",
+    "NvDecUnsupportedStreamError",
 ]
 
 
