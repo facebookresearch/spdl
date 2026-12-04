@@ -19,6 +19,7 @@ set(src
   register.cpp
   buffer.cpp
   codec.cpp
+  future.cpp
   logging.cpp
   packets.cpp
   storage.cpp

@@ -20,4 +20,5 @@ void register_buffers(nb::module_&);
 void register_storage(nb::module_&);
 void register_codecs(nb::module_&);
 void register_packets(nb::module_&);
+void register_futures(nb::module_&);
 } // namespace spdl::core::ext

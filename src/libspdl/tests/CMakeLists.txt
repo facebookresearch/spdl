@@ -67,6 +67,9 @@ set(test_sources
   storage_test.cpp
   wrappers_test.cpp
   )
+if (NOT WIN32)
+  list(APPEND test_sources future_test.cpp)
+endif()
 
 add_custom_target(libspdl_tests)
 foreach(version 9 8 7 6 5 4)
