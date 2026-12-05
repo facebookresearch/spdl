@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 
 namespace spdl::cuda::detail {
 
@@ -58,6 +59,10 @@ bool is_unsupported(const std::exception_ptr& error) {
 }
 
 constexpr int kParserCallbackFailure = 0;
+// FFmpeg's AV_NOPTS_VALUE.
+constexpr int64_t kNoPts = std::numeric_limits<int64_t>::min();
+// More than the decode surfaces of any decoder.
+constexpr size_t kMaxSurfaces = 64;
 // The per-thread default stream. A lane cannot use the one of the submitting
 // thread, so the consumer orders itself after the ready event instead.
 constexpr uintptr_t kPerThreadDefaultStream = 0x2;
@@ -240,8 +245,10 @@ void Lane::decode(DecodeJob& job) {
   next_index_ = 0;
   callback_error_ = nullptr;
   job.alloc_event->wait_on(stream_);
+  plan_skip(job);
 
   for (auto pkt : packets.pkts.iter_data()) {
+    current_pts_ = pkt.pts;
     parse(
         CUVIDSOURCEDATAPACKET{
             .flags = CUVID_PKT_TIMESTAMP | CUVID_PKT_ENDOFPICTURE,
@@ -278,6 +285,61 @@ void Lane::decode(DecodeJob& job) {
   release_decoder();
   job.packets.reset();
   job.future.set_result(std::move(*job.output));
+}
+
+// A clip often outputs a few frames of a time window, but decoding starts at
+// the key frame before the window. A picture that is neither output nor
+// referenced by another picture (a non-reference picture outside the window,
+// or not selected by `frame_indices`) is not decoded.
+//
+// The output frames are known before decoding: the pts of the packets in the
+// window, in display order, and of those, the ones `frame_indices` selects. A
+// picture is matched to its pts through the packet being parsed, since each
+// packet carries one picture.
+//
+// H.264 only: the parser reports every HEVC picture as a reference picture,
+// and VP9 and AV1 superframes carry hidden frames.
+void Lane::plan_skip(const DecodeJob& job) {
+  skip_ = false;
+  output_pts_.clear();
+  surface_pts_.assign(kMaxSurfaces, kNoPts);
+  surface_skipped_.assign(kMaxSurfaces, 0);
+  const auto& packets = *job.packets;
+  const auto id = packets.codec->get_codec_id();
+  if (id != spdl::core::CodecID::H264 ||
+      (!window_ && job.frame_indices.empty())) {
+    return;
+  }
+  std::vector<int64_t> pts;
+  for (auto pkt : packets.pkts.iter_data()) {
+    if (pkt.pts == kNoPts) {
+      return;
+    }
+    if (!window_ ||
+        spdl::core::is_within_window(
+            spdl::core::to_rational(pkt.pts, time_base_),
+            std::get<0>(*window_),
+            std::get<1>(*window_))) {
+      pts.push_back(pkt.pts);
+    }
+  }
+  std::sort(pts.begin(), pts.end());
+  // `frame_indices` is strictly increasing (checked at submission), so the
+  // selected pts stay sorted.
+  if (const auto& indices = job.frame_indices; !indices.empty()) {
+    std::vector<int64_t> selected;
+    selected.reserve(indices.size());
+    for (int64_t i : indices) {
+      if ((size_t)i >= pts.size()) {
+        // Out of range: the clip fails after decoding as usual.
+        return;
+      }
+      selected.push_back(pts[i]);
+    }
+    pts = std::move(selected);
+  }
+  output_pts_ = std::move(pts);
+  skip_ = true;
 }
 
 void Lane::parse(const CUVIDSOURCEDATAPACKET& packet) {
@@ -424,6 +486,17 @@ int Lane::handle_decode_picture(CUVIDPICPARAMS* params) {
                    parser_->num_decode_surfaces));
     handle_video_sequence(&fmt, /*from_parser=*/false);
   }
+  if (const auto idx = (size_t)params->CurrPicIdx; idx < surface_pts_.size()) {
+    const bool skip = skip_ && !params->ref_pic_flag &&
+        !std::binary_search(
+                          output_pts_.begin(), output_pts_.end(), current_pts_);
+    surface_pts_[idx] = current_pts_;
+    surface_skipped_[idx] = skip;
+    if (skip) {
+      ++counters_.skipped;
+      return 1;
+    }
+  }
   TRACE_EVENT("nvdec", "cuvidDecodePicture");
   // Blocks while the engine has no free decode surface.
   ScopedTimer sync{counters_.sync_ns};
@@ -436,6 +509,15 @@ int Lane::handle_decode_picture(CUVIDPICPARAMS* params) {
 
 int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   TRACE_EVENT("nvdec", "Lane::handle_display_picture");
+  bool skipped = false;
+  if (const auto idx = (size_t)info->picture_index; idx < surface_pts_.size()) {
+    if (surface_pts_[idx] != info->timestamp) {
+      // The picture did not come from the packet it was matched to, so pts do
+      // not identify pictures in this clip: decode everything from here on.
+      skip_ = false;
+    }
+    skipped = surface_skipped_[idx];
+  }
   if (window_) {
     auto [start, end] = *window_;
     if (!spdl::core::is_within_window(
@@ -450,6 +532,11 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
       return 1;
     }
     ++next_index_;
+  }
+  if (skipped) {
+    SPDL_FAIL_INTERNAL(
+        "A picture that was not decoded is output. The packets' timestamps "
+        "do not identify their pictures.");
   }
   if (num_frames_ >= job_->max_frames) {
     SPDL_FAIL(
