@@ -46,6 +46,7 @@ RocmFuture RocmDecoders::decode_future(
   }
   return pool_->submit(
       std::move(packets),
+      options.format,
       queue ? std::optional<core::CompletionQueue>{*queue} : std::nullopt,
       std::move(options.frame_indices));
 }

@@ -310,8 +310,32 @@ bool Pool::supports(const core::VideoCodec& codec) const {
   }
 }
 
+std::unique_ptr<ROCmBuffer> allocate_output(
+    RocmOutputFormat format,
+    bool high_bit_depth,
+    size_t capacity,
+    int width,
+    int height,
+    const ROCmConfig& config,
+    uintptr_t stream) {
+  const bool nv12 = format == RocmOutputFormat::NV12;
+  const size_t depth = nv12 && high_bit_depth ? 2 : 1;
+  const size_t w = size_t(width);
+  const size_t h = size_t(height);
+  auto out = std::make_unique<ROCmBuffer>();
+  out->device_index = config.device_index;
+  out->depth = depth;
+  out->shape = nv12 ? std::vector<size_t>{capacity, h * 3 / 2, w}
+                    : std::vector<size_t>{capacity, 3, h, w};
+  const size_t frame = nv12 ? w * h * 3 / 2 * depth : 3 * w * h;
+  out->storage =
+      std::make_shared<ROCmStorage>(capacity * frame, config, stream);
+  return out;
+}
+
 RocmFuture Pool::submit(
     core::VideoPacketsPtr packets,
+    RocmOutputFormat format,
     std::optional<core::CompletionQueue> queue,
     std::vector<int64_t> frame_indices) {
   if (!packets) {
@@ -329,6 +353,7 @@ RocmFuture Pool::submit(
     const auto& codec = *packets->codec;
     const auto c = check_supported(codec);
     job.codec = c;
+    job.format = format;
     const auto high = high_bit_depth(codec.get_pix_fmt());
     const int w = codec.get_width();
     const int h = codec.get_height();
@@ -362,18 +387,15 @@ RocmFuture Pool::submit(
     if (w > 0 && h > 0 && high) {
       job.width = round_up_even(w);
       job.height = round_up_even(h);
-      const size_t depth = *high ? 2 : 1;
-      const size_t frame =
-          size_t(job.width) * size_t(job.height) * 3 / 2 * depth;
       const DeviceGuard guard{config.device_index};
-      auto out = std::make_unique<ROCmBuffer>();
-      out->device_index = config.device_index;
-      out->storage = std::make_shared<ROCmStorage>(
-          job.capacity * frame, config, config.stream);
-      out->depth = depth;
-      out->shape = {
-          job.capacity, size_t(job.height) * 3 / 2, size_t(job.width)};
-      job.output = std::move(out);
+      job.output = allocate_output(
+          format,
+          *high,
+          job.capacity,
+          job.width,
+          job.height,
+          config,
+          config.stream);
       // The memory may still be in use on the allocation stream.
       job.allocated = std::make_shared<Event>();
       job.allocated->record(reinterpret_cast<hipStream_t>(config.stream));
