@@ -10,6 +10,7 @@
 
 #include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
+#include "libspdl/rocm/detail/color_conversion.h"
 #include "libspdl/rocm/detail/hip.h"
 #include "libspdl/rocm/detail/rocdec.h"
 
@@ -448,18 +449,18 @@ void Lane::ensure_output(int width, int height, bool high_bit_depth) {
             width,
             height));
   }
-  const size_t depth = high_bit_depth ? 2 : 1;
   const size_t capacity = job.capacity ? job.capacity : 1;
-  const size_t frame = size_t(width) * size_t(height) * 3 / 2 * depth;
-  ROCmConfig cfg{pool_.config.device_index, pool_.config.stream, std::nullopt};
-  auto out = std::make_unique<ROCmBuffer>();
-  out->device_index = cfg.device_index;
-  out->storage = std::make_shared<ROCmStorage>(
-      capacity * frame, cfg, reinterpret_cast<uintptr_t>(stream_->get()));
-  out->depth = depth;
-  out->shape = {capacity, size_t(height) * 3 / 2, size_t(width)};
-  // Keep the user allocation alive until this thread is done with it; it is
-  // released on the thread that releases the future.
+  const ROCmConfig cfg{
+      pool_.config.device_index, pool_.config.stream, std::nullopt};
+  auto out = allocate_output(
+      job.format,
+      high_bit_depth,
+      capacity,
+      width,
+      height,
+      cfg,
+      reinterpret_cast<uintptr_t>(stream_->get()));
+  // The user allocation is released on a submitting thread.
   if (job.output) {
     pool_.defer_release(std::move(job.output));
   }
@@ -487,37 +488,52 @@ void Lane::copy_out(size_t surface_index) {
   check_va(va().SyncSurface(display_, surface.id), "vaSyncSurface");
   pool_.counters.sync_ns += elapsed_ns(t0);
   const size_t bps = c.high_bit_depth ? 2 : 1;
-  const size_t row = size_t(job.width) * bps;
-  const size_t luma = row * size_t(job.height);
-  const size_t frame = luma * 3 / 2;
-  auto* dst = static_cast<uint8_t*>(job.output->data()) + c.num_frames * frame;
   const auto stream = stream_->get();
   const uint8_t* y = surface.plane[0] + size_t(c.top) * surface.pitch[0] +
       size_t(c.left) * bps;
   const uint8_t* uv = surface.plane[1] + size_t(c.top / 2) * surface.pitch[1] +
       size_t(c.left) * bps;
-  check_hip(
-      hipMemcpy2DAsync(
-          dst,
-          row,
-          y,
-          surface.pitch[0],
-          row,
-          size_t(job.height),
-          hipMemcpyDeviceToDevice,
-          stream),
-      "hipMemcpy2DAsync");
-  check_hip(
-      hipMemcpy2DAsync(
-          dst + luma,
-          row,
-          uv,
-          surface.pitch[1],
-          row,
-          size_t(job.height) / 2,
-          hipMemcpyDeviceToDevice,
-          stream),
-      "hipMemcpy2DAsync");
+  auto* out = static_cast<uint8_t*>(job.output->data());
+  if (job.format == RocmOutputFormat::NV12) {
+    const size_t row = size_t(job.width) * bps;
+    const size_t luma = row * size_t(job.height);
+    auto* dst = out + c.num_frames * (luma * 3 / 2);
+    check_hip(
+        hipMemcpy2DAsync(
+            dst,
+            row,
+            y,
+            surface.pitch[0],
+            row,
+            size_t(job.height),
+            hipMemcpyDeviceToDevice,
+            stream),
+        "hipMemcpy2DAsync");
+    check_hip(
+        hipMemcpy2DAsync(
+            dst + luma,
+            row,
+            uv,
+            surface.pitch[1],
+            row,
+            size_t(job.height) / 2,
+            hipMemcpyDeviceToDevice,
+            stream),
+        "hipMemcpy2DAsync");
+  } else {
+    const size_t frame = 3 * size_t(job.width) * size_t(job.height);
+    nv12_to_planar_rgb(
+        stream,
+        y,
+        surface.pitch[0],
+        uv,
+        surface.pitch[1],
+        c.high_bit_depth,
+        out + c.num_frames * frame,
+        job.width,
+        job.height,
+        job.format == RocmOutputFormat::BGR);
+  }
   surface.copied->record(stream);
   surface.copy_pending = true;
   ++c.num_frames;
