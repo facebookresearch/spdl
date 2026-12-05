@@ -19,6 +19,11 @@ endif()
 
 # The HIP SDK: from ROCm, or TheRock's `rocm-sdk-devel` Python package
 # (`-DCMAKE_PREFIX_PATH=$(rocm-sdk path --cmake)`).
+# The kernels are compiled for SPDL_ROCM_ARCHS (or CMAKE_HIP_ARCHITECTURES).
+if (DEFINED SPDL_ROCM_ARCHS AND NOT DEFINED CMAKE_HIP_ARCHITECTURES)
+  set(CMAKE_HIP_ARCHITECTURES "${SPDL_ROCM_ARCHS}")
+endif()
+enable_language(HIP)
 find_package(hip REQUIRED)
 
 # rocDecode's headers, for its bitstream parser. The library is loaded at run
@@ -41,12 +46,15 @@ set(srcs
   detail/surfaces.cpp
   detail/va.cpp
 )
+set(hip_srcs
+  detail/color_conversion.hip
+)
 
 # libspdl_rocm links the HIP runtime by soname, so it uses the one the process
 # loaded (e.g. PyTorch's). libva is loaded at run time, as is rocDecode.
 set(name spdl_rocm)
 message(STATUS "Building ${name}")
-add_library("${name}" SHARED ${srcs})
+add_library("${name}" SHARED ${srcs} ${hip_srcs})
 target_compile_definitions("${name}" PUBLIC "${SPDL_COMMON_DEFS}")
 target_link_libraries(
   "${name}"

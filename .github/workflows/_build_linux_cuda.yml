@@ -54,6 +54,7 @@ env:
   SPDL_USE_ROCM: "${{ inputs.use-rocm == 'rocm' }}"
   ROCM_INDEX_URL: "https://stable.repo.amd.com/rocm/whl-next/"
   ROCM_VERSION: "10.2.0"
+  SPDL_ROCM_ARCHS: "gfx90a;gfx942;gfx950"
 
 jobs:
   build:
@@ -98,6 +99,9 @@ jobs:
             ROCM_PATH="$("${rocm_venv}/bin/rocm-sdk" path --root)"
             export ROCM_PATH
             export CMAKE_PREFIX_PATH="${ROCM_PATH}${CMAKE_PREFIX_PATH:+:${CMAKE_PREFIX_PATH}}"
+            # The HIP compiler of the SDK, for the color conversion kernels.
+            export HIPCXX="${ROCM_PATH}/lib/llvm/bin/clang++"
+            "${HIPCXX}" --version
           fi
 
           # Build package
