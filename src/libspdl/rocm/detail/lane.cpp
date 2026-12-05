@@ -10,6 +10,7 @@
 
 #include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
+#include "libspdl/rocm/detail/color_conversion.h"
 #include "libspdl/rocm/detail/hip.h"
 #include "libspdl/rocm/detail/rocdec.h"
 
@@ -18,10 +19,14 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <limits>
+#include <optional>
 #include <stdexcept>
 #include <system_error>
+#include <vector>
 
 namespace spdl::rocm::detail {
 
@@ -49,6 +54,16 @@ struct ClipState {
   // Position in the time window, and the next selected frame of the job.
   int64_t window_index = 0;
   size_t next_index = 0;
+  // The pts of the frames the clip outputs (sorted), if it does not output
+  // every frame; pictures that are neither output nor referenced are not
+  // decoded.
+  std::optional<std::vector<int64_t>> output_pts;
+  // The pts of the packet being parsed. Its picture is decoded during the
+  // parse call, as each packet carries `ROCDEC_PKT_ENDOFPICTURE`.
+  int64_t current_pts = 0;
+  // Per surface: the pts of its picture, and whether it was skipped.
+  std::vector<int64_t> surface_pts;
+  std::vector<bool> skipped;
   std::exception_ptr error;
   std::chrono::steady_clock::duration setup{};
 };
@@ -87,6 +102,44 @@ VAProfile va_profile(Codec c, bool high_bit_depth) {
       return VAProfileAV1Profile0;
   }
   return VAProfileH264Main;
+}
+
+// The pts of the frames a clip outputs, sorted (the frames of the time window
+// in display order, or those `frame_indices` selects), or nullopt if the clip
+// outputs every frame or a packet has no pts. H.264 and HEVC only: there a
+// packet carries one picture and the parser flags the non-reference ones.
+std::optional<std::vector<int64_t>> get_output_pts(
+    const Job& job,
+    const std::optional<core::TimeWindow>& window,
+    const core::Rational& time_base) {
+  if ((job.codec != Codec::H264 && job.codec != Codec::HEVC) ||
+      (!window && job.frame_indices.empty())) {
+    return std::nullopt;
+  }
+  std::vector<int64_t> pts;
+  for (const auto& pkt : job.packets->pkts.iter_data()) {
+    if (pkt.pts == std::numeric_limits<int64_t>::min()) {
+      return std::nullopt;
+    }
+    if (!window ||
+        core::is_within_window(
+            core::to_rational(pkt.pts, time_base),
+            std::get<0>(*window),
+            std::get<1>(*window))) {
+      pts.push_back(pkt.pts);
+    }
+  }
+  std::sort(pts.begin(), pts.end());
+  if (job.frame_indices.empty()) {
+    return pts;
+  }
+  std::vector<int64_t> selected;
+  for (const auto i : job.frame_indices) {
+    if (i < std::ssize(pts)) {
+      selected.push_back(pts[static_cast<size_t>(i)]);
+    }
+  }
+  return selected;
 }
 
 int ROCDECAPI sequence_cb(void* user, rd::RocdecVideoFormat* f) {
@@ -448,18 +501,18 @@ void Lane::ensure_output(int width, int height, bool high_bit_depth) {
             width,
             height));
   }
-  const size_t depth = high_bit_depth ? 2 : 1;
   const size_t capacity = job.capacity ? job.capacity : 1;
-  const size_t frame = size_t(width) * size_t(height) * 3 / 2 * depth;
-  ROCmConfig cfg{pool_.config.device_index, pool_.config.stream, std::nullopt};
-  auto out = std::make_unique<ROCmBuffer>();
-  out->device_index = cfg.device_index;
-  out->storage = std::make_shared<ROCmStorage>(
-      capacity * frame, cfg, reinterpret_cast<uintptr_t>(stream_->get()));
-  out->depth = depth;
-  out->shape = {capacity, size_t(height) * 3 / 2, size_t(width)};
-  // Keep the user allocation alive until this thread is done with it; it is
-  // released on the thread that releases the future.
+  const ROCmConfig cfg{
+      pool_.config.device_index, pool_.config.stream, std::nullopt};
+  auto out = allocate_output(
+      job.format,
+      high_bit_depth,
+      capacity,
+      width,
+      height,
+      cfg,
+      reinterpret_cast<uintptr_t>(stream_->get()));
+  // The user allocation is released on a submitting thread.
   if (job.output) {
     pool_.defer_release(std::move(job.output));
   }
@@ -487,37 +540,52 @@ void Lane::copy_out(size_t surface_index) {
   check_va(va().SyncSurface(display_, surface.id), "vaSyncSurface");
   pool_.counters.sync_ns += elapsed_ns(t0);
   const size_t bps = c.high_bit_depth ? 2 : 1;
-  const size_t row = size_t(job.width) * bps;
-  const size_t luma = row * size_t(job.height);
-  const size_t frame = luma * 3 / 2;
-  auto* dst = static_cast<uint8_t*>(job.output->data()) + c.num_frames * frame;
   const auto stream = stream_->get();
   const uint8_t* y = surface.plane[0] + size_t(c.top) * surface.pitch[0] +
       size_t(c.left) * bps;
   const uint8_t* uv = surface.plane[1] + size_t(c.top / 2) * surface.pitch[1] +
       size_t(c.left) * bps;
-  check_hip(
-      hipMemcpy2DAsync(
-          dst,
-          row,
-          y,
-          surface.pitch[0],
-          row,
-          size_t(job.height),
-          hipMemcpyDeviceToDevice,
-          stream),
-      "hipMemcpy2DAsync");
-  check_hip(
-      hipMemcpy2DAsync(
-          dst + luma,
-          row,
-          uv,
-          surface.pitch[1],
-          row,
-          size_t(job.height) / 2,
-          hipMemcpyDeviceToDevice,
-          stream),
-      "hipMemcpy2DAsync");
+  auto* out = static_cast<uint8_t*>(job.output->data());
+  if (job.format == RocmOutputFormat::NV12) {
+    const size_t row = size_t(job.width) * bps;
+    const size_t luma = row * size_t(job.height);
+    auto* dst = out + c.num_frames * (luma * 3 / 2);
+    check_hip(
+        hipMemcpy2DAsync(
+            dst,
+            row,
+            y,
+            surface.pitch[0],
+            row,
+            size_t(job.height),
+            hipMemcpyDeviceToDevice,
+            stream),
+        "hipMemcpy2DAsync");
+    check_hip(
+        hipMemcpy2DAsync(
+            dst + luma,
+            row,
+            uv,
+            surface.pitch[1],
+            row,
+            size_t(job.height) / 2,
+            hipMemcpyDeviceToDevice,
+            stream),
+        "hipMemcpy2DAsync");
+  } else {
+    const size_t frame = 3 * size_t(job.width) * size_t(job.height);
+    nv12_to_planar_rgb(
+        stream,
+        y,
+        surface.pitch[0],
+        uv,
+        surface.pitch[1],
+        c.high_bit_depth,
+        out + c.num_frames * frame,
+        job.width,
+        job.height,
+        job.format == RocmOutputFormat::BGR);
+  }
   surface.copied->record(stream);
   surface.copy_pending = true;
   ++c.num_frames;
@@ -628,6 +696,17 @@ int Lane::on_decode(void* picture) {
     if (idx >= c.set->surfaces.size()) {
       throw std::runtime_error("Picture index exceeds the surface pool.");
     }
+    if (c.skipped.size() < c.set->surfaces.size()) {
+      c.skipped.resize(c.set->surfaces.size());
+      c.surface_pts.resize(c.set->surfaces.size());
+    }
+    c.surface_pts[idx] = c.current_pts;
+    c.skipped[idx] = !p->ref_pic_flag && c.output_pts &&
+        !std::binary_search(
+            c.output_pts->begin(), c.output_pts->end(), c.current_pts);
+    if (c.skipped[idx]) {
+      return 1;
+    }
     const auto t0 = Clock::now();
     c.set->wait_copied(idx);
     pool_.counters.copy_wait_ns += elapsed_ns(t0);
@@ -685,6 +764,13 @@ int Lane::on_display(void* info) {
   }
   try {
     const auto& d = *static_cast<rd::RocdecParserDispInfo*>(info);
+    const auto idx = static_cast<size_t>(d.picture_index);
+    const bool skipped = idx < c.skipped.size() && c.skipped[idx];
+    if (idx < c.surface_pts.size() &&
+        c.surface_pts[idx] != static_cast<int64_t>(d.pts)) {
+      // The picture was not decoded during its own packet: stop skipping.
+      c.output_pts.reset();
+    }
     if (c.window) {
       const auto pts =
           core::to_rational(static_cast<int64_t>(d.pts), c.time_base);
@@ -701,7 +787,11 @@ int Lane::on_display(void* info) {
       }
       ++c.next_index;
     }
-    copy_out(static_cast<size_t>(d.picture_index));
+    if (skipped) {
+      throw std::runtime_error(
+          "A picture selected for output was not decoded (internal error).");
+    }
+    copy_out(idx);
     return 1;
   } catch (...) {
     c.error = std::current_exception();
@@ -717,6 +807,7 @@ void Lane::decode(Job& job) {
   ClipState state{job};
   state.window = job.packets->timestamp;
   state.time_base = job.packets->time_base;
+  state.output_pts = get_output_pts(job, state.window, state.time_base);
   clip_ = &state;
   try {
     const auto t0 = Clock::now();
@@ -744,6 +835,7 @@ void Lane::decode(Job& job) {
       packet.payload_size = static_cast<uint32_t>(pkt.size);
       packet.payload = pkt.data;
       packet.pts = static_cast<rd::RocdecTimeStamp>(pkt.pts);
+      state.current_pts = pkt.pts;
       const auto st = rd::rocDecParseVideoData(p, &packet);
       if (state.error) {
         std::rethrow_exception(state.error);
