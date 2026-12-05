@@ -33,17 +33,22 @@ _requires_rocm = unittest.skipUnless(
 )
 
 _ENCODERS = {
-    "h264": "-c:v libx264 -bf 3 -g 15",
-    "hevc": "-c:v libx265 -x265-params log-level=error:keyint=15",
-    "av1": "-c:v libsvtav1 -g 15",
-    "vp9": "-c:v libvpx-vp9 -deadline realtime -cpu-used 8 -g 15",
+    "h264": "-c:v libx264 -bf 3 -g {gop}",
+    "hevc": "-c:v libx265 -x265-params log-level=error:keyint={gop}",
+    "av1": "-c:v libsvtav1 -g {gop}",
+    "vp9": "-c:v libvpx-vp9 -deadline realtime -cpu-used 8 -g {gop}",
 }
 
 _EXT = {"h264": "mp4", "hevc": "mp4", "av1": "ivf", "vp9": "webm"}
 
 
 def _encode(
-    codec: str, width: int, height: int, pix_fmt: str = "yuv420p", seconds: float = 1
+    codec: str,
+    width: int,
+    height: int,
+    pix_fmt: str = "yuv420p",
+    seconds: float = 1,
+    gop: int = 15,
 ) -> str:
     # testsrc2 rounds odd sizes down; odd sizes are scaled from the next even
     # size.
@@ -52,7 +57,7 @@ def _encode(
         f"-i testsrc2=size={width + width % 2}x{height + height % 2}:rate=30:"
         f"duration={seconds},noise=alls=12:allf=t,scale={width}:{height},"
         f"format={pix_fmt} "
-        f"{_ENCODERS[codec]} sample.{_EXT[codec]}"
+        f"{_ENCODERS[codec].format(gop=gop)} sample.{_EXT[codec]}"
     )
     try:
         sample = get_sample(cmd)
@@ -299,6 +304,36 @@ class RocmDecodingTest(_GpuTestCase):
             self.decoders.decode(_demux(path, "h264", window), frame_indices=[])
         with self.assertRaisesRegex(RuntimeError, "out of range"):
             self.decoders.decode(_demux(path, "h264", window), frame_indices=[0, 999])
+
+    @parameterized.expand(["h264", "hevc"])
+    def test_skip_non_reference(self, codec: str) -> None:
+        """Pictures that are neither output nor referenced are not decoded: a
+        time window late in a long GOP, and frames selected from it or from
+        the whole clip, are the same frames as in the whole clip."""
+        path = _encode(codec, 320, 240, seconds=4, gop=120)
+        full = torch.from_dlpack(self.decoders.decode(_demux(path, codec))).cpu()
+        window = torch.from_dlpack(
+            self.decoders.decode(_demux(path, codec, (2.0, 3.0)))
+        ).cpu()
+        n = window.shape[0]
+        starts = [
+            k
+            for k in range(full.shape[0] - n + 1)
+            if torch.equal(full[k : k + n], window)
+        ]
+        self.assertEqual(len(starts), 1)
+        indices = [1, 2, 7, n - 1]
+        selected = self.decoders.decode(
+            _demux(path, codec, (2.0, 3.0)), frame_indices=indices
+        )
+        torch.testing.assert_close(
+            torch.from_dlpack(selected).cpu(), window[indices], rtol=0, atol=0
+        )
+        indices = [3, 50, full.shape[0] - 2]
+        selected = self.decoders.decode(_demux(path, codec), frame_indices=indices)
+        torch.testing.assert_close(
+            torch.from_dlpack(selected).cpu(), full[indices], rtol=0, atol=0
+        )
 
     def test_decode_async(self) -> None:
         """Clips awaited on an event loop decode to the expected shape."""
