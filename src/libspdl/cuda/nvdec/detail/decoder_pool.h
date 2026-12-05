@@ -22,6 +22,7 @@
 #include <list>
 #include <mutex>
 #include <optional>
+#include <stop_token>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -74,17 +75,18 @@ class Destroyer {
   std::mutex mutex_;
   std::condition_variable cv_;
   std::deque<PooledDecoder> queue_;
-  bool stopping_ = false;
   std::atomic<size_t> pending_{0};
   std::atomic<int64_t> destroy_ns_{0};
-  std::thread thread_;
+  // Declared last, so it is stopped and joined before the members it uses
+  // are destroyed.
+  std::jthread thread_;
 
-  void run();
+  void run(const std::stop_token& stop);
 
  public:
   explicit Destroyer(CUcontext ctx);
   // Destroys everything still queued.
-  ~Destroyer();
+  ~Destroyer() = default;
   Destroyer(const Destroyer&) = delete;
   Destroyer& operator=(const Destroyer&) = delete;
   Destroyer(Destroyer&&) = delete;
