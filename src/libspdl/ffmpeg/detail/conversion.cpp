@@ -43,7 +43,7 @@ CPUBufferPtr convert_frames(
         std::move(storage));
     uint8_t* dst = static_cast<uint8_t*>(buf->data());
     for (auto frames_ptr : batch) {
-      for (int i = 0; i < (int)num_channels; ++i) {
+      for (int i = 0; i < static_cast<int>(num_channels); ++i) {
         for (const auto frame : frames_ptr->get_frames()) {
           int plane_size = depth * frame->nb_samples;
           memcpy(dst, frame->extended_data[i], plane_size);
@@ -61,7 +61,8 @@ CPUBufferPtr convert_frames(
     uint8_t* dst = static_cast<uint8_t*>(buf->data());
     for (auto frames_ptr : batch) {
       for (const auto frame : frames_ptr->get_frames()) {
-        int plane_size = (int)(depth * frame->nb_samples * num_channels);
+        int plane_size =
+            static_cast<int>(depth * frame->nb_samples * num_channels);
         memcpy(dst, frame->extended_data[0], plane_size);
         dst += plane_size;
       }
@@ -170,20 +171,20 @@ void copy(
     AVPixelFormat pix_fmt,
     const std::vector<const Frames<media>*>& batch,
     CPUBuffer* buf) {
-  auto dst = (uint8_t*)buf->data();
+  auto dst = static_cast<uint8_t*>(buf->data());
   auto dst_size = buf->shape[2] * buf->shape[3] * buf->shape[4] * buf->depth;
   for (auto& frames : batch) {
     for (const auto& f : frames->get_frames()) {
       CHECK_AVERROR(
           av_image_copy_to_buffer(
               dst,
-              (int)dst_size,
+              static_cast<int>(dst_size),
               f->data,
               f->linesize,
               pix_fmt,
               f->width,
               f->height,
-              (int)buf->depth),
+              static_cast<int>(buf->depth)),
           "Failed to copy image data.")
       dst += dst_size;
     }
@@ -204,7 +205,7 @@ CPUBufferPtr convert_interleaved(
   assert(num_channels > 0);
 
   auto buf = cpu_buffer(
-      {batch.size(), num_frames, h, w, (unsigned int)num_channels},
+      {batch.size(), num_frames, h, w, static_cast<unsigned int>(num_channels)},
       ElemClass::UInt,
       depth,
       std::move(storage));
@@ -228,7 +229,7 @@ CPUBufferPtr convert_planer(
   }
 
   auto buf = cpu_buffer(
-      {batch.size(), num_frames, (unsigned int)num_planes, h, w},
+      {batch.size(), num_frames, static_cast<unsigned int>(num_planes), h, w},
       ElemClass::UInt,
       depth,
       std::move(storage));
@@ -463,18 +464,25 @@ namespace detail {
 // Buffer to frame
 ////////////////////////////////////////////////////////////////////////////////
 namespace {
+// The frames reference the array without copying it. FFmpeg's frame and
+// buffer types hold non-const pointers.
+uint8_t* as_frame_data(const void* data) {
+  return const_cast<uint8_t*>(static_cast<const uint8_t*>(data));
+}
+
 AVFramePtr
 get_video_frame(AVPixelFormat fmt, size_t width, size_t height, int64_t pts) {
   AVFramePtr ret{CHECK_AVALLOCATE(av_frame_alloc())};
   ret->format = fmt;
-  ret->width = (int)width;
-  ret->height = (int)height;
+  ret->width = static_cast<int>(width);
+  ret->height = static_cast<int>(height);
   ret->pts = pts;
   return ret;
 }
 
 void no_free(void*, uint8_t* data) {
-  SPDL_VLOG(15) << detail::format("Not free-ing data @ {}", (void*)data);
+  SPDL_VLOG(15) << detail::format(
+      "Not free-ing data @ {}", static_cast<void*>(data));
 }
 
 // Create an AVBufferRef object that points to an existing buffer,
@@ -528,24 +536,25 @@ AudioFramesPtr create_reference_audio_frame(
               "Found: Stride: ({})",
               detail::join(stride, ", ")));
     }
-    auto c = (int)shape[0];
-    f->nb_samples = (int)shape[1];
+    auto c = static_cast<int>(shape[0]);
+    f->nb_samples = static_cast<int>(shape[1]);
     SET_CHANNELS(f, c);
 
     if (c <= AV_NUM_DATA_POINTERS) {
       // This is handled in AVFrame initialization, but just in case.
       f->extended_data = f->data;
     } else {
-      f->extended_data = (uint8_t**)av_malloc(c * sizeof(uint8_t*));
-      f->extended_buf = (AVBufferRef**)av_malloc(
-          (c - AV_NUM_DATA_POINTERS) * sizeof(AVBufferRef*));
+      f->extended_data =
+          static_cast<uint8_t**>(av_malloc(c * sizeof(uint8_t*)));
+      f->extended_buf = static_cast<AVBufferRef**>(
+          av_malloc((c - AV_NUM_DATA_POINTERS) * sizeof(AVBufferRef*)));
       f->nb_extended_buf = (c - AV_NUM_DATA_POINTERS);
     }
 
     int bps = av_get_bytes_per_sample(fmt);
     auto pitch = stride[0] * bps;
     auto buffer_size = f->nb_samples * bps;
-    auto* src = (uint8_t*)data;
+    auto* src = detail::as_frame_data(data);
     for (int i = 0; i < c; ++i) {
       if (i < AV_NUM_DATA_POINTERS) {
         f->data[i] = src;
@@ -561,7 +570,7 @@ AudioFramesPtr create_reference_audio_frame(
   } else {
     // interleaved == channel_last
     // NOTE: nanobind's stride is element count. Not bytes
-    if (stride[0] != (int)shape[1]) {
+    if (stride[0] != static_cast<int>(shape[1])) {
       SPDL_FAIL(
           detail::format(
               "The interleaved audio frame is requested, but the input data is "
@@ -570,12 +579,12 @@ AudioFramesPtr create_reference_audio_frame(
               detail::join(shape, ", "),
               detail::join(stride, ", ")));
     }
-    auto c = (int)shape[1];
+    auto c = static_cast<int>(shape[1]);
 
-    f->nb_samples = (int)shape[0];
+    f->nb_samples = static_cast<int>(shape[0]);
     SET_CHANNELS(f, c);
 
-    auto* src = (uint8_t*)data;
+    auto* src = detail::as_frame_data(data);
     auto size =
         av_samples_get_buffer_size(f->linesize, c, f->nb_samples, fmt, 0);
     f->data[0] = src;
@@ -601,7 +610,7 @@ void validate_nhwc(
     SPDL_FAIL("The input array must be 4D.");
   }
   // Note: nanobind's stride is element count, not byte.
-  if ((int)shape[3] != c) {
+  if (static_cast<int>(shape[3]) != c) {
     SPDL_FAIL(
         detail::format(
             "The shape must be (N, H, W, C=={}). Found: ({})",
@@ -626,7 +635,7 @@ void validate_nchw(
     SPDL_FAIL("The input array must be 4D.");
   }
   // Note: nanobind's stride is element count, not byte.
-  if ((int)shape[1] != c) {
+  if (static_cast<int>(shape[1]) != c) {
     SPDL_FAIL(
         detail::format(
             "The shape must be (N, C=={}, H, W). Found: ({})",
@@ -666,17 +675,19 @@ VideoFramesPtr create_reference_video_frame(
     Rational time_base,
     int64_t pts,
     int bps = 1) {
-  auto ret = std::make_unique<VideoFrames>((uintptr_t)data, time_base);
+  auto ret = std::make_unique<VideoFrames>(
+      reinterpret_cast<uintptr_t>(data), time_base);
   auto n = shape[0], h = shape[1], w = shape[2];
-  auto* src = (uint8_t*)data;
+  auto* src = detail::as_frame_data(data);
   // Note: nanobind's stride is element count, not byte.
   auto plane_size = stride[0] * bps;
   auto linesize = stride[1] * bps;
   for (size_t i = 0; i < n; ++i) {
     auto f = detail::get_video_frame(fmt, w, h, pts + i);
     f->data[0] = src;
-    f->linesize[0] = (int)linesize;
-    f->buf[0] = detail::create_reference_buffer(src, (int)plane_size);
+    f->linesize[0] = static_cast<int>(linesize);
+    f->buf[0] =
+        detail::create_reference_buffer(src, static_cast<int>(plane_size));
     src += plane_size;
 
     ret->push_back(f.release());
@@ -693,7 +704,8 @@ VideoFramesPtr convert_planar_video_array(
     int64_t pts,
     int num_color = 3,
     int bps = 1) {
-  auto ret = std::make_unique<VideoFrames>((uintptr_t)data, time_base);
+  auto ret = std::make_unique<VideoFrames>(
+      reinterpret_cast<uintptr_t>(data), time_base);
 
   auto n = shape[0], h = shape[2], w = shape[3];
   auto frame_size = stride[0] * bps;
@@ -701,11 +713,12 @@ VideoFramesPtr convert_planar_video_array(
   auto linesize = stride[2] * bps;
   for (size_t i = 0; i < n; ++i) {
     auto f = detail::get_video_frame(fmt, w, h, pts + i);
-    auto* src = ((uint8_t*)data) + i * frame_size;
+    auto* src = detail::as_frame_data(data) + i * frame_size;
     for (int c = 0; c < num_color; ++c) {
       f->data[c] = src;
-      f->linesize[c] = (int)linesize;
-      f->buf[c] = detail::create_reference_buffer(src, (int)plane_size);
+      f->linesize[c] = static_cast<int>(linesize);
+      f->buf[c] =
+          detail::create_reference_buffer(src, static_cast<int>(plane_size));
       src += plane_size;
     }
     ret->push_back(f.release());

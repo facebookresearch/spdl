@@ -129,7 +129,7 @@ CUvideoparserPtr get_parser(
       .ulMaxNumDecodeSurfaces = max_num_decode_surfaces,
       .ulClockRate = CLOCKRATE, // Timestamp units in Hz
       .ulMaxDisplayDelay = max_display_delay,
-      .pUserData = (void*)decoder,
+      .pUserData = static_cast<void*>(decoder),
       .pfnSequenceCallback = video_sequence_callback,
       .pfnDecodePicture = decode_picture_callback,
       .pfnDisplayPicture = display_picture_callback,
@@ -546,7 +546,7 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
     return 1;
   }
   parser_num_decode_surfaces_ = new_decoder_param.ulNumDecodeSurfaces;
-  return (int)parser_num_decode_surfaces_;
+  return static_cast<int>(parser_num_decode_surfaces_);
 }
 
 void NvDecDecoderCore::switch_parser(cudaVideoCodec codec) {
@@ -689,7 +689,7 @@ int NvDecDecoderCore::handle_display_picture(CUVIDPARSERDISPINFO* disp_info) {
     warn_if_error(decoder_.get(), disp_info->picture_index);
   }
 
-  auto stream = (CUstream)device_config_.stream;
+  auto stream = reinterpret_cast<CUstream>(device_config_.stream);
   CUVIDPROCPARAMS proc_params{
       .progressive_frame = disp_info->progressive_frame,
       .second_field = disp_info->repeat_first_field + 1,
@@ -708,7 +708,7 @@ int NvDecDecoderCore::handle_display_picture(CUVIDPARSERDISPINFO* disp_info) {
 
   // Enqueue the copy to FrameBuffer. The frame stays mapped until it is done.
   try {
-    frame_buffer_->push((void*)frame, pitch);
+    frame_buffer_->push(reinterpret_cast<void*>(frame), pitch);
   } catch (...) {
     mapped_frames_.unmap_now(frame, stream);
     throw;
@@ -848,7 +848,7 @@ bool NvDecDecoderCore::has_batch_ready() const {
 void NvDecDecoderCore::wait_for_copies() const {
   TRACE_EVENT("nvdec", "cuStreamSynchronize");
   CHECK_CU(
-      cuStreamSynchronize((CUstream)device_config_.stream),
+      cuStreamSynchronize(reinterpret_cast<CUstream>(device_config_.stream)),
       "Failed to synchronize stream.");
 }
 

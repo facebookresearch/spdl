@@ -32,7 +32,7 @@ void init_fmt_ctx(AVFormatContext* fmt_ctx) {
       detail::format("Failed to find stream information: {}.", fmt_ctx->url))
 
   // Disable all the non-media streams
-  for (int i = 0; i < (int)fmt_ctx->nb_streams; ++i) {
+  for (int i = 0; i < static_cast<int>(fmt_ctx->nb_streams); ++i) {
     switch (fmt_ctx->streams[i]->codecpar->codec_type) {
       case AVMEDIA_TYPE_AUDIO:
       case AVMEDIA_TYPE_VIDEO:
@@ -45,7 +45,7 @@ void init_fmt_ctx(AVFormatContext* fmt_ctx) {
 
 void enable_for_stream(AVFormatContext* fmt_ctx, const std::set<int>& indices) {
   for (auto i : indices) {
-    if (i < 0 || (int)fmt_ctx->nb_streams <= i) {
+    if (i < 0 || static_cast<int>(fmt_ctx->nb_streams) <= i) {
       SPDL_FAIL(
           detail::format(
               "Stream index must be in range of [0, {}). Found: {}",
@@ -62,7 +62,7 @@ void enable_for_stream(AVFormatContext* fmt_ctx, const std::set<int>& indices) {
     }
   }
   // Disable other streams
-  for (int i = 0; i < (int)fmt_ctx->nb_streams; ++i) {
+  for (int i = 0; i < static_cast<int>(fmt_ctx->nb_streams); ++i) {
     if (indices.contains(i)) {
       fmt_ctx->streams[i]->discard = AVDISCARD_DEFAULT;
     } else {
@@ -124,7 +124,7 @@ template int DemuxerImpl::get_default_stream_index<MediaType::Video>() const;
 template int DemuxerImpl::get_default_stream_index<MediaType::Image>() const;
 
 bool DemuxerImpl::has_audio() const {
-  for (int i = 0; i < (int)fmt_ctx_->nb_streams; ++i) {
+  for (int i = 0; i < static_cast<int>(fmt_ctx_->nb_streams); ++i) {
     if (AVMEDIA_TYPE_AUDIO == fmt_ctx_->streams[i]->codecpar->codec_type) {
       return true;
     }
@@ -396,7 +396,8 @@ Generator<std::map<int, AnyPackets>> DemuxerImpl::streaming_demux(
           [&](auto& v) { detail::push_packet(v->pkts, packet.release()); },
           ret[i]);
       int num_pkts = std::visit(
-          [&](auto& v) -> int { return (int)v->pkts.size(); }, ret[i]);
+          [&](auto& v) -> int { return static_cast<int>(v->pkts.size()); },
+          ret[i]);
       if (num_packets > 0 && num_pkts >= num_packets) {
         YIELD;
       }

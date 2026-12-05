@@ -146,7 +146,7 @@ int Frames<media>::get_num_frames() const {
     }
     return ret;
   } else {
-    return (int)frames_.size();
+    return static_cast<int>(frames_.size());
   }
 }
 
@@ -194,7 +194,7 @@ int Frames<media>::get_num_planes() const
   requires VisualMedia<media>
 {
   return frames_.size()
-      ? av_pix_fmt_count_planes((AVPixelFormat)frames_[0]->format)
+      ? av_pix_fmt_count_planes(static_cast<AVPixelFormat>(frames_[0]->format))
       : -1;
 }
 
@@ -256,7 +256,7 @@ template <MediaType media>
 VideoFramesPtr Frames<media>::slice(int start, int stop, int step) const
   requires VideoMedia<media>
 {
-  const auto numel = (int)frames_.size();
+  const auto numel = static_cast<int>(frames_.size());
   int len = adjust_indices(numel, &start, &stop, step);
 
   auto out = std::make_unique<VideoFrames>(id_, time_base_);

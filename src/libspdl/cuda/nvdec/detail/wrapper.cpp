@@ -37,12 +37,14 @@ void CUvideoparserDeleter::operator()(CUvideoparser p) const {
 
 void CUvideodecoderDeleter::operator()(void* p) const {
   WARN_IF_NOT_SUCCESS(
-      destroy((CUvideodecoder)p), "Failed to destroy CUvideodecoder.");
+      destroy(static_cast<CUvideodecoder>(p)),
+      "Failed to destroy CUvideodecoder.");
 }
 
 void CUvideoctxlockDeleter::operator()(void* p) const {
   WARN_IF_NOT_SUCCESS(
-      destroy((CUvideoctxlock)p), "Failed to destroy CUvideoctxlock.");
+      destroy(static_cast<CUvideoctxlock>(p)),
+      "Failed to destroy CUvideoctxlock.");
 }
 
 ////////////////////////////////////////////////////////////////////////////////

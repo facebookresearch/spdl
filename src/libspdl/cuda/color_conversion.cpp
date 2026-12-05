@@ -20,7 +20,7 @@
 namespace spdl::cuda {
 
 using Nv2Converter =
-    void (*)(CUstream, uint8_t*, int, uint8_t*, int, int, int, int, int);
+    void (*)(CUstream, const uint8_t*, int, uint8_t*, int, int, int, int, int);
 
 namespace {
 template <Nv2Converter Fn>
@@ -51,22 +51,22 @@ CUDABufferPtr nv12_to_rgb(
 
   auto ret = cuda_buffer({num_frames, 3, height, width}, cfg);
 
-  auto* src = (uint8_t*)nv12_batch.data();
-  auto* dst = (uint8_t*)ret->data();
+  auto* src = static_cast<const uint8_t*>(nv12_batch.data());
+  auto* dst = static_cast<uint8_t*>(ret->data());
 
-  Fn((CUstream)cfg.stream,
+  Fn(reinterpret_cast<CUstream>(cfg.stream),
      src,
-     (int)width,
+     static_cast<int>(width),
      dst,
-     (int)width,
-     (int)width,
-     (int)height,
-     (int)num_frames,
+     static_cast<int>(width),
+     static_cast<int>(width),
+     static_cast<int>(height),
+     static_cast<int>(num_frames),
      matrix_coefficients);
 
   if (sync) {
     CHECK_CUDA(
-        cudaStreamSynchronize((cudaStream_t)cfg.stream),
+        cudaStreamSynchronize(reinterpret_cast<cudaStream_t>(cfg.stream)),
         "Failed to synchronize stream after batched color conversion.");
   }
 

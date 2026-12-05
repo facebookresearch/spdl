@@ -48,7 +48,7 @@ CUDABufferPtr transfer_buffer_impl(
       std::call_once(
           WARN_LEGACY_DEFAULT_STREAM_FLAG, warn_legacy_default_stream);
     }
-    auto s = (cudaStream_t)cfg.stream;
+    auto s = reinterpret_cast<cudaStream_t>(cfg.stream);
     CHECK_CUDA(
         cudaMemcpyAsync(ret->data(), ptr, size, cudaMemcpyHostToDevice, s),
         "Failed to initialite async memory copy from host to device.");

@@ -135,13 +135,14 @@ Codec<media> ContainerAccess::make_codec(
     props.sample_rate = codecpar->sample_rate;
     props.num_channels = GET_NUM_CHANNELS(codecpar);
     const char* fmt =
-        av_get_sample_fmt_name((AVSampleFormat)(codecpar->format));
+        av_get_sample_fmt_name(static_cast<AVSampleFormat>(codecpar->format));
     props.sample_fmt = fmt ? fmt : "none";
     props.channel_layout = GET_CHANNEL_LAYOUT_STRING(codecpar);
   } else {
     props.width = codecpar->width;
     props.height = codecpar->height;
-    props.pix_fmt = av_get_pix_fmt_name((AVPixelFormat)(codecpar->format));
+    props.pix_fmt =
+        av_get_pix_fmt_name(static_cast<AVPixelFormat>(codecpar->format));
     props.sample_aspect_ratio = Rational{
         codecpar->sample_aspect_ratio.num, codecpar->sample_aspect_ratio.den};
   }

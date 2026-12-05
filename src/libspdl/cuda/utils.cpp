@@ -37,7 +37,7 @@ void init_cuda() {
 
 void synchronize_stream(const CUDAConfig& cfg) {
   CHECK_CU(
-      cuStreamSynchronize((CUstream_st*)(cfg.stream)),
+      cuStreamSynchronize(reinterpret_cast<CUstream>(cfg.stream)),
       "Failed to synchronize the stream.");
 }
 

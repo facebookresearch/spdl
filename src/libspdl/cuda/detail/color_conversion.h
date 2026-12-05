@@ -18,7 +18,7 @@ namespace spdl::cuda::detail {
 // Batched version (multiple frames in single kernel launch)
 void nv12_to_planar_rgb(
     CUstream stream,
-    uint8_t* src,
+    const uint8_t* src,
     int src_pitch,
     uint8_t* dst,
     int dst_pitch,
@@ -29,7 +29,7 @@ void nv12_to_planar_rgb(
 
 void nv12_to_planar_bgr(
     CUstream stream,
-    uint8_t* src,
+    const uint8_t* src,
     int src_pitch,
     uint8_t* dst,
     int dst_pitch,
