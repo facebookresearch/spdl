@@ -75,6 +75,12 @@ from spdl.io._preprocessing import (
     get_filter_desc as get_filter_desc,
     get_video_filter_desc as get_video_filter_desc,
 )
+from spdl.io._rocm import (
+    DEFAULT_SIZE_BUCKETS as DEFAULT_SIZE_BUCKETS,
+    rocm_config as rocm_config,
+    rocm_decoders as rocm_decoders,
+    RocmDecoders as RocmDecoders,
+)
 from spdl.io._tar import iter_tarfile as iter_tarfile
 from spdl.io._transfer import (
     transfer_tensor_d2h as transfer_tensor_d2h,
@@ -113,6 +119,13 @@ from spdl.io.lib._libspdl_cuda import (
     CUDAConfig as CUDAConfig,
     NvDecDecoder as NvDecDecoder,
     NvDecUnsupportedStreamError as NvDecUnsupportedStreamError,
+)
+
+# C++ extension classes and functions from _libspdl_rocm
+from spdl.io.lib._libspdl_rocm import (
+    RocDecUnsupportedStreamError as RocDecUnsupportedStreamError,
+    ROCmBuffer as ROCmBuffer,
+    ROCmConfig as ROCmConfig,
 )
 
 # C++ extension classes and functions from _wav
@@ -183,6 +196,11 @@ __all__ = [
     "get_buffer_desc",
     "get_filter_desc",
     "get_video_filter_desc",
+    # From _rocm
+    "DEFAULT_SIZE_BUCKETS",
+    "rocm_config",
+    "rocm_decoders",
+    "RocmDecoders",
     # From _tar
     "iter_tarfile",
     # From _transfer
@@ -216,4 +234,8 @@ __all__ = [
     # From lib._libspdl_cuda
     "CUDABuffer",
     "CUDAConfig",
+    # From lib._libspdl_rocm
+    "RocDecUnsupportedStreamError",
+    "ROCmBuffer",
+    "ROCmConfig",
 ]
