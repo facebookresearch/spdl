@@ -25,7 +25,13 @@ from typing import cast
 
 from nanobind.stubgen import StubGen
 from spdl.io._internal.import_utils import _LazilyImportedModule
-from spdl.io.lib import _archive, _libspdl, _libspdl_cuda, _wav  # pyre-ignore[21]
+from spdl.io.lib import (  # pyre-ignore[21]
+    _archive,
+    _libspdl,
+    _libspdl_cuda,
+    _libspdl_rocm,
+    _wav,
+)
 
 
 def generate_stub_content(module: ModuleType) -> str:
@@ -43,7 +49,8 @@ def generate_stub_content(module: ModuleType) -> str:
     sg.put(module)
     sg.include_private = True
     for name, value in vars(module).items():
-        if name.startswith("_fused_"):
+        # Private native entry points that the Python modules call.
+        if name.startswith(("_fused_", "_rocm_", "_Rocm", "_CompletionQueue")):
             sg.put(value, name=name)
     stub_content = sg.get()
 
@@ -92,6 +99,7 @@ def run(output_dir: Path) -> None:
 
     core = cast(_LazilyImportedModule, _libspdl)
     cuda = cast(_LazilyImportedModule, _libspdl_cuda)
+    rocm = cast(_LazilyImportedModule, _libspdl_rocm)
     core._import_once()
     cuda._import_once()
     assert core.module is not None
@@ -104,6 +112,15 @@ def run(output_dir: Path) -> None:
         (_archive, "_archive"),
         (_wav, "_wav"),
     ]
+    # The AMD GPU extension is built only with `SPDL_USE_ROCM`, and its
+    # library needs the HIP runtime.
+    try:
+        rocm._import_once()
+    except RuntimeError as e:
+        print(f"Skipping _libspdl_rocm: {e}")
+    else:
+        assert rocm.module is not None
+        modules.insert(2, (rocm.module, "_libspdl_rocm"))
 
     for module, output_name in modules:
         stub_content = generate_stub_content(module)
