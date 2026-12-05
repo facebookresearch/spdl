@@ -200,6 +200,12 @@ driver (CPU).
           &DecodersStats::unsupported,
           "Clips the hardware cannot decode. Decode them on the CPU.")
       .def_ro(
+          "skipped_pictures",
+          &DecodersStats::skipped_pictures,
+          "Pictures not decoded because no output frame needs them: "
+          "non-reference pictures outside the time window or not selected by "
+          "``frame_indices`` (H.264).\n\n.. versionadded:: 0.10.0")
+      .def_ro(
           "idle_ns",
           &DecodersStats::idle_ns,
           "Time the lanes waited for a clip.")

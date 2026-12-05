@@ -333,7 +333,7 @@ class TestCudaDecoders(unittest.TestCase):
 
         expected_keys = {
             *("num_lanes", "engines", "queued", "running"),
-            *("clips", "frames", "failed", "unsupported"),
+            *("clips", "frames", "failed", "unsupported", "skipped_pictures"),
             *("idle_ns", "queue_wait_ns", "busy_ns", "sync_ns", "copy_wait_ns"),
             *("setup_ns", "alloc_ns", "hits", "misses", "evictions"),
             *("decoders", "idle_decoders", "memory_bytes"),
@@ -638,3 +638,71 @@ class TestCudaDecoders(unittest.TestCase):
             stats = decoders.stats()
         self.assertGreater(stats.evictions, 0)
         self.assertEqual(stats.decoders, 1)
+
+
+class TestCudaDecodersSkip(unittest.TestCase):
+    """Pictures that no output frame needs are not decoded."""
+
+    def _decode(
+        self,
+        decoders: spdl.io.CudaDecoders,
+        src: str,
+        timestamp: tuple[float, float] | None = None,
+        frame_indices: list[int] | None = None,
+    ) -> tuple[torch.Tensor, list[float]]:
+        """The frames and their timestamps."""
+        packets = spdl.io.demux_video(src, timestamp=timestamp)
+        if packets.codec is not None and packets.codec.name in ("h264", "hevc"):
+            filtered = spdl.io.apply_bsf(packets, f"{packets.codec.name}_mp4toannexb")
+            assert filtered is not None
+            packets = filtered
+        seconds = packets.get_timestamps()
+        if frame_indices is not None:
+            seconds = [seconds[i] for i in frame_indices]
+        buffer = decoders.decode(packets, frame_indices=frame_indices)
+        return spdl.io.to_torch(buffer).cpu(), seconds
+
+    def test_skip_non_reference(self) -> None:
+        """Windows and selected frames late in a GOP match the whole clip."""
+        # 4 s at 30 fps, one key frame (120-frame GOP), with B-frames.
+        sample = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i "
+            "testsrc=size=320x240:rate=30,format=yuv420p -t 4 "
+            "-c:v libx264 -g 120 -bf 3 sample.mp4"
+        )
+        src = sample.path
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+            full, full_ts = self._decode(decoders, src)
+            index = {round(t, 6): i for i, t in enumerate(full_ts)}
+            self.assertEqual(decoders.stats().skipped_pictures, 0)
+
+            def check(frames: torch.Tensor, seconds: list[float]) -> None:
+                expected = full[[index[round(t, 6)] for t in seconds]]
+                torch.testing.assert_close(frames, expected, rtol=0, atol=0)
+
+            window = (2.5, 3.5)
+            frames, seconds = self._decode(decoders, src, window)
+            self.assertEqual(len(seconds), 30)
+            check(frames, seconds)
+            after_window = decoders.stats().skipped_pictures
+            self.assertGreater(after_window, 0)
+
+            check(*self._decode(decoders, src, window, frame_indices=[0, 7, 29]))
+            check(*self._decode(decoders, src, frame_indices=[100, 110]))
+            self.assertGreater(decoders.stats().skipped_pictures, after_window)
+
+    def test_other_codecs_decode_every_picture(self) -> None:
+        for codec, args in (
+            ("hevc", "-c:v libx265 -x265-params bframes=4 sample.mp4"),
+            ("vp9", "-c:v libvpx-vp9 sample.webm"),
+        ):
+            sample = get_sample(
+                f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i "
+                f"testsrc=size=320x240:rate=30,format=yuv420p -t 2 {args}"
+            )
+            with (
+                self.subTest(codec=codec),
+                spdl.io.cuda_decoders(_cuda_config()) as decoders,
+            ):
+                self._decode(decoders, sample.path, (1.0, 1.5), frame_indices=[0])
+                self.assertEqual(decoders.stats().skipped_pictures, 0)

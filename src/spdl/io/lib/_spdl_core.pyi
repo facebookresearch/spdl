@@ -122,6 +122,14 @@ class DecodersStats:
         """Clips the hardware cannot decode. Decode them on the CPU."""
 
     @property
+    def skipped_pictures(self) -> int:
+        """
+        Pictures not decoded because no output frame needs them: non-reference pictures outside the time window or not selected by ``frame_indices`` (H.264).
+
+        .. versionadded:: 0.10.0
+        """
+
+    @property
     def idle_ns(self) -> int:
         """Time the lanes waited for a clip."""
 

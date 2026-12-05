@@ -487,6 +487,7 @@ class CudaDecodersImpl {
         .frames = counters_.frames,
         .failed = counters_.failed,
         .unsupported = counters_.unsupported,
+        .skipped_pictures = counters_.skipped,
         .idle_ns = idle_ns,
         .queue_wait_ns = counters_.queue_wait_ns,
         .busy_ns = counters_.busy_ns,

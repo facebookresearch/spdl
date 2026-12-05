@@ -43,6 +43,7 @@ struct LaneCounters {
   std::atomic<int64_t> sync_ns{0};
   std::atomic<int64_t> copy_wait_ns{0};
   std::atomic<int64_t> setup_ns{0};
+  std::atomic<int64_t> skipped{0};
 };
 
 int64_t steady_now_ns();
@@ -89,6 +90,18 @@ class Lane {
   spdl::core::Rational time_base_{};
   std::optional<std::tuple<spdl::core::Rational, spdl::core::Rational>> window_;
   bool callbacks_disabled_ = false;
+
+  // Pictures that no output frame needs are not decoded (see `plan_skip`).
+  bool skip_ = false;
+  // The pts of the clip's output frames, sorted.
+  std::vector<int64_t> output_pts_;
+  // The pts of the packet being parsed: its picture is decoded within the same
+  // parse call.
+  int64_t current_pts_ = 0;
+  // Per decode surface: the pts of the packet its picture came from, and
+  // whether its decoding was skipped.
+  std::vector<int64_t> surface_pts_;
+  std::vector<uint8_t> surface_skipped_;
   std::exception_ptr callback_error_;
 
   // Set once the lane's CUDA setup succeeded or failed.
@@ -101,6 +114,7 @@ class Lane {
   void run();
   void process(const DecodeJobPtr& job);
   void decode(DecodeJob& job);
+  void plan_skip(const DecodeJob& job);
   void abort_clip() noexcept;
   void release_decoder() noexcept;
   void parse(const CUVIDSOURCEDATAPACKET& packet);
