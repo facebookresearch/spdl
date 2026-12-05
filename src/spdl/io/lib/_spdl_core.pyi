@@ -611,3 +611,22 @@ def built_with_nvjpeg() -> bool:
 
 def built_with_rocm() -> bool:
     """Whether SPDL is built with ROCm support."""
+
+class _CompletionQueue:
+    """
+    Notifies an event loop of futures completed by worker threads.
+
+    Each completion signals a file descriptor (``fileno()``), or sends one byte on a socket whose ownership is taken. ``drain()`` returns the IDs of the futures completed since the last call. Copies of the queue held by futures share it; ``close()`` closes it.
+    """
+
+    @overload
+    def __init__(self) -> None: ...
+
+    @overload
+    def __init__(self, socket: int) -> None: ...
+
+    def fileno(self) -> int: ...
+
+    def drain(self) -> list[int]: ...
+
+    def close(self) -> None: ...

@@ -24,6 +24,7 @@ from . import (
     _cuda_decoders,
     _fuse,
     _preprocessing,
+    _rocm,
     _tar,
     _transfer,
     _wav,
@@ -43,6 +44,7 @@ _mods = [
     _preprocessing,
     _transfer,
     _config,
+    _rocm,
 ]
 
 
@@ -81,12 +83,19 @@ _LIBSPDL_CUDA_ITEMS = [
     "NvDecUnsupportedStreamError",
 ]
 
+_LIBSPDL_ROCM_ITEMS = [
+    "ROCmBuffer",
+    "ROCmConfig",
+    "RocDecUnsupportedStreamError",
+]
+
 
 __all__: list[str] = (
     [item for m in _mods for item in m.__all__ if not item.startswith("_")]
     + _LIBSPDL_ITEMS
     + _LIBSPDL_WAV_ITEMS
     + _LIBSPDL_CUDA_ITEMS
+    + _LIBSPDL_ROCM_ITEMS
 )
 
 
@@ -160,6 +169,36 @@ def __getattr__(name: str) -> object:
                     raise RuntimeError(
                         f"Failed to load `_libspdl_cuda.{name}`. "
                         "Is CUDA runtime available?"
+                    )
+
+            return _placeholder
+
+        finally:
+            lib._LG.disabled = disabled
+
+    # Lazy loading of C++ extension classes from _libspdl_rocm
+    if name in _LIBSPDL_ROCM_ITEMS:
+        from . import lib
+
+        disabled = lib._LG.disabled
+        lib._LG.disabled = True
+        try:
+            from .lib import _libspdl_rocm
+
+            return getattr(_libspdl_rocm, name)
+        except RuntimeError:
+            if name == "RocDecUnsupportedStreamError":
+                # Usable in `except` clauses; nothing raises it.
+                class _placeholder_error(Exception):
+                    pass
+
+                return _placeholder_error
+
+            class _placeholder:
+                def __init__(self, *_args: object, **_kwargs: object) -> None:
+                    raise RuntimeError(
+                        f"Failed to load `_libspdl_rocm.{name}`. "
+                        "Is SPDL built with ROCm, and is the HIP runtime available?"
                     )
 
             return _placeholder
