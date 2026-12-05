@@ -317,6 +317,12 @@ void Lane::release_decoder() noexcept {
     unmapped = false;
   }
   if (decoder_) {
+    if (decoder_->maps_since_reconfigure < decoder_->info.ulNumOutputSurfaces) {
+      // Some output surfaces may still have the size before the last
+      // reconfiguration. A target width that no stream has makes the next
+      // user reconfigure it again.
+      decoder_->info.ulTargetWidth = 0;
+    }
     if (unmapped) {
       pool_.release(std::move(*decoder_));
     } else {
@@ -390,6 +396,7 @@ int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
   if (needs_reconfigure(decoder_->info, next)) {
     mapped_.unmap_all();
     reconfigure_decoder(decoder_->decoder.get(), next);
+    decoder_->maps_since_reconfigure = 0;
   }
   decoder_->info = next;
 
@@ -499,6 +506,9 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
     throw;
   }
   mapped_.release_after(frame, stream_);
+  if (decoder_->maps_since_reconfigure != SIZE_MAX) {
+    ++decoder_->maps_since_reconfigure;
+  }
   ++num_frames_;
   return 1;
 }

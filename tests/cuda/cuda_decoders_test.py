@@ -608,6 +608,26 @@ class TestCudaDecoders(unittest.TestCase):
         self.assertEqual(stats.num_lanes, 0)
         self.assertEqual(stats.decoders, 0)
 
+    def test_one_frame_after_a_size_change(self) -> None:
+        """A clip that outputs one frame after a size change does not break the next.
+
+        After a reconfiguration, the driver resizes an output surface only
+        when a frame is mapped into it, so a clip that maps a single frame
+        leaves the other output surface at the old size.
+        """
+        refs = {i: _reference_nv12(self._demux(i)) for i in (2, 4)}
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+            for i in (4, 2):
+                decoders.decode(self._demux(0))
+                one = decoders.decode(self._demux(i), frame_indices=[3])
+                hyp = decoders.decode(self._demux(i))
+                torch.testing.assert_close(
+                    spdl.io.to_torch(one).cpu(), refs[i][3:4], rtol=0, atol=0
+                )
+                torch.testing.assert_close(
+                    spdl.io.to_torch(hyp).cpu(), refs[i], rtol=0, atol=0
+                )
+
     def test_eviction(self) -> None:
         """With no memory budget for idle decoders, they are evicted but one stays."""
         with spdl.io.cuda_decoders(

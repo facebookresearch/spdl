@@ -66,6 +66,13 @@ struct PooledDecoder {
   CUVIDDECODECREATEINFO info{};
   // Estimated device memory of the decode and output surfaces.
   size_t bytes = 0;
+  // Frames mapped since the last reconfiguration, up to the number of output
+  // surfaces. After `cuvidReconfigureDecoder`, the driver resizes an output
+  // surface when it maps a frame into it, but only until no frame is mapped:
+  // the surfaces not used by then keep their old size, and a frame mapped
+  // into one later is laid out for the old size. A decoder released with
+  // fewer maps than output surfaces is reconfigured again at its next use.
+  size_t maps_since_reconfigure = SIZE_MAX;
 };
 
 // Destroys decoders on a background thread. Destroying an NVDEC decoder takes
