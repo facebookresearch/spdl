@@ -358,10 +358,19 @@ jobs:
           configure_cuda_toolkit "${cuda_dir}" "${{ inputs.cuda-version }}"
           cudart_dir="${cuda_dir}/lib"
 
+          # Install the HIP runtime (TheRock's rocm-sdk-core), which _spdl_rocm
+          # links, so that its stub can be generated.
+          hip_dir=""
+          if [ "${{ inputs.use-rocm }}" = "rocm" ]; then
+            conda run -n test_env python -m pip install -q \
+                --index-url "${ROCM_INDEX_URL}" "rocm==${ROCM_VERSION}"
+            hip_dir="$(conda run -n test_env python -c 'import importlib.util, os; print(os.path.join(next(iter(importlib.util.find_spec("_rocm_sdk_core").submodule_search_locations)), "lib"))')"
+          fi
+
           # Install FFmpeg
           conda install -q ffmpeg==8
           # For some reason, the dynamic libraries are not found.
-          echo "LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:${CONDA_PREFIX}/lib:${cudart_dir}" >> $GITHUB_ENV
+          echo "LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:${CONDA_PREFIX}/lib:${cudart_dir}:${hip_dir}" >> $GITHUB_ENV
 
       - name: Generate stubs
         run: |
