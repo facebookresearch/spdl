@@ -35,6 +35,7 @@ struct Job {
   core::VideoPacketsPtr packets;
   std::optional<RocmFuture> future;
   Codec codec{};
+  RocmOutputFormat format = RocmOutputFormat::NV12;
   bool high_bit_depth = false;
   // The surface size the clip is expected to use, for scheduling.
   SurfaceKey key;
@@ -57,6 +58,16 @@ struct Job {
 
 class Pool;
 class Lane;
+
+// The output of `capacity` frames of `width` x `height` in `format`.
+std::unique_ptr<ROCmBuffer> allocate_output(
+    RocmOutputFormat format,
+    bool high_bit_depth,
+    size_t capacity,
+    int width,
+    int height,
+    const ROCmConfig& config,
+    uintptr_t stream);
 
 // Counters for performance analysis (see `RocmDecoders.stats()`), updated by
 // the submitting threads and the lanes. Times are summed over the lanes.
@@ -110,6 +121,7 @@ class Pool {
   bool supports(const core::VideoCodec& codec) const;
   RocmFuture submit(
       core::VideoPacketsPtr packets,
+      RocmOutputFormat format,
       std::optional<core::CompletionQueue> queue,
       std::vector<int64_t> frame_indices = {});
   core::DecodersStats stats();

@@ -57,6 +57,16 @@ inline const std::vector<SizeBucket>& default_size_buckets() {
   return buckets;
 }
 
+/// The pixel format of decoded frames, chosen per clip.
+enum class RocmOutputFormat {
+  /// `[num_frames, height * 3 / 2, width]`: NV12 (8-bit) or P016 (10-bit, as
+  /// 16-bit samples).
+  NV12,
+  /// Planar 8-bit `[num_frames, 3, height, width]` (BT.709).
+  RGB,
+  BGR,
+};
+
 /// Tuning of `RocmDecoders`. Fixed at construction.
 struct RocmDecodersOptions {
   /// Surface sizes to allocate decode surfaces at. A clip uses the
