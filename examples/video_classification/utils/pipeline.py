@@ -26,10 +26,12 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import sys
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
-from typing import Protocol, TypedDict
+from types import ModuleType
+from typing import cast, Protocol, TypedDict
 
 import spdl.io
 import spdl.pipeline
@@ -152,6 +154,21 @@ def collate(
     }
 
 
+def disable_pyav() -> None:
+    """Keep PyAV's FFmpeg log callback out of this process.
+
+    torchvision imports PyAV when it is available and sets its log level,
+    which installs PyAV's callback as FFmpeg's log callback. The callback takes
+    the GIL on every FFmpeg log call, including those SPDL's FFmpeg makes from
+    its threads with the GIL released, so SPDL's demuxing and decoding stop
+    scaling with threads when it is installed in the same FFmpeg. This example
+    does not use PyAV; torchvision treats it as optional.
+    """
+    modules = cast(dict[str, ModuleType | None], sys.modules)
+    if (av := modules.setdefault("av", None)) is not None:
+        av.logging.restore_default_callback()
+
+
 def build_pipeline(
     *,
     args: argparse.Namespace,
@@ -184,6 +201,7 @@ def build_pipeline(
     Returns:
         An iterator yielding ``{"video": Tensor, "label": Tensor}`` batches.
     """
+    disable_pyav()
     local_rank = int(os.environ.get("LOCAL_RANK", 0))
     device = torch.device(f"cuda:{local_rank}")
 
@@ -231,6 +249,7 @@ def build_pipeline(
         backend.get_config(),
         num_threads=max(num_fetch_threads, num_demux_threads),
         mp_context="forkserver",
+        initializer=disable_pyav,
     )
 
     # Frontend (main process) — GPU NVDEC decode → aggregate → collate
