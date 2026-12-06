@@ -139,7 +139,9 @@ Rational DecoderImpl<media>::get_output_time_base() const {
   if (filter_graph_) {
     return filter_graph_->get_sink_time_base();
   }
-  return from_av(codec_ctx_->time_base);
+  // Decoded frames keep the packets' timestamps. A decoder does not set
+  // `time_base`.
+  return from_av(codec_ctx_->pkt_timebase);
 }
 
 // For audio and image.

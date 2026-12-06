@@ -366,6 +366,20 @@ class TestPacketLen(unittest.TestCase):
         array = spdl.io.to_numpy(spdl.io.convert_frames(frames))
         np.testing.assert_array_equal(array, ref_array[25:50], strict=True)
 
+    def test_decode_window_without_filter(self) -> None:
+        """Decoding without a filter graph keeps the frames' timestamps and
+        applies the time window, as decoding with one does."""
+        cmd = f'{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc -force_key_frames "expr:eq(n, 0)" -frames:v 75 sample.mp4'
+        sample = get_sample(cmd)
+
+        window = (1.0, 2.0)
+        ref = spdl.io.decode_packets(spdl.io.demux_video(sample.path, timestamp=window))
+        frames = spdl.io.decode_packets(
+            spdl.io.demux_video(sample.path, timestamp=window), filter_desc=None
+        )
+        self.assertEqual(len(ref), 25)
+        self.assertEqual(frames.get_timestamps(), ref.get_timestamps())
+
     @parameterized.expand(
         [
             # Empty ranges: [start, end) where start == end should produce no frames
