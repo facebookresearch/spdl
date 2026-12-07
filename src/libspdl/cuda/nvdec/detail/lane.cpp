@@ -208,6 +208,7 @@ void Lane::process(const DecodeJobPtr& job) {
   TRACE_EVENT("nvdec", "Lane::process");
   job_ = job.get();
   num_frames_ = 0;
+  frame_pts_.clear();
   try {
     decode(*job);
     ++counters_.clips;
@@ -282,6 +283,9 @@ void Lane::decode(DecodeJob& job) {
   }
   job.output->shape[0] = num_frames_;
   job.output->ready_event = std::move(ready);
+  job.output->metadata =
+      std::make_shared<spdl::core::FramesMetadata>(spdl::core::FramesMetadata{
+          .pts = std::exchange(frame_pts_, {}), .time_base = time_base_});
   release_decoder();
   job.packets.reset();
   job.future.set_result(std::move(*job.output));
@@ -579,6 +583,7 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   counters_.sync_ns += steady_now_ns() - t0 - copy_wait;
   auto* dst = static_cast<uint8_t*>(job_->output->data()) +
       num_frames_ * get_frame_bytes(job_->format, width, height);
+  frame_pts_.push_back(info->timestamp);
   try {
     write_frame(
         stream_,

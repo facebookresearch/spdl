@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <libspdl/core/frames_metadata.h>
 #include <libspdl/core/types.h>
 #include <libspdl/cuda/storage.h>
 
@@ -61,6 +62,10 @@ struct CUDABuffer {
   /// Optional event recorded after the device work that writes the buffer.
   /// When set, consumers wait for this event instead of the buffer's stream.
   std::shared_ptr<ReadyEvent> ready_event{};
+
+  /// Metadata of the frames, if the producer provides it (e.g. the decoders
+  /// of `CudaDecoders`).
+  core::FramesMetadataPtr metadata{};
 
   /// Make `stream` wait on the device until the buffer is ready.
   ///

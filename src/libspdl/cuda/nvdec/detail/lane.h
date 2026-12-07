@@ -84,6 +84,8 @@ class Lane {
   // State of the clip being decoded.
   DecodeJob* job_ = nullptr;
   size_t num_frames_ = 0;
+  // Presentation timestamps of the clip's output frames.
+  std::vector<int64_t> frame_pts_;
   // Position in the time window, and the next selected frame of the job.
   int64_t window_index_ = 0;
   size_t next_index_ = 0;

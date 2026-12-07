@@ -219,7 +219,9 @@ class CudaDecoders:
                 match those of :py:func:`decode_packets_nvdec`.
 
         Returns:
-            The decoded frames.
+            The decoded frames. ``buffer.metadata``
+            (:py:class:`FramesMetadata`) holds the presentation timestamp of
+            each frame.
 
         Raises:
             NvDecUnsupportedStreamError: The GPU does not support the stream.
