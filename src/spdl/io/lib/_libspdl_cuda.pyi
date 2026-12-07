@@ -97,7 +97,8 @@ class CUDABuffer:
     def metadata(self, /) -> spdl.io.lib._spdl_core.FramesMetadata | None:
         """
         Metadata of the frames (:py:class:`FramesMetadata`), or ``None``
-        if the producer provides none. Buffers from :py:class:`CudaDecoders` carry the
+        if the producer provides none. Buffers from :py:class:`CudaDecoders`,
+        :py:class:`NvDecDecoder` and :py:func:`decode_packets_nvdec` carry the
         presentation timestamp of each frame.
 
         .. versionadded:: 0.10.0

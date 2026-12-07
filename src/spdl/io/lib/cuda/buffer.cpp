@@ -12,6 +12,7 @@
 #include <libspdl/cuda/buffer.h>
 
 #include "libspdl/core/detail/format.h"
+#include "spdl/io/lib/async_decoders/metadata.h"
 
 #include <memory>
 #include <optional>
@@ -314,13 +315,11 @@ written on, as seen from the calling thread.
 )")
       .def_prop_ro(
           "metadata",
-          [](const CUDABuffer& self) { return self.metadata; },
-          nb::for_getter(
-              nb::sig(
-                  "def metadata(self, /) -> "
-                  "spdl.io.lib._spdl_core.FramesMetadata | None")),
+          async_decoders::metadata_getter<CUDABuffer>(),
+          async_decoders::metadata_signature(),
           R"(Metadata of the frames (:py:class:`FramesMetadata`), or ``None``
-if the producer provides none. Buffers from :py:class:`CudaDecoders` carry the
+if the producer provides none. Buffers from :py:class:`CudaDecoders`,
+:py:class:`NvDecDecoder` and :py:func:`decode_packets_nvdec` carry the
 presentation timestamp of each frame.
 
 .. versionadded:: 0.10.0

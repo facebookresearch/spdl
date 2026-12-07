@@ -15,6 +15,8 @@
 
 #include <cuda.h>
 
+#include <utility>
+
 namespace spdl::cuda::detail {
 namespace {
 std::vector<size_t> get_shape(
@@ -91,13 +93,15 @@ FrameBuffer::FrameBuffer(
     size_t height,
     const CUDAConfig& cfg,
     NvDecOutputFormat format,
-    bool growable)
+    bool growable,
+    core::Rational time_base)
     : shape_(get_shape(num_frames, width, height, format)),
       width_(width),
       height_(height),
       cfg_(cfg),
       format_(format),
-      growable_(growable) {}
+      growable_(growable),
+      time_base_(time_base) {}
 
 bool FrameBuffer::empty() const {
   return queue_.empty();
@@ -127,7 +131,16 @@ void FrameBuffer::grow() {
   shape_ = std::move(shape);
 }
 
-void FrameBuffer::push(void* src_ptr, size_t pitch) {
+void FrameBuffer::finish_current() {
+  current_->shape[0] = idx_;
+  current_->metadata =
+      std::make_shared<core::FramesMetadata>(core::FramesMetadata{
+          .pts = std::exchange(pts_, {}), .time_base = time_base_});
+  queue_.emplace_back(current_.release());
+  idx_ = 0;
+}
+
+void FrameBuffer::push(void* src_ptr, size_t pitch, int64_t pts) {
   if (!current_) {
     current_ = cuda_buffer(shape_, cfg_);
     idx_ = 0;
@@ -148,8 +161,9 @@ void FrameBuffer::push(void* src_ptr, size_t pitch) {
 
   // Move the buffer if full
   ++idx_;
+  pts_.push_back(pts);
   if (!growable_ && idx_ == shape_[0]) {
-    queue_.emplace_back(current_.release());
+    finish_current();
   }
 }
 
@@ -164,10 +178,7 @@ CUDABufferPtr FrameBuffer::pop() {
 
 void FrameBuffer::flush() {
   if (current_ && idx_ > 0) {
-    // Adjust shape to reflect actual number of frames
-    current_->shape[0] = idx_;
-    queue_.emplace_back(current_.release());
-    idx_ = 0;
+    finish_current();
   }
 }
 

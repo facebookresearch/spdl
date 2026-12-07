@@ -708,7 +708,9 @@ int NvDecDecoderCore::handle_display_picture(CUVIDPARSERDISPINFO* disp_info) {
 
   // Enqueue the copy to FrameBuffer. The frame stays mapped until it is done.
   try {
-    frame_buffer_->push(reinterpret_cast<void*>(frame), pitch);
+    // NOLINTNEXTLINE(performance-no-int-to-ptr)
+    auto* src = reinterpret_cast<void*>(frame);
+    frame_buffer_->push(src, pitch, disp_info->timestamp);
   } catch (...) {
     mapped_frames_.unmap_now(frame, stream);
     throw;
@@ -838,7 +840,7 @@ void NvDecDecoderCore::init_buffer(
                                   : src_height_ - crop_.top - crop_.bottom;
 
   frame_buffer_ = std::make_unique<FrameBuffer>(
-      num_frames, width, height, device_config_, format, growable);
+      num_frames, width, height, device_config_, format, growable, timebase_);
 }
 
 bool NvDecDecoderCore::has_batch_ready() const {
