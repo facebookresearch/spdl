@@ -30,13 +30,13 @@ struct FramesMetadata {
   /// Presentation timestamps of the frames, in `time_base` units, in the
   /// order of the frames. `INT64_MIN` (FFmpeg's `AV_NOPTS_VALUE`) where the
   /// source has none.
-  std::vector<int64_t> pts;
+  std::vector<int64_t> pts{};
   /// The unit of `pts`.
   Rational time_base{0, 1};
   /// Free-form tags of the source, e.g. the metadata FFmpeg attaches to a
   /// decoded frame, as key/value pairs in the source's order. Almost always
   /// empty (and then not allocated); always empty for hardware decoders.
-  std::vector<std::pair<std::string, std::string>> tags;
+  std::vector<std::pair<std::string, std::string>> tags{};
 };
 
 /// The timestamps of the frames in seconds: NaN where the pts is missing or
