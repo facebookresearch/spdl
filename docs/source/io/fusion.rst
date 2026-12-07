@@ -124,7 +124,7 @@ Using metadata in Python
 ------------------------
 
 Metadata, such as ``packets.width``, ``frames.num_frames`` and
-``frames.get_pts()``, is also recorded. It can be returned from the function
+``frames.metadata.pts``, is also recorded. It can be returned from the function
 as-is.
 
 When Python code needs an actual value, the operations recorded so far are
@@ -144,7 +144,7 @@ operating on the array returned by :py:func:`~spdl.io.to_torch`.
            scale_width=width // 2, scale_height=height // 2,
        )
        frames = spdl.io.decode_packets(packets, filter_desc=filter_desc)
-       pts = frames.get_pts()
+       pts = frames.metadata.pts
        # `to_torch` needs the actual buffer. The second native call decodes,
        # fetches the PTS, and converts the frames.
        tensor = spdl.io.to_torch(spdl.io.convert_frames(frames))

@@ -45,6 +45,7 @@ import logging
 import operator
 import os
 import sys
+import warnings
 import weakref
 from collections import OrderedDict
 from collections.abc import Callable, Iterator, Sequence
@@ -107,6 +108,39 @@ _FRAMES_METADATA_ATTRS = ("pts", "timestamps", "time_base", "tags")
 
 def _frames_metadata() -> dict[str, _AttrSpec]:
     return {"metadata": (_PROP, "meta", "frames_metadata")}
+
+
+# The deprecated members of the frames, by media.
+_DEPRECATED_FRAMES_MEMBERS = {
+    "video": ("VideoFrames", ("get_pts", "get_timestamps", "time_base")),
+    "image": ("ImageFrames", ("pts",)),
+}
+_DEPRECATED_DICT_DUNDERS = ("__getitem__", "__len__", "__iter__", "__contains__")
+
+
+def _warn_if_deprecated(sym: "_Symbol", name: str, stacklevel: int = 4) -> None:
+    """Warn like the native class does, attributed to the user's line: recorded
+    attributes skip the native warning, and the native warning of a metadata
+    dunder called from here would point at this module."""
+    if sym._media == "frames_metadata" and name in _DEPRECATED_DICT_DUNDERS:
+        message = (
+            f"`FramesMetadata.{name}` (dictionary access to the tags) is "
+            "deprecated. Use `FramesMetadata.tags` instead."
+        )
+    elif (
+        sym._kind == "frames"
+        and sym._media in _DEPRECATED_FRAMES_MEMBERS
+        and name in _DEPRECATED_FRAMES_MEMBERS[sym._media][1]
+    ):
+        cls = _DEPRECATED_FRAMES_MEMBERS[sym._media][0]
+        message = (
+            f"`{cls}.{name}` is deprecated. Use `{cls}.metadata` "
+            "(`FramesMetadata`) instead."
+        )
+    else:
+        return
+    # Default 4: caller -> `_Symbol.__getattr__` -> `_Graph.attr` -> here.
+    warnings.warn(message, DeprecationWarning, stacklevel=stacklevel)
 
 
 def _codec(attr: str, media: str) -> dict[str, _AttrSpec]:
@@ -327,18 +361,22 @@ class _MetaSymbol(_Symbol):
         return getattr(self._graph.concrete(self), name)
 
     def __getitem__(self, key: object) -> Any:
+        _warn_if_deprecated(self, "__getitem__", stacklevel=3)
         return self._graph.concrete(self)[key]
 
     def __len__(self) -> int:
+        _warn_if_deprecated(self, "__len__", stacklevel=3)
         return len(self._graph.concrete(self))
 
     def __bool__(self) -> bool:
         return bool(self._graph.concrete(self))
 
     def __iter__(self) -> Any:
+        _warn_if_deprecated(self, "__iter__", stacklevel=3)
         return iter(self._graph.concrete(self))
 
     def __contains__(self, item: object) -> bool:
+        _warn_if_deprecated(self, "__contains__", stacklevel=3)
         return _unwrap(item) in self._graph.concrete(self)
 
     def __index__(self) -> int:
@@ -742,6 +780,7 @@ class _Graph:
     # Metadata, clone and slice
     ############################################################################
     def attr(self, sym: _Symbol, name: str) -> Any:
+        _warn_if_deprecated(sym, name)
         if self.is_materialized(sym):
             return getattr(self.concrete(sym), name)
         if name == "clone" and sym._kind in ("packets", "frames"):

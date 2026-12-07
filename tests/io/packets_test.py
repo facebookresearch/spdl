@@ -378,7 +378,7 @@ class TestPacketLen(unittest.TestCase):
             spdl.io.demux_video(sample.path, timestamp=window), filter_desc=None
         )
         self.assertEqual(len(ref), 25)
-        self.assertEqual(frames.get_timestamps(), ref.get_timestamps())
+        self.assertEqual(frames.metadata.timestamps, ref.metadata.timestamps)
 
     @parameterized.expand(
         [
@@ -432,7 +432,7 @@ class TestPacketLen(unittest.TestCase):
 
         # Verify that decoding also respects the timestamp window
         frames = spdl.io.decode_packets(packets)
-        frame_pts = [frames[i].pts for i in range(len(frames))]
+        frame_pts = frames.metadata.timestamps
         self.assertEqual(len(frame_pts), len(expected))
         for i, frame_pt in enumerate(frame_pts):
             self.assertAlmostEqual(frame_pt, expected[i], places=5)
@@ -475,7 +475,7 @@ class TestSparseRgbSelection(unittest.TestCase):
                         decode_config=config,
                         filter_desc="format=pix_fmts=rgb24",
                     )
-                    expected_pts = [full[i].pts for i in indices]
+                    expected_pts = [full.metadata.timestamps[i] for i in indices]
                     expected = spdl.io.to_numpy(spdl.io.convert_frames(full))[
                         indices
                     ].copy()
@@ -483,7 +483,9 @@ class TestSparseRgbSelection(unittest.TestCase):
                     selected = spdl.io.sample_decode_video(
                         packets, indices, decode_config=config
                     )
-                    self.assertEqual([f.pts for f in selected], expected_pts)
+                    self.assertEqual(
+                        [f.metadata.timestamps[0] for f in selected], expected_pts
+                    )
                     clones = [f.clone() for f in selected]
                     del packets, selected
                     gc.collect()
@@ -521,7 +523,12 @@ class TestSparseRgbSelection(unittest.TestCase):
                 selected = spdl.io.sample_decode_video(
                     packets, indices, filter_desc=desc
                 )
-                self.assertEqual([f.pts for f in selected], [f.pts for f in expected])
+                # The filter can drop the pts (then NaN in seconds): compare
+                # the integer pts.
+                self.assertEqual(
+                    [f.metadata.pts[0] for f in selected],
+                    [f.metadata.pts[0] for f in expected],
+                )
                 self.assertEqual(len(selected), len(indices))
                 actual = spdl.io.to_numpy(spdl.io.convert_frames(selected))
                 reference = spdl.io.to_numpy(spdl.io.convert_frames(expected))
@@ -641,7 +648,7 @@ class TestSampleDecodeVideoWithWindowedPacketsAndFilter(unittest.TestCase):
         idx = [0, 2, 4, 6, 8, 10, 12, 14]
         frames = spdl.io.sample_decode_video(packets, idx, filter_desc=filter_desc)
         self.assertEqual(
-            [f.pts for f in frames],
+            [f.metadata.timestamps[0] for f in frames],
             [0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0],
         )
 

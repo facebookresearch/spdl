@@ -70,6 +70,23 @@ nb::object tags_map(nb::handle self) {
   });
 }
 
+// The dictionary access to the tags is deprecated: warn, attributed to the
+// caller, and return the tags. The GIL must be held.
+nb::object deprecated_tags(nb::handle self, const char* member) {
+  const auto message = std::string{"`FramesMetadata."} + member +
+      "` (dictionary access to the tags) is deprecated. "
+      "Use `FramesMetadata.tags` instead.";
+  if (PyErr_WarnEx(PyExc_DeprecationWarning, message.c_str(), 1) < 0) {
+    throw nb::python_error();
+  }
+  return tags_map(self);
+}
+
+constexpr const char* kDeprecatedDictAccess =
+    "Dictionary access to :py:attr:`tags`.\n\n"
+    ".. deprecated:: 0.10.0\n\n"
+    "   Use :py:attr:`tags` instead.";
+
 void register_frames_metadata(nb::module_& m) {
   nb::class_<FramesMetadata>(
       m,
@@ -114,49 +131,69 @@ later versions; a field that the producer does not know is empty.
           "hardware decoders. A read-only mapping: ``dict(meta.tags)`` makes "
           "a modifiable copy.")
       // Dictionary access to `tags`, for compatibility with
-      // `ImageFrames.metadata`, which was a `dict` of the tags. Not
-      // documented.
+      // `ImageFrames.metadata`, which was a `dict` of the tags. Deprecated.
       .def(
           "__getitem__",
           [](nb::handle self, const std::string& key) -> nb::object {
-            nb::object value = tags_map(self)[key.c_str()];
+            nb::object value =
+                deprecated_tags(self, "__getitem__")[key.c_str()];
             return value;
           },
-          nb::sig("def __getitem__(self, arg: str, /) -> str"))
+          nb::sig("def __getitem__(self, arg: str, /) -> str"),
+          kDeprecatedDictAccess)
       .def(
           "get",
           [](nb::handle self, const std::string& key, nb::handle default_) {
-            return tags_map(self).attr("get")(key, default_);
+            return deprecated_tags(self, "get").attr("get")(key, default_);
           },
           nb::arg("key"),
           nb::arg("default") = nb::none(),
           nb::sig(
-              "def get(self, key: str, default: object | None = None) -> object"))
+              "def get(self, key: str, default: object | None = None) -> object"),
+          kDeprecatedDictAccess)
       .def(
           "keys",
-          [](nb::handle self) { return tags_map(self).attr("keys")(); },
-          nb::sig("def keys(self) -> collections.abc.KeysView[str]"))
+          [](nb::handle self) {
+            return deprecated_tags(self, "keys").attr("keys")();
+          },
+          nb::sig("def keys(self) -> collections.abc.KeysView[str]"),
+          kDeprecatedDictAccess)
       .def(
           "items",
-          [](nb::handle self) { return tags_map(self).attr("items")(); },
-          nb::sig("def items(self) -> collections.abc.ItemsView[str, str]"))
+          [](nb::handle self) {
+            return deprecated_tags(self, "items").attr("items")();
+          },
+          nb::sig("def items(self) -> collections.abc.ItemsView[str, str]"),
+          kDeprecatedDictAccess)
       .def(
           "values",
-          [](nb::handle self) { return tags_map(self).attr("values")(); },
-          nb::sig("def values(self) -> collections.abc.ValuesView[str]"))
+          [](nb::handle self) {
+            return deprecated_tags(self, "values").attr("values")();
+          },
+          nb::sig("def values(self) -> collections.abc.ValuesView[str]"),
+          kDeprecatedDictAccess)
       .def(
           "__contains__",
           [](nb::handle self, const std::string& key) {
-            return nb::cast<bool>(tags_map(self).attr("__contains__")(key));
+            return nb::cast<bool>(deprecated_tags(self, "__contains__")
+                                      .attr("__contains__")(key));
           },
-          nb::sig("def __contains__(self, arg: str, /) -> bool"))
+          nb::sig("def __contains__(self, arg: str, /) -> bool"),
+          kDeprecatedDictAccess)
       .def(
           "__iter__",
-          [](nb::handle self) { return nb::iter(tags_map(self)); },
-          nb::sig("def __iter__(self) -> collections.abc.Iterator[str]"))
+          [](nb::handle self) {
+            return nb::iter(deprecated_tags(self, "__iter__"));
+          },
+          nb::sig("def __iter__(self) -> collections.abc.Iterator[str]"),
+          kDeprecatedDictAccess)
       .def(
           "__len__",
-          [](const FramesMetadata& self) { return self.tags.size(); })
+          [](nb::handle self) {
+            return nb::len(deprecated_tags(self, "__len__"));
+          },
+          nb::sig("def __len__(self) -> int"),
+          kDeprecatedDictAccess)
       // `__len__` counts the tags: without this, metadata without tags would
       // be false.
       .def("__bool__", [](const FramesMetadata&) { return true; })
@@ -170,10 +207,14 @@ later versions; a field that the producer does not know is empty.
       .def(
           "__eq__",
           [](nb::handle self, const nb::dict& other) {
-            return tags_map(self).equal(other);
+            return deprecated_tags(self, "__eq__").equal(other);
           },
           nb::is_operator(),
-          nb::sig("def __eq__(self, arg: dict[str, str], /) -> bool"))
+          nb::sig("def __eq__(self, arg: dict[str, str], /) -> bool"),
+          "Compare with another :py:class:`FramesMetadata`, or (deprecated) "
+          "compare the tags with a ``dict``.\n\n"
+          ".. deprecated:: 0.10.0\n\n"
+          "   Comparing with a ``dict``: compare :py:attr:`tags` instead.")
       .def("__repr__", [](const FramesMetadata& self) {
         return "FramesMetadata(num_frames=" + std::to_string(self.pts.size()) +
             ", time_base=" + std::to_string(self.time_base.num) + "/" +
