@@ -19,9 +19,12 @@
 #include <fcntl.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <system_error>
 #include <vector>
@@ -54,6 +57,16 @@ struct ClipState {
   // Position in the time window, and the next selected frame of the job.
   int64_t window_index = 0;
   size_t next_index = 0;
+  // The pts of the frames the clip outputs (sorted), if it does not output
+  // every frame; pictures that are neither output nor referenced are not
+  // decoded.
+  std::optional<std::vector<int64_t>> output_pts;
+  // The pts of the packet being parsed. Its picture is decoded during the
+  // parse call, as each packet carries `ROCDEC_PKT_ENDOFPICTURE`.
+  int64_t current_pts = 0;
+  // Per surface: the pts of its picture, and whether it was skipped.
+  std::vector<int64_t> surface_pts;
+  std::vector<bool> skipped;
   std::exception_ptr error;
   std::chrono::steady_clock::duration setup{};
 };
@@ -92,6 +105,104 @@ VAProfile va_profile(Codec c, bool high_bit_depth) {
       return VAProfileAV1Profile0;
   }
   return VAProfileH264Main;
+}
+
+// What the start of a clip's bitstream tells about skipping pictures.
+struct StreamStart {
+  // The first picture is an IDR picture, so the parser displays every
+  // picture: `frame_indices` count the same pictures in the packets and on
+  // display. (A clip starting at an HEVC CRA has leading pictures that are
+  // decoded but not displayed.)
+  bool idr = false;
+  // HEVC: the clip has an SPS, and every SPS in it declares a single
+  // temporal sub-layer (sps_max_sub_layers_minus1 == 0). Only then is a
+  // sub-layer non-reference picture (TRAIL_N, ...) referenced by no other
+  // picture.
+  bool single_temporal_layer = false;
+};
+
+// Scans the NAL units (Annex B): for H.264 up to the first picture, for HEVC
+// all of them (an SPS can come later in the clip).
+StreamStart scan_stream_start(const core::VideoPackets& packets, Codec codec) {
+  StreamStart ret;
+  const bool hevc = codec == Codec::HEVC;
+  bool sps = false;
+  bool multi_layer = false;
+  bool first_picture = true;
+  for (const auto& pkt : packets.pkts.iter_data()) {
+    const uint8_t* d = pkt.data;
+    for (int i = 0; i + 5 < pkt.size; ++i) {
+      if (d[i] != 0 || d[i + 1] != 0 || d[i + 2] != 1) {
+        continue;
+      }
+      const int type = hevc ? (d[i + 3] >> 1) & 0x3F : d[i + 3] & 0x1F;
+      if (hevc && type == 33) {
+        // NAL unit header (2 bytes), then sps_video_parameter_set_id (4 bits)
+        // and sps_max_sub_layers_minus1 (3 bits).
+        sps = true;
+        multi_layer |= ((d[i + 5] >> 1) & 0x7) != 0;
+      } else if (
+          first_picture && (hevc ? type < 32 : (type >= 1 && type <= 5))) {
+        first_picture = false;
+        ret.idr = hevc ? (type == 19 || type == 20) : type == 5;
+        if (!hevc) {
+          return ret;
+        }
+      }
+      i += 2;
+    }
+  }
+  ret.single_temporal_layer = sps && !multi_layer;
+  return ret;
+}
+
+// The pts of the frames a clip outputs, sorted (the frames of the time window
+// in display order, or those `frame_indices` selects), or nullopt if the clip
+// outputs every frame or a packet has no pts. H.264 and HEVC only: there a
+// packet carries one picture and the parser flags the non-reference ones.
+// HEVC only with one temporal sub-layer: otherwise a picture flagged
+// non-reference can still be referenced from a higher sub-layer. With
+// `frame_indices`, only if the clip starts at an IDR picture, so that the
+// indices select the same pictures here and on display.
+std::optional<std::vector<int64_t>> get_output_pts(
+    const Job& job,
+    const std::optional<core::TimeWindow>& window,
+    const core::Rational& time_base) {
+  if ((job.codec != Codec::H264 && job.codec != Codec::HEVC) ||
+      (!window && job.frame_indices.empty())) {
+    return std::nullopt;
+  }
+  const auto start = scan_stream_start(*job.packets, job.codec);
+  if ((job.codec == Codec::HEVC && !start.single_temporal_layer) ||
+      (!job.frame_indices.empty() && !start.idr)) {
+    return std::nullopt;
+  }
+  std::vector<int64_t> pts;
+  for (const auto& pkt : job.packets->pkts.iter_data()) {
+    if (pkt.pts == std::numeric_limits<int64_t>::min()) {
+      return std::nullopt;
+    }
+    if (!window ||
+        core::is_within_window(
+            core::to_rational(pkt.pts, time_base),
+            std::get<0>(*window),
+            std::get<1>(*window))) {
+      pts.push_back(pkt.pts);
+    }
+  }
+  std::sort(pts.begin(), pts.end());
+  if (job.frame_indices.empty()) {
+    return pts;
+  }
+  std::vector<int64_t> selected;
+  // `submit` checked that the indices are non-negative and increasing.
+  for (const auto i : job.frame_indices) {
+    if (i >= 0 && i < std::ssize(pts)) {
+      selected.push_back(pts[static_cast<size_t>(i)]);
+    }
+  }
+  std::sort(selected.begin(), selected.end());
+  return selected;
 }
 
 int ROCDECAPI sequence_cb(void* user, rd::RocdecVideoFormat* f) {
@@ -648,6 +759,17 @@ int Lane::on_decode(void* picture) {
     if (idx >= c.set->surfaces.size()) {
       throw std::runtime_error("Picture index exceeds the surface pool.");
     }
+    if (c.skipped.size() < c.set->surfaces.size()) {
+      c.skipped.resize(c.set->surfaces.size());
+      c.surface_pts.resize(c.set->surfaces.size());
+    }
+    c.surface_pts[idx] = c.current_pts;
+    c.skipped[idx] = !p->ref_pic_flag && c.output_pts &&
+        !std::binary_search(
+            c.output_pts->begin(), c.output_pts->end(), c.current_pts);
+    if (c.skipped[idx]) {
+      return 1;
+    }
     const auto t0 = Clock::now();
     c.set->wait_copied(idx);
     pool_.counters.copy_wait_ns += elapsed_ns(t0);
@@ -705,6 +827,13 @@ int Lane::on_display(void* info) {
   }
   try {
     const auto& d = *static_cast<rd::RocdecParserDispInfo*>(info);
+    const auto idx = static_cast<size_t>(d.picture_index);
+    const bool skipped = idx < c.skipped.size() && c.skipped[idx];
+    if (idx < c.surface_pts.size() &&
+        c.surface_pts[idx] != static_cast<int64_t>(d.pts)) {
+      // The picture was not decoded during its own packet: stop skipping.
+      c.output_pts.reset();
+    }
     if (c.window) {
       const auto pts =
           core::to_rational(static_cast<int64_t>(d.pts), c.time_base);
@@ -721,7 +850,11 @@ int Lane::on_display(void* info) {
       }
       ++c.next_index;
     }
-    copy_out(static_cast<size_t>(d.picture_index));
+    if (skipped) {
+      throw std::runtime_error(
+          "A picture selected for output was not decoded (internal error).");
+    }
+    copy_out(idx);
     // The pts of the packet the picture came from (each packet is passed with
     // its timestamp).
     c.pts.push_back(static_cast<int64_t>(d.pts));
@@ -740,6 +873,7 @@ void Lane::decode(Job& job) {
   ClipState state{job};
   state.window = job.packets->timestamp;
   state.time_base = job.packets->time_base;
+  state.output_pts = get_output_pts(job, state.window, state.time_base);
   clip_ = &state;
   try {
     const auto t0 = Clock::now();
@@ -767,6 +901,7 @@ void Lane::decode(Job& job) {
       packet.payload_size = static_cast<uint32_t>(pkt.size);
       packet.payload = pkt.data;
       packet.pts = static_cast<rd::RocdecTimeStamp>(pkt.pts);
+      state.current_pts = pkt.pts;
       const auto st = rd::rocDecParseVideoData(p, &packet);
       if (state.error) {
         std::rethrow_exception(state.error);
