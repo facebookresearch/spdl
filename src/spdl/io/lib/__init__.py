@@ -242,7 +242,7 @@ def _extract(root: "importlib.resources.abc.Traversable", origin: str) -> str:
             elif not entry.name.startswith("__init__."):
                 with open(path, "wb") as f:
                     f.write(entry.read_bytes())
-                os.chmod(path, 0o755)
+                os.chmod(path, 0o700)
 
     try:
         copy(root, tmp)
