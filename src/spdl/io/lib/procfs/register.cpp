@@ -620,6 +620,7 @@ bool toStrings(PyObject* seq, std::vector<std::string>& out) {
 }
 
 // Contents of each file, or None if it cannot be read.
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* toFileTuple(const std::vector<std::optional<std::string>>& files) {
   PyObject* t = PyTuple_New(static_cast<Py_ssize_t>(files.size()));
   if (t == nullptr) {
@@ -654,6 +655,7 @@ std::vector<std::optional<std::string>> readFiles(
   return out;
 }
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* pySample(PyObject*, PyObject* args, PyObject* kwargs) {
   static const char* kwlist[] = {
       "pids", "threads", "smaps_rollup", "proc_root", "files", nullptr};
@@ -705,6 +707,7 @@ PyObject* pySample(PyObject*, PyObject* args, PyObject* kwargs) {
   return Py_BuildValue("(NNNN)", procs, thr, names, contents);
 }
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* pyListPids(PyObject*, PyObject* args) {
   const char* procRoot = "/proc";
   if (!PyArg_ParseTuple(args, "|s", &procRoot)) {
@@ -718,6 +721,7 @@ PyObject* pyListPids(PyObject*, PyObject* args) {
   return toBytes(pids);
 }
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* pyReadParents(PyObject*, PyObject* args) {
   PyObject* pidSeq = nullptr;
   const char* procRoot = "/proc";
@@ -736,6 +740,7 @@ PyObject* pyReadParents(PyObject*, PyObject* args) {
   return toBytes(parents);
 }
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* pyWalkChildren(PyObject*, PyObject* args) {
   long long rootPid = 0;
   const char* procRoot = "/proc";
@@ -753,6 +758,7 @@ PyObject* pyWalkChildren(PyObject*, PyObject* args) {
   return toBytes(pids);
 }
 
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): OSS build has no folly
 PyObject* namesTuple(const char* const* names, int n) {
   PyObject* t = PyTuple_New(n);
   if (t == nullptr) {
