@@ -12,6 +12,7 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
@@ -98,6 +99,19 @@ frames are written.)")
           "shape",
           [](const ROCmBuffer& self) { return self.shape; },
           "The shape.")
+      .def_prop_ro(
+          "metadata",
+          [](const ROCmBuffer& self) { return self.metadata; },
+          nb::for_getter(
+              nb::sig(
+                  "def metadata(self, /) -> "
+                  "spdl.io.lib._spdl_core.FramesMetadata | None")),
+          R"(Metadata of the frames (:py:class:`FramesMetadata`), or ``None``
+if the producer provides none. Buffers from :py:class:`RocmDecoders` carry the
+presentation timestamp of each frame.
+
+.. versionadded:: 0.10.0
+)")
       .def(
           "__dlpack__",
           [](const ROCmBuffer& self, const nb::kwargs& kwargs) {

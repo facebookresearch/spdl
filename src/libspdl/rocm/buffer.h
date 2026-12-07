@@ -11,6 +11,7 @@
 /// @file buffer.h
 /// @brief GPU memory and buffers on AMD GPUs.
 
+#include <libspdl/core/frames_metadata.h>
 #include <libspdl/core/storage.h>
 #include <libspdl/core/types.h>
 #include <libspdl/rocm/types.h>
@@ -58,6 +59,9 @@ struct ROCmBuffer {
   /// Recorded after the work that writes the buffer. Null if the data is
   /// ready.
   std::shared_ptr<detail::Event> ready;
+  /// Metadata of the frames, if the producer provides it (e.g.
+  /// `RocmDecoders`).
+  core::FramesMetadataPtr metadata{};
 
   /// Pointer to the data.
   void* data() const;

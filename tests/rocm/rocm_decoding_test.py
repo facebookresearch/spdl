@@ -281,6 +281,46 @@ class RocmDecodingTest(_GpuTestCase):
         cpu = spdl.io.decode_packets(_demux(path, "h264", timestamp=(0.5, 1.0)))
         self.assertEqual(frames.shape[0], len(cpu))
 
+    def test_metadata(self) -> None:
+        """A clip's buffer carries the presentation timestamp of each frame: of
+        the whole clip, of a time window, and of the selected frames."""
+        path = _encode("h264", 320, 240, seconds=2)
+        window = (0.5, 1.5)
+        full = self.decoders.decode(_demux(path, "h264"))
+        packets = _demux(path, "h264", window)
+        # `decode` consumes the packets.
+        window_timestamps = packets.get_timestamps()
+        part = self.decoders.decode(packets)
+        indices = [0, 3, 4, part.shape[0] - 1]
+        selected = self.decoders.decode(
+            _demux(path, "h264", window), frame_indices=indices
+        )
+        meta, part_meta, selected_meta = full.metadata, part.metadata, selected.metadata
+        assert meta is not None and part_meta is not None and selected_meta is not None
+        self.assertEqual(len(meta.pts), full.shape[0])
+        self.assertEqual(meta.pts, sorted(meta.pts))
+        torch.testing.assert_close(
+            meta.timestamps, _demux(path, "h264").get_timestamps()
+        )
+        num, den = meta.time_base
+        torch.testing.assert_close([p * num / den for p in meta.pts], meta.timestamps)
+        self.assertEqual(len(part_meta.pts), part.shape[0])
+        torch.testing.assert_close(part_meta.timestamps, window_timestamps)
+        self.assertEqual(selected_meta.pts, [part_meta.pts[i] for i in indices])
+        self.assertEqual(selected_meta.time_base, meta.time_base)
+
+    def test_metadata_matches_cpu_decode(self) -> None:
+        """The timestamps and time base of a time window decoded on the GPU are
+        those of the same window decoded on the CPU."""
+        path = _encode("h264", 320, 240, seconds=2)
+        window = (0.5, 1.5)
+        meta = self.decoders.decode(_demux(path, "h264", window)).metadata
+        assert meta is not None
+        cpu = spdl.io.decode_packets(_demux(path, "h264", window)).metadata
+        self.assertEqual(meta.time_base, cpu.time_base)
+        self.assertEqual(meta.pts, cpu.pts)
+        torch.testing.assert_close(meta.timestamps, cpu.timestamps)
+
     def test_frame_indices(self) -> None:
         """Only the selected frames of the time window are returned."""
         path = _encode("h264", 320, 240, seconds=2)

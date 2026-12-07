@@ -21,8 +21,10 @@
 
 #include <chrono>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 #include <system_error>
+#include <vector>
 
 namespace spdl::rocm::detail {
 
@@ -47,6 +49,8 @@ struct ClipState {
   int height = 0;
   bool high_bit_depth = false;
   size_t num_frames = 0;
+  // Presentation timestamps of the output frames, in output order.
+  std::vector<int64_t> pts;
   // Position in the time window, and the next selected frame of the job.
   int64_t window_index = 0;
   size_t next_index = 0;
@@ -718,6 +722,9 @@ int Lane::on_display(void* info) {
       ++c.next_index;
     }
     copy_out(static_cast<size_t>(d.picture_index));
+    // The pts of the packet the picture came from (each packet is passed with
+    // its timestamp).
+    c.pts.push_back(static_cast<int64_t>(d.pts));
     return 1;
   } catch (...) {
     c.error = std::current_exception();
@@ -808,6 +815,8 @@ void Lane::finish(Job& job) {
   auto out = std::move(job.output);
   out->shape[0] = c.num_frames;
   out->ready = std::move(ready);
+  out->metadata = std::make_shared<core::FramesMetadata>(
+      core::FramesMetadata{.pts = std::move(c.pts), .time_base = c.time_base});
   pool_.counters.clips += 1;
   pool_.counters.frames += static_cast<int64_t>(c.num_frames);
   pool_.counters.setup_ns +=

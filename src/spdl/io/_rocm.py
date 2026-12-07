@@ -283,7 +283,9 @@ class RocmDecoders:
                 empty list is an error.
 
         Returns:
-            The decoded frames.
+            The decoded frames. ``buffer.metadata``
+            (:py:class:`FramesMetadata`) holds the presentation timestamp of
+            each frame.
 
         Raises:
             RocDecUnsupportedStreamError: The hardware cannot decode the stream.

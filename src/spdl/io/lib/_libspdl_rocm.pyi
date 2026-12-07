@@ -55,6 +55,16 @@ class ROCmBuffer:
     def shape(self) -> list[int]:
         """The shape."""
 
+    @property
+    def metadata(self, /) -> spdl.io.lib._spdl_core.FramesMetadata | None:
+        """
+        Metadata of the frames (:py:class:`FramesMetadata`), or ``None``
+        if the producer provides none. Buffers from :py:class:`RocmDecoders` carry the
+        presentation timestamp of each frame.
+
+        .. versionadded:: 0.10.0
+        """
+
     def __dlpack__(self, **kwargs) -> object:
         """
         Export the frames as a DLPack capsule, after making ``stream`` wait until they are written.
