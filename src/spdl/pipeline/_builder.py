@@ -410,7 +410,10 @@ class PipelineBuilder(Generic[T, U]):
                 A dedicated pool is worth trying when synchronous work in an async
                 stage, or a CPU-heavy stage, competes with other stages for the shared
                 pool and you have measured that this costs time; see
-                :ref:`dedicated-stage-threads`.
+                :ref:`dedicated-stage-threads`. It can also cut page faults and memory
+                in a stage that allocates and frees large per-item or per-batch
+                buffers, because the stage then reuses the memory its previous call
+                freed; see :ref:`jemalloc-thread-pools`.
 
                 .. versionchanged:: 0.9.0
                    Inside a ``.to()`` worker region, the stage runs on a dedicated pool built
