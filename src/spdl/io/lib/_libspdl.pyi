@@ -175,10 +175,23 @@ class VideoFrames:
         """
 
     def get_timestamps(self) -> list[float]:
-        """Get the timestamp of frames."""
+        """
+        Get the timestamp of frames.
+
+        .. deprecated:: 0.10.0
+
+           Use ``frames.metadata.timestamps``
+           (:py:attr:`FramesMetadata.timestamps`) instead.
+        """
 
     def get_pts(self) -> list[int]:
-        """Get the PTS (Presentation Time Stamp) in timebase unit."""
+        """
+        Get the PTS (Presentation Time Stamp) in timebase unit.
+
+        .. deprecated:: 0.10.0
+
+           Use ``frames.metadata.pts`` (:py:attr:`FramesMetadata.pts`) instead.
+        """
 
     @property
     def time_base(self) -> tuple[int, int]:
@@ -188,6 +201,11 @@ class VideoFrames:
         The time base is expressed as ``(Numerator, denominator)``.
 
         PTS (in seconds) == PTS (in timebase unit) * Numerator / Denominator
+
+        .. deprecated:: 0.10.0
+
+           Use ``frames.metadata.time_base``
+           (:py:attr:`FramesMetadata.time_base`) instead.
         """
 
     @property
@@ -262,6 +280,12 @@ class ImageFrames:
 
         This property is valid only when the ``ImageFrames`` is created from slicing
         :py:class:`~spdl.io.VideoFrames` object.
+
+        .. deprecated:: 0.10.0
+
+           Use ``frames.metadata.timestamps[0]`` for the same value (in
+           seconds), or ``frames.metadata.pts[0]`` for the integer PTS
+           (:py:class:`FramesMetadata`).
         """
 
 def get_ffmpeg_log_level() -> int: ...

@@ -264,8 +264,8 @@ class TestDecodeVideo(unittest.TestCase):
             packets, filter_desc=get_video_filter_desc(frame_rate=(5, 1))
         )
 
-        pts_ref = frames_ref.get_timestamps()
-        pts = frames.get_timestamps()
+        pts_ref = frames_ref.metadata.timestamps
+        pts = frames.metadata.timestamps
         print(pts_ref, pts)
 
         np.testing.assert_array_equal(pts_ref[::2], pts, strict=True)

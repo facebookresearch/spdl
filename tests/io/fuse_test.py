@@ -298,9 +298,9 @@ class FuseVideoTest(_FuseTestCase):
                     f.width,
                     f.height,
                     f.pix_fmt,
-                    f.time_base,
-                    f.get_pts(),
-                    f.get_timestamps(),
+                    f.metadata,
+                    f.metadata.pts,
+                    f.metadata.timestamps,
                 )
                 for f in frames
             ]
@@ -318,7 +318,7 @@ class FuseVideoTest(_FuseTestCase):
             frames = spdl.io.decode_packets(packets)
             first = frames[0]
             return {
-                "first_pts": first.pts,
+                "first_timestamp": first.metadata.timestamps,
                 "gray": spdl.io.convert_frames(gray),
                 "first": spdl.io.convert_frames(first),
                 "range": spdl.io.convert_frames(frames[2:10:3]),
@@ -511,7 +511,7 @@ class FuseLazyTest(_FuseTestCase):
 
         def run(src: bytes) -> object:
             frames = spdl.io.decode_packets(spdl.io.demux_video(src, timestamp=(0, 1)))
-            pts = frames.get_pts()
+            pts = frames.metadata.pts
             return spdl.io.to_numpy(spdl.io.convert_frames(frames)), pts
 
         def permuted(src: bytes) -> object:
@@ -559,7 +559,7 @@ class FuseLazyTest(_FuseTestCase):
 
         def by_pts(src: bytes) -> object:
             frames = spdl.io.decode_packets(spdl.io.demux_video(src, timestamp=(1, 3)))
-            pts = frames.get_pts()
+            pts = frames.metadata.pts
             index = pts.index(pts[len(pts) // 2])
             return np.array(spdl.io.convert_frames(frames[index]))
 
@@ -577,11 +577,37 @@ class FuseLazyTest(_FuseTestCase):
 
         def run(src: bytes) -> object:
             frames = spdl.io.decode_packets(spdl.io.demux_video(src, timestamp=(0, 1)))
-            pts = np.array(frames.get_pts(), dtype=np.int64)
-            timestamps = torch.tensor(frames.get_timestamps())
+            pts = np.array(frames.metadata.pts, dtype=np.int64)
+            timestamps = torch.tensor(frames.metadata.timestamps)
             return pts, timestamps, spdl.io.convert_frames(frames)
 
         self.assert_native_calls(run, (data,), [3, 3])
+
+    def test_deprecated_attributes_warn(self) -> None:
+        """Deprecated attributes of frames warn when recorded, like eager."""
+        data = _read_sample(_VIDEO_CMD)
+
+        def run(src: bytes) -> object:
+            # `Any`: the deprecated members are to be left out of the type stubs.
+            frames: Any = spdl.io.decode_packets(
+                spdl.io.demux_video(src, timestamp=(0, 1))
+            )
+            meta: Any = frames.metadata
+            return frames.get_pts(), len(meta), spdl.io.convert_frames(frames)
+
+        with self.assertWarnsRegex(DeprecationWarning, "VideoFrames.get_pts"):
+            ref = run(data)
+        with self.assertWarnsRegex(DeprecationWarning, "VideoFrames.get_pts") as cm:
+            hyp = fuse(run)(data)
+        self.assert_same(hyp, ref)
+        self.assertIn(
+            __file__,
+            [
+                w.filename
+                for w in cm.warnings
+                if "FramesMetadata.__len__" in str(w.message)
+            ],
+        )
 
     def test_frames_metadata(self) -> None:
         """`metadata` of frames and its attributes are recorded."""

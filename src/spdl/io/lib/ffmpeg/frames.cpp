@@ -62,6 +62,13 @@ std::tuple<int, int> get_time_base(const VideoFrames& self) {
   return {tb.num, tb.den};
 }
 
+// Emit a `DeprecationWarning` attributed to the caller. The GIL must be held.
+void warn_deprecated(const char* message) {
+  if (PyErr_WarnEx(PyExc_DeprecationWarning, message, 1) < 0) {
+    throw nb::python_error();
+  }
+}
+
 } // namespace
 void register_frames(nb::module_& m) {
   nb::class_<AudioFrames>(
@@ -234,21 +241,43 @@ void register_frames(nb::module_& m) {
           "    The sliced frame.")
       .def(
           "get_timestamps",
-          get_timestamps,
-          nb::call_guard<nb::gil_scoped_release>(),
-          "Get the timestamp of frames.")
+          [](const VideoFrames& self) {
+            warn_deprecated(
+                "`VideoFrames.get_timestamps()` is deprecated. "
+                "Use `VideoFrames.metadata.timestamps` instead.");
+            nb::gil_scoped_release __g;
+            return get_timestamps(self);
+          },
+          "Get the timestamp of frames.\n\n"
+          ".. deprecated:: 0.10.0\n\n"
+          "   Use ``frames.metadata.timestamps``\n"
+          "   (:py:attr:`FramesMetadata.timestamps`) instead.")
       .def(
           "get_pts",
-          get_pts,
-          nb::call_guard<nb::gil_scoped_release>(),
-          "Get the PTS (Presentation Time Stamp) in timebase unit.")
+          [](const VideoFrames& self) {
+            warn_deprecated(
+                "`VideoFrames.get_pts()` is deprecated. "
+                "Use `VideoFrames.metadata.pts` instead.");
+            nb::gil_scoped_release __g;
+            return get_pts(self);
+          },
+          "Get the PTS (Presentation Time Stamp) in timebase unit.\n\n"
+          ".. deprecated:: 0.10.0\n\n"
+          "   Use ``frames.metadata.pts`` (:py:attr:`FramesMetadata.pts`) instead.")
       .def_prop_ro(
           "time_base",
-          get_time_base,
-          nb::call_guard<nb::gil_scoped_release>(),
+          [](const VideoFrames& self) {
+            warn_deprecated(
+                "`VideoFrames.time_base` is deprecated. "
+                "Use `VideoFrames.metadata.time_base` instead.");
+            return get_time_base(self);
+          },
           "Get the time base of PTS.\n\n"
           "The time base is expressed as ``(Numerator, denominator)``.\n\n"
-          "PTS (in seconds) == PTS (in timebase unit) * Numerator / Denominator")
+          "PTS (in seconds) == PTS (in timebase unit) * Numerator / Denominator\n\n"
+          ".. deprecated:: 0.10.0\n\n"
+          "   Use ``frames.metadata.time_base``\n"
+          "   (:py:attr:`FramesMetadata.time_base`) instead.")
       .def_prop_ro(
           "metadata",
           [](const VideoFrames& self) { return self.get_frames_metadata(); },
@@ -357,11 +386,20 @@ void register_frames(nb::module_& m) {
       .def_prop_ro(
           "pts",
           [](const ImageFrames& self) -> double {
+            warn_deprecated(
+                "`ImageFrames.pts` is deprecated. Use "
+                "`ImageFrames.metadata.timestamps[0]` for the same value "
+                "(in seconds), or `ImageFrames.metadata.pts[0]` for the "
+                "integer PTS.");
             nb::gil_scoped_release __g;
             return self.get_timestamp();
           },
           "The presentation time stamp of the image in the source video.\n\n"
           "This property is valid only when the ``ImageFrames`` is created from slicing\n"
-          ":py:class:`~spdl.io.VideoFrames` object.");
+          ":py:class:`~spdl.io.VideoFrames` object.\n\n"
+          ".. deprecated:: 0.10.0\n\n"
+          "   Use ``frames.metadata.timestamps[0]`` for the same value (in\n"
+          "   seconds), or ``frames.metadata.pts[0]`` for the integer PTS\n"
+          "   (:py:class:`FramesMetadata`).");
 }
 } // namespace spdl::core
