@@ -33,17 +33,23 @@ _requires_rocm = unittest.skipUnless(
 )
 
 _ENCODERS = {
-    "h264": "-c:v libx264 -bf 3 -g 15",
-    "hevc": "-c:v libx265 -x265-params log-level=error:keyint=15",
-    "av1": "-c:v libsvtav1 -g 15",
-    "vp9": "-c:v libvpx-vp9 -deadline realtime -cpu-used 8 -g 15",
+    "h264": "-c:v libx264 -bf 3 -g {gop}",
+    "hevc": "-c:v libx265 -x265-params log-level=error:keyint={gop}{x265}",
+    "av1": "-c:v libsvtav1 -g {gop}",
+    "vp9": "-c:v libvpx-vp9 -deadline realtime -cpu-used 8 -g {gop}",
 }
 
 _EXT = {"h264": "mp4", "hevc": "mp4", "av1": "ivf", "vp9": "webm"}
 
 
 def _encode(
-    codec: str, width: int, height: int, pix_fmt: str = "yuv420p", seconds: float = 1
+    codec: str,
+    width: int,
+    height: int,
+    pix_fmt: str = "yuv420p",
+    seconds: float = 1,
+    gop: int = 15,
+    x265_params: str = "",
 ) -> str:
     # testsrc2 rounds odd sizes down; odd sizes are scaled from the next even
     # size.
@@ -52,7 +58,8 @@ def _encode(
         f"-i testsrc2=size={width + width % 2}x{height + height % 2}:rate=30:"
         f"duration={seconds},noise=alls=12:allf=t,scale={width}:{height},"
         f"format={pix_fmt} "
-        f"{_ENCODERS[codec]} sample.{_EXT[codec]}"
+        f"{_ENCODERS[codec].format(gop=gop, x265=x265_params and ':' + x265_params)} "
+        f"sample.{_EXT[codec]}"
     )
     try:
         sample = get_sample(cmd)
@@ -339,6 +346,64 @@ class RocmDecodingTest(_GpuTestCase):
             self.decoders.decode(_demux(path, "h264", window), frame_indices=[])
         with self.assertRaisesRegex(RuntimeError, "out of range"):
             self.decoders.decode(_demux(path, "h264", window), frame_indices=[0, 999])
+
+    @parameterized.expand(["h264", "hevc"])
+    def test_skip_non_reference(self, codec: str) -> None:
+        """Pictures that are neither output nor referenced are not decoded: a
+        time window late in a long GOP, and frames selected from it or from
+        the whole clip, are the same frames as in the whole clip."""
+        self.assert_same_frames(_encode(codec, 320, 240, seconds=4, gop=120), codec)
+
+    def test_skip_with_temporal_layers(self) -> None:
+        """With HEVC temporal sub-layers, a picture flagged non-reference can be
+        referenced from a higher sub-layer; such streams decode every picture,
+        and give the same frames as the whole clip."""
+        path = _encode(
+            "hevc", 320, 240, seconds=4, gop=120, x265_params="temporal-layers=3"
+        )
+        self.assert_same_frames(path, "hevc")
+
+    def test_skip_from_cra(self) -> None:
+        """A time window that starts at an HEVC CRA picture (x265's open GOP,
+        a key frame every second), with frames selected from it, gives the
+        same frames as the whole clip."""
+        self.assert_same_frames(_encode("hevc", 320, 240, seconds=4, gop=30), "hevc")
+
+    def assert_same_frames(self, path: str, codec: str) -> None:
+        """Skipping changes neither the frames returned nor their timestamps:
+        a time window and a selection match the whole clip's frames and pts."""
+
+        def decode(
+            window: tuple[float, float] | None = None,
+            frame_indices: list[int] | None = None,
+        ) -> tuple[torch.Tensor, list[int]]:
+            buffer = self.decoders.decode(
+                _demux(path, codec, window), frame_indices=frame_indices
+            )
+            meta = buffer.metadata
+            assert meta is not None
+            frames = torch.from_dlpack(buffer).cpu()
+            self.assertEqual(len(meta.pts), frames.shape[0])
+            return frames, meta.pts
+
+        full, full_pts = decode()
+        window, window_pts = decode((2.0, 3.0))
+        n = window.shape[0]
+        starts = [
+            k
+            for k in range(full.shape[0] - n + 1)
+            if torch.equal(full[k : k + n], window)
+        ]
+        self.assertEqual(len(starts), 1)
+        self.assertEqual(window_pts, full_pts[starts[0] : starts[0] + n])
+        indices = [1, 2, 7, n - 1]
+        selected, selected_pts = decode((2.0, 3.0), indices)
+        torch.testing.assert_close(selected, window[indices], rtol=0, atol=0)
+        self.assertEqual(selected_pts, [window_pts[i] for i in indices])
+        indices = [3, 50, full.shape[0] - 2]
+        selected, selected_pts = decode(frame_indices=indices)
+        torch.testing.assert_close(selected, full[indices], rtol=0, atol=0)
+        self.assertEqual(selected_pts, [full_pts[i] for i in indices])
 
     def test_decode_async(self) -> None:
         """Clips awaited on an event loop decode to the expected shape."""
