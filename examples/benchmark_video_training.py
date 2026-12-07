@@ -32,6 +32,10 @@ per run, and measures what each arm delivers to the training loop:
      - read, demux to Annex B
      - one ``spdl.io.cuda_decoders`` per GPU (RGB output), frame selection,
        resize and crop on the GPU, on a side CUDA stream
+   * - ``rocm_decoders``
+     - read, demux to Annex B
+     - as ``cuda_decoders``, with one ``spdl.io.rocm_decoders`` per AMD GPU
+       (PyTorch's ROCm build)
    * - ``synthetic``
      - none
      - one random batch, reused: the model's own speed
@@ -134,6 +138,60 @@ each sample decodes about 145 frames. Fewer lanes leave the engines idle (33-35%
 of model-only with 7), and more lanes add conversion work on the GPU without
 adding decoding (40-46% with 21-28).
 
+**AMD MI300X**
+
+.. note::
+
+   **Compare arms within a host only.** The H100 and MI300X hosts differ in
+   their GPUs (vendor, generation, and video decode engines: 7 NVDEC engines
+   per H100, 4 per MI300X), their CPUs and their software (ROCm defaults with
+   no tuning on the AMD host), and each was measured on one host. Neither
+   host's model-only rate is a statement about that vendor's training
+   performance.
+
+VideoMAE ViT-B/16, one host with 8 AMD MI300X GPUs, as above, 3 runs per
+arm. Each arm uses its fastest setting in the sweep below:
+
+.. code-block:: text
+
+   arm                                         samples/s    % of model-only   CPU %
+   no loader (model only)                     1,628 ± 17              100%      4.2
+   cpu (160 decode threads/rank)                775 ± 1                48%     82.9
+   rocm_decoders (16 lanes, 64 threads)         554 ± 1                34%     18.6
+   rocm_decoders, frame selection
+     (16 lanes, 48 threads)                     636 ± 2                39%     17.2
+
+On this host the CPU arm is the fastest. With frame selection,
+``rocm_decoders`` reaches 82% of the CPU arm's throughput at about a fifth of
+its CPU. It is limited by the four decode engines per GPU, which it keeps
+busy with 16 lanes, and by sharing the GPU with training: a step with its
+batch ready takes 100-125 ms, against 79 ms for the model alone.
+``RocmDecoders`` does not decode the pictures that it neither outputs nor
+uses as references, which on these clips (H.264 with B-frames) is a large
+share of the 145 frames each sample decodes.
+
+The sweep that chose the settings ran on another MI300X host (2 runs per
+setting, samples/s; lanes per GPU, decoding threads per rank). The same
+setting can differ by up to 5% between the two hosts, so compare settings
+within the sweep only. The CPU arm's 160 and 192 threads ran with the table.
+
+.. code-block:: text
+
+   cpu                                      64: 641   96: 733   128: 776
+   cpu (the table's host, 3 runs)          128: 761  160: 775   192: 774
+   rocm_decoders, frame selection
+     8 lanes                                32: 578   48: 576    64: 576
+     12 lanes                               32: 603   48: 603    64: 603
+     16 lanes                               32: 602   48: 608    64: 608
+   rocm_decoders
+     8 / 12 / 16 lanes        (32 / 48 / 64 threads)  508 / 529 / 535
+
+``--gpu-decode-in-subprocess`` is not supported with ``rocm_decoders``: the
+output of :py:class:`~spdl.io.RocmDecoders` must be used in the process that
+decodes it.
+
+.. image:: ../../_static/data/example_benchmark_video_training_mi300x.png
+
 **Measurement scopes**
 
 - ``samples_per_s``: training samples per second over the measured steps (all
@@ -227,8 +285,10 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 _LG: logging.Logger = logging.getLogger(__name__)
 
-ARMS: tuple[str, ...] = ("synthetic", "cpu", "nvdec", "cuda_decoders")
+ARMS: tuple[str, ...] = ("synthetic", "cpu", "nvdec", "cuda_decoders", "rocm_decoders")
 """The data-loading arms."""
+_DECODERS_ARMS: tuple[str, ...] = ("cuda_decoders", "rocm_decoders")
+"""The arms with a decoder object per GPU (``_GpuDecoders``)."""
 
 RECIPES: dict[str, dict[str, Any]] = {
     "r3d18": {
@@ -329,20 +389,21 @@ class BenchmarkConfig:
     """``cpu``: decode concurrency in the loader subprocess; GPU arms:
     concurrency of the decode stage."""
     num_lanes: int | None = None
-    """``cuda_decoders``: lanes (``None``: the default)."""
+    """``cuda_decoders``, ``rocm_decoders``: lanes (``None``: the default)."""
     frames_in_flight: int = 2
     gpu_decoder_mode: str = "thread"
     """``"thread"`` (blocking calls in a thread pool) or ``"async"``."""
     gpu_pix_fmt: str = "rgb"
-    """``cuda_decoders`` output: ``"rgb"`` or ``"nv12"``."""
+    """``cuda_decoders``, ``rocm_decoders`` output: ``"rgb"`` or ``"nv12"``."""
     gpu_select_frames: bool = False
-    """``cuda_decoders``: pass the sampled frame indices to
+    """``cuda_decoders``, ``rocm_decoders``: pass the sampled frame indices to
     the decoder, so that it outputs only those frames (needs a ``decode`` that
     accepts ``frame_indices``)."""
     gpu_decode_in_subprocess: bool = False
-    """``cuda_decoders``: decode and post-process in the
-    loader subprocess (on the rank's GPU) instead of the trainer process; the
-    clips are handed to the trainer with CUDA IPC."""
+    """``cuda_decoders``: decode and post-process in the loader subprocess (on
+    the rank's GPU) instead of the trainer process; the clips are handed to the
+    trainer with CUDA IPC. Not supported by ``rocm_decoders``, whose output
+    must be used in the process that decodes it."""
     block_pyav: bool = True
     """Make PyAV unimportable in the trainer and loader processes."""
     train_on_synthetic: bool = False
@@ -611,7 +672,7 @@ class _NvdecDecode:
 
 
 class _GpuDecoders:
-    """One ``CudaDecoders`` per GPU, shared by the decode
+    """One ``CudaDecoders`` (or ``RocmDecoders``) per GPU, shared by the decode
     stage's concurrent tasks; outputs are post-processed on a side stream."""
 
     def __init__(self, cfg: BenchmarkConfig, device: torch.device) -> None:
@@ -640,12 +701,24 @@ class _GpuDecoders:
             torch.cuda.caching_allocator_alloc,
             torch.cuda.caching_allocator_delete,
         )
-        dev_cfg = spdl.io.cuda_config(
-            device_index=device.index or 0, stream=stream, allocator=allocator
-        )
-        decoders = spdl.io.cuda_decoders(
-            dev_cfg, frames_in_flight=cfg.frames_in_flight, num_lanes=cfg.num_lanes
-        )
+        if cfg.arm == "rocm_decoders":
+            # On PyTorch's ROCm build, `torch.cuda` drives the AMD GPU: the
+            # stream is a HIP stream and the allocator allocates HIP memory.
+            decoders = spdl.io.rocm_decoders(
+                spdl.io.rocm_config(
+                    device_index=device.index or 0, stream=stream, allocator=allocator
+                ),
+                frames_in_flight=cfg.frames_in_flight,
+                num_lanes=cfg.num_lanes,
+            )
+        else:
+            decoders = spdl.io.cuda_decoders(
+                spdl.io.cuda_config(
+                    device_index=device.index or 0, stream=stream, allocator=allocator
+                ),
+                frames_in_flight=cfg.frames_in_flight,
+                num_lanes=cfg.num_lanes,
+            )
         self._kwargs = {"pix_fmt": cfg.gpu_pix_fmt}
         if cfg.gpu_pix_fmt == "rgb":
             self._finish = _finish_rgb
@@ -866,7 +939,8 @@ def _decode_process(
     stop: Any,
     started: Any,
 ) -> None:
-    """Diagnostic: fetch, demux and decode with ``CudaDecoders`` on
+    """Diagnostic: fetch, demux and decode with ``CudaDecoders`` (or
+    ``RocmDecoders``) on
     the rank's GPU, dropping the frames, until ``stop`` is set. ``rank`` is the
     global rank, which selects the shard of clips."""
     torch.set_num_threads(1)
@@ -975,7 +1049,7 @@ def build_loader(
             name="demux",
         )
         threads = max(cfg.num_fetch_threads, cfg.num_demux_threads)
-        if cfg.gpu_decode_in_subprocess and cfg.arm == "cuda_decoders":
+        if cfg.gpu_decode_in_subprocess and cfg.arm in _DECODERS_ARMS:
             backend = backend.pipe(
                 _SubprocessDecode(cfg, device.index or 0),
                 concurrency=cfg.num_decode_threads,
@@ -1120,6 +1194,18 @@ def _read(path: str) -> str | None:
         return None
 
 
+def _num_cpus() -> int:
+    """The host's CPUs, as ``/proc/stat`` counts them (the CPU percentages
+    divide its counters). ``os.cpu_count()`` can be smaller in a container."""
+    stat = _read("/proc/stat") or ""
+    n = sum(
+        1
+        for line in stat.splitlines()
+        if line.startswith("cpu") and line[3:4].isdigit()
+    )
+    return n or os.cpu_count() or 1
+
+
 class _Nvml:
     def __init__(self) -> None:
         self.lib = ctypes.CDLL("libnvidia-ml.so.1")
@@ -1243,7 +1329,7 @@ class _HostSampler:
             return {}
         a, b = win[0], win[-1]
         dt = b["t"] - a["t"]
-        ncpu = os.cpu_count() or 1
+        ncpu = _num_cpus()
 
         def rate(key: str) -> float | None:
             return (b[key] - a[key]) / dt if key in a and key in b else None
@@ -1717,8 +1803,8 @@ _FLAGS: dict[str, str] = {
 }
 
 
-# Options that only the ``cuda_decoders`` arm uses.
-_CUDA_DECODERS_ONLY = (
+# Options that only the ``cuda_decoders`` and ``rocm_decoders`` arms use.
+_DECODERS_ONLY = (
     "gpu_select_frames",
     "gpu_decode_in_subprocess",
     "decoder_gpu_offset",
@@ -1767,11 +1853,17 @@ def parse_args(
     cfg = BenchmarkConfig(**values)
     if cfg.arm not in ARMS:
         p.error(f"--arm must be one of {ARMS}")
-    if cfg.arm != "cuda_decoders":
-        for name in _CUDA_DECODERS_ONLY:
+    if cfg.arm not in _DECODERS_ARMS:
+        for name in _DECODERS_ONLY:
             if getattr(cfg, name) != getattr(defaults, name):
                 flag = "--" + _FLAGS.get(name, name.replace("_", "-"))
-                p.error(f"{flag} applies only to --arm cuda_decoders")
+                p.error(f"{flag} applies only to --arm {' and '.join(_DECODERS_ARMS)}")
+    if cfg.arm == "rocm_decoders" and cfg.gpu_decode_in_subprocess:
+        p.error(
+            "--gpu-decode-in-subprocess is not supported with --arm "
+            "rocm_decoders: RocmDecoders' output must be used in the process "
+            "that decodes it."
+        )
     return cfg, args
 
 
