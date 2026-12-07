@@ -22,6 +22,7 @@
 #include <iterator>
 
 extern "C" {
+#include <libavutil/dict.h>
 #include <libavutil/frame.h>
 #include <libavutil/pixdesc.h>
 }
@@ -55,6 +56,7 @@ Frames<media>& Frames<media>::operator=(Frames<media>&& other) noexcept {
   swap(id_, other.id_);
   swap(time_base_, other.time_base_);
   swap(frames_, other.frames_);
+  swap(metadata_, other.metadata_);
   return *this;
 }
 
@@ -82,6 +84,13 @@ void Frames<media>::push_back(AVFrame* frame) {
     }
   }
   frames_.push_back(frame);
+  reset_metadata();
+}
+
+template <MediaType media>
+void Frames<media>::reset_metadata() {
+  std::lock_guard<std::mutex> lock{metadata_mutex_};
+  metadata_.reset();
 }
 
 template <MediaType media>
@@ -90,6 +99,8 @@ void Frames<media>::extend(Frames&& other)
 {
   frames_.insert(frames_.end(), other.frames_.begin(), other.frames_.end());
   other.frames_.clear();
+  reset_metadata();
+  other.reset_metadata();
 }
 
 template <MediaType media>
@@ -100,6 +111,7 @@ FramesPtr<media> Frames<media>::take_front(size_t n)
   auto ret = std::make_unique<Frames<media>>(id_, time_base_);
   ret->frames_.assign(frames_.begin(), frames_.begin() + n);
   frames_.erase(frames_.begin(), frames_.begin() + n);
+  reset_metadata();
   return ret;
 }
 
@@ -135,6 +147,33 @@ OptionDict Frames<media>::get_metadata() const {
     return {};
   }
   return detail::parse_dict(frames_[0]->metadata);
+}
+
+template <MediaType media>
+FramesMetadataPtr Frames<media>::get_frames_metadata() const {
+  std::lock_guard<std::mutex> lock{metadata_mutex_};
+  if (metadata_) {
+    return metadata_;
+  }
+  auto ret = std::make_shared<FramesMetadata>();
+  ret->time_base = time_base_;
+  ret->pts.reserve(frames_.size());
+  for (const auto* f : frames_) {
+    ret->pts.push_back(f->pts);
+  }
+  // Tags are rare: copy them only when there are any.
+  if (!frames_.empty()) {
+    if (const auto* dict = frames_[0]->metadata; av_dict_count(dict) > 0) {
+      for (const AVDictionaryEntry* tag =
+               av_dict_get(dict, "", nullptr, AV_DICT_IGNORE_SUFFIX);
+           tag != nullptr;
+           tag = av_dict_get(dict, "", tag, AV_DICT_IGNORE_SUFFIX)) {
+        ret->tags.emplace_back(tag->key, tag->value);
+      }
+    }
+  }
+  metadata_ = ret;
+  return ret;
 }
 
 template <MediaType media>

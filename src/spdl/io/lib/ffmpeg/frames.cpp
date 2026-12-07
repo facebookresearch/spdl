@@ -15,7 +15,7 @@
 #include "libspdl/core/detail/format.h"
 
 #include <nanobind/nanobind.h>
-#include <nanobind/stl/map.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/unique_ptr.h>
@@ -249,6 +249,17 @@ void register_frames(nb::module_& m) {
           "Get the time base of PTS.\n\n"
           "The time base is expressed as ``(Numerator, denominator)``.\n\n"
           "PTS (in seconds) == PTS (in timebase unit) * Numerator / Denominator")
+      .def_prop_ro(
+          "metadata",
+          [](const VideoFrames& self) { return self.get_frames_metadata(); },
+          nb::call_guard<nb::gil_scoped_release>(),
+          nb::for_getter(
+              nb::sig(
+                  "def metadata(self, /) -> spdl.io.lib._spdl_core.FramesMetadata")),
+          "Metadata of the frames (:py:class:`FramesMetadata`): the "
+          "presentation timestamp of each frame, and the tags of the first "
+          "frame.\n\n"
+          ".. versionadded:: 0.10.0")
       .def(
           "__repr__",
           [](const VideoFrames& self) -> std::string {
@@ -305,11 +316,17 @@ void register_frames(nb::module_& m) {
           "The name of the pixel format.")
       .def_prop_ro(
           "metadata",
-          [](const ImageFrames& self) {
-            nb::gil_scoped_release __g;
-            return self.get_metadata();
-          },
-          "Metadata attached to the frame.")
+          [](const ImageFrames& self) { return self.get_frames_metadata(); },
+          nb::call_guard<nb::gil_scoped_release>(),
+          nb::for_getter(
+              nb::sig(
+                  "def metadata(self, /) -> spdl.io.lib._spdl_core.FramesMetadata")),
+          "Metadata of the frame (:py:class:`FramesMetadata`): its "
+          "presentation timestamp, and the tags FFmpeg attached to it "
+          "(:py:attr:`FramesMetadata.tags`).\n\n"
+          ".. versionchanged:: 0.10.0\n\n"
+          "   Returns :py:class:`FramesMetadata`. The tags, which this "
+          "property returned before, are in :py:attr:`FramesMetadata.tags`.")
       .def(
           "__repr__",
           [](const ImageFrames& self) {

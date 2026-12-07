@@ -12,9 +12,77 @@
 # Use spdl/io/lib/stubgen.py to generate stubs.
 
 
-from collections.abc import Mapping
+from collections.abc import (
+    ItemsView,
+    Iterator,
+    KeysView,
+    Mapping,
+    ValuesView
+)
 from typing import overload
 
+
+class FramesMetadata:
+    """
+    Metadata of decoded frames.
+
+    Read it from the ``metadata`` attribute of frames or of a buffer, e.g.
+    :py:attr:`VideoFrames.metadata` or :py:attr:`CPUBuffer.metadata`. It holds a
+    copy of the raw values only; the Python values of its attributes are built on
+    first access, and later accesses return the same objects, so do not modify
+    them (copy them first, e.g. ``list(meta.pts)``). More fields may be added in
+    later versions; a field that the producer does not know is empty.
+
+    .. versionadded:: 0.10.0
+    """
+
+    @property
+    def pts(self) -> list[int]:
+        """
+        Presentation timestamps of the frames, in :py:attr:`time_base` units. ``-2**63`` where the source has none.
+        """
+
+    @property
+    def time_base(self) -> tuple[int, int]:
+        """The unit of :py:attr:`pts`, as ``(numerator, denominator)``."""
+
+    @property
+    def timestamps(self) -> list[float]:
+        """
+        Presentation timestamps of the frames, in seconds. NaN where the source has none, or the time base is unknown.
+        """
+
+    @property
+    def tags(self) -> Mapping[str, str]:
+        """
+        Free-form tags of the source, e.g. the metadata FFmpeg attaches to a decoded frame (of the first frame for several). Empty for the hardware decoders. A read-only mapping: ``dict(meta.tags)`` makes a modifiable copy.
+        """
+
+    def __getitem__(self, arg: str, /) -> str: ...
+
+    def get(self, key: str, default: object | None = None) -> object: ...
+
+    def keys(self) -> KeysView[str]: ...
+
+    def items(self) -> ItemsView[str, str]: ...
+
+    def values(self) -> ValuesView[str]: ...
+
+    def __contains__(self, arg: str, /) -> bool: ...
+
+    def __iter__(self) -> Iterator[str]: ...
+
+    def __len__(self) -> int: ...
+
+    def __bool__(self) -> bool: ...
+
+    @overload
+    def __eq__(self, arg: FramesMetadata, /) -> bool: ...
+
+    @overload
+    def __eq__(self, arg: dict[str, str], /) -> bool: ...
+
+    def __repr__(self) -> str: ...
 
 class DemuxConfig:
     """
@@ -229,6 +297,19 @@ class CPUBuffer:
     To be passed to casting functions like :py:func:`~spdl.io.to_numpy`,
     :py:func:`~spdl.io.to_torch` and :py:func:`~spdl.io.to_numba`.
     """
+
+    @property
+    def metadata(self, /) -> FramesMetadata | list[FramesMetadata] | None:
+        """
+        Metadata of the frames (:py:class:`FramesMetadata`), or ``None``
+        if the producer provides none.
+
+        A buffer converted from frames (:py:func:`convert_frames`) has the metadata of
+        the frames. A buffer converted from a list of frames has a list, with the
+        metadata of each item.
+
+        .. versionadded:: 0.10.0
+        """
 
     @property
     def __array_interface__(self) -> dict:

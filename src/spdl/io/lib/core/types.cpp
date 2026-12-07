@@ -9,6 +9,7 @@
 #include "register_spdl_core_extensions.h"
 
 #include <libspdl/core/decoders_stats.h>
+#include <libspdl/core/frames_metadata.h>
 #include <libspdl/core/types.h>
 
 #include <nanobind/nanobind.h>
@@ -17,6 +18,9 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
+#include <nanobind/stl/vector.h>
+
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <tuple>
@@ -24,7 +28,162 @@
 namespace nb = nanobind;
 
 namespace spdl::core::ext {
+namespace {
+const FramesMetadata& raw(nb::handle self) {
+  return nb::cast<const FramesMetadata&>(self);
+}
+
+// The Python values derived from the raw data are built on first access and
+// kept in the instance's `__dict__`, so later accesses return the same object.
+template <typename Make>
+nb::object cached(nb::handle self, const char* key, Make&& make) {
+  auto d = nb::borrow<nb::dict>(nb::getattr(self, "__dict__"));
+  if (d.contains(key)) {
+    nb::object value = d[key];
+    return value;
+  }
+  nb::object value = make(raw(self));
+  d[key] = value;
+  return value;
+}
+
+nb::object pts_list(nb::handle self) {
+  return cached(
+      self, "_pts", [](const FramesMetadata& m) { return nb::cast(m.pts); });
+}
+
+nb::object timestamps_list(nb::handle self) {
+  return cached(self, "_timestamps", [](const FramesMetadata& m) {
+    return nb::cast(timestamps_in_seconds(m));
+  });
+}
+
+// Read-only, so that the cached value cannot diverge from the raw tags (used
+// by `__len__` and `__eq__`) or leak to other readers of the same metadata.
+nb::object tags_map(nb::handle self) {
+  return cached(self, "_tags", [](const FramesMetadata& m) {
+    nb::dict ret;
+    for (const auto& [key, value] : m.tags) {
+      ret[key.c_str()] = value;
+    }
+    return nb::module_::import_("types").attr("MappingProxyType")(ret);
+  });
+}
+
+void register_frames_metadata(nb::module_& m) {
+  nb::class_<FramesMetadata>(
+      m,
+      "FramesMetadata",
+      nb::dynamic_attr(),
+      R"(Metadata of decoded frames.
+
+Read it from the ``metadata`` attribute of frames or of a buffer, e.g.
+:py:attr:`VideoFrames.metadata` or :py:attr:`CPUBuffer.metadata`. It holds a
+copy of the raw values only; the Python values of its attributes are built on
+first access, and later accesses return the same objects, so do not modify
+them (copy them first, e.g. ``list(meta.pts)``). More fields may be added in
+later versions; a field that the producer does not know is empty.
+
+.. versionadded:: 0.10.0
+)")
+      .def_prop_ro(
+          "pts",
+          &pts_list,
+          nb::for_getter(nb::sig("def pts(self) -> list[int]")),
+          "Presentation timestamps of the frames, in :py:attr:`time_base` "
+          "units. ``-2**63`` where the source has none.")
+      .def_prop_ro(
+          "time_base",
+          [](const FramesMetadata& self) -> std::tuple<int, int> {
+            return {self.time_base.num, self.time_base.den};
+          },
+          "The unit of :py:attr:`pts`, as ``(numerator, denominator)``.")
+      .def_prop_ro(
+          "timestamps",
+          &timestamps_list,
+          nb::for_getter(nb::sig("def timestamps(self) -> list[float]")),
+          "Presentation timestamps of the frames, in seconds. NaN where the "
+          "source has none, or the time base is unknown.")
+      .def_prop_ro(
+          "tags",
+          &tags_map,
+          nb::for_getter(
+              nb::sig("def tags(self) -> collections.abc.Mapping[str, str]")),
+          "Free-form tags of the source, e.g. the metadata FFmpeg attaches to "
+          "a decoded frame (of the first frame for several). Empty for the "
+          "hardware decoders. A read-only mapping: ``dict(meta.tags)`` makes "
+          "a modifiable copy.")
+      // Dictionary access to `tags`, for compatibility with
+      // `ImageFrames.metadata`, which was a `dict` of the tags. Not
+      // documented.
+      .def(
+          "__getitem__",
+          [](nb::handle self, const std::string& key) -> nb::object {
+            nb::object value = tags_map(self)[key.c_str()];
+            return value;
+          },
+          nb::sig("def __getitem__(self, arg: str, /) -> str"))
+      .def(
+          "get",
+          [](nb::handle self, const std::string& key, nb::handle default_) {
+            return tags_map(self).attr("get")(key, default_);
+          },
+          nb::arg("key"),
+          nb::arg("default") = nb::none(),
+          nb::sig(
+              "def get(self, key: str, default: object | None = None) -> object"))
+      .def(
+          "keys",
+          [](nb::handle self) { return tags_map(self).attr("keys")(); },
+          nb::sig("def keys(self) -> collections.abc.KeysView[str]"))
+      .def(
+          "items",
+          [](nb::handle self) { return tags_map(self).attr("items")(); },
+          nb::sig("def items(self) -> collections.abc.ItemsView[str, str]"))
+      .def(
+          "values",
+          [](nb::handle self) { return tags_map(self).attr("values")(); },
+          nb::sig("def values(self) -> collections.abc.ValuesView[str]"))
+      .def(
+          "__contains__",
+          [](nb::handle self, const std::string& key) {
+            return nb::cast<bool>(tags_map(self).attr("__contains__")(key));
+          },
+          nb::sig("def __contains__(self, arg: str, /) -> bool"))
+      .def(
+          "__iter__",
+          [](nb::handle self) { return nb::iter(tags_map(self)); },
+          nb::sig("def __iter__(self) -> collections.abc.Iterator[str]"))
+      .def(
+          "__len__",
+          [](const FramesMetadata& self) { return self.tags.size(); })
+      // `__len__` counts the tags: without this, metadata without tags would
+      // be false.
+      .def("__bool__", [](const FramesMetadata&) { return true; })
+      .def(
+          "__eq__",
+          [](const FramesMetadata& self, const FramesMetadata& other) {
+            return self.pts == other.pts && self.time_base == other.time_base &&
+                self.tags == other.tags;
+          },
+          nb::is_operator())
+      .def(
+          "__eq__",
+          [](nb::handle self, const nb::dict& other) {
+            return tags_map(self).equal(other);
+          },
+          nb::is_operator(),
+          nb::sig("def __eq__(self, arg: dict[str, str], /) -> bool"))
+      .def("__repr__", [](const FramesMetadata& self) {
+        return "FramesMetadata(num_frames=" + std::to_string(self.pts.size()) +
+            ", time_base=" + std::to_string(self.time_base.num) + "/" +
+            std::to_string(self.time_base.den) + ")";
+      });
+}
+} // namespace
+
 void register_types(nb::module_& m) {
+  register_frames_metadata(m);
   nb::class_<DemuxConfig>(
       m,
       "DemuxConfig",

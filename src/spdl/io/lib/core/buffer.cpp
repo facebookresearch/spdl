@@ -13,6 +13,7 @@
 #include "libspdl/core/detail/format.h"
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
@@ -63,6 +64,30 @@ void register_buffers(nb::module_& m) {
       "Buffer implements array interface.\n\n"
       "To be passed to casting functions like :py:func:`~spdl.io.to_numpy`,\n"
       ":py:func:`~spdl.io.to_torch` and :py:func:`~spdl.io.to_numba`.")
+      .def_prop_ro(
+          "metadata",
+          [](const CPUBuffer& self) -> nb::object {
+            if (self.metadata.empty()) {
+              return nb::none();
+            }
+            if (self.batch_metadata) {
+              return nb::cast(self.metadata);
+            }
+            return nb::cast(self.metadata[0]);
+          },
+          nb::for_getter(
+              nb::sig(
+                  "def metadata(self, /) -> FramesMetadata | "
+                  "list[FramesMetadata] | None")),
+          R"(Metadata of the frames (:py:class:`FramesMetadata`), or ``None``
+if the producer provides none.
+
+A buffer converted from frames (:py:func:`convert_frames`) has the metadata of
+the frames. A buffer converted from a list of frames has a list, with the
+metadata of each item.
+
+.. versionadded:: 0.10.0
+)")
       .def_prop_ro(
           "__array_interface__",
           [](CPUBuffer& self) { return get_array_interface(self); },

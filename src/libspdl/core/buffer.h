@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <libspdl/core/frames_metadata.h>
 #include <libspdl/core/storage.h>
 #include <libspdl/core/types.h>
 
@@ -37,6 +38,14 @@ struct CPUBuffer {
 
   /// Size of each element in bytes.
   size_t depth = sizeof(uint8_t);
+
+  /// Metadata of the frames, if the producer provides it (e.g.
+  /// `convert_frames`): one entry for the frames of one item, or one per item
+  /// for a batch (`batch_metadata`).
+  std::vector<FramesMetadataPtr> metadata{};
+
+  /// Whether `metadata` holds one entry per item of a batch.
+  bool batch_metadata = false;
 
   /// Get pointer to the buffer data.
   ///

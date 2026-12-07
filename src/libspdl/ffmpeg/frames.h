@@ -9,9 +9,11 @@
 #pragma once
 
 #include <libspdl/core/buffer.h>
+#include <libspdl/core/frames_metadata.h>
 #include <libspdl/core/types.h>
 
 #include <memory>
+#include <mutex>
 #include <variant>
 #include <vector>
 
@@ -64,6 +66,12 @@ class Frames {
   /// pointers
   std::vector<AVFrame*> frames_{};
 
+  /// Metadata of the frames, built on first request and reset when the frames
+  /// change.
+  mutable std::mutex metadata_mutex_;
+  mutable FramesMetadataPtr metadata_;
+  void reset_metadata();
+
  public:
   Frames(uintptr_t id, Rational time_base);
 
@@ -102,6 +110,12 @@ class Frames {
   ///
   /// Get metadata
   OptionDict get_metadata() const;
+
+  /// Get the metadata of the frames: a copy of the pts of each frame (for
+  /// audio, of each chunk of samples), the time base, and the tags of the
+  /// first frame. Built on the first call; later calls return the same object
+  /// until the frames change.
+  FramesMetadataPtr get_frames_metadata() const;
 
   ///
   /// Get the number of frames.
