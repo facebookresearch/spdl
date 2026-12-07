@@ -60,9 +60,14 @@ class FrameBuffer {
   // When true, a full buffer grows instead of moving to the queue, so that
   // all the frames end up in one buffer.
   bool growable_;
+  // The unit of the pts, and the pts of the frames of the current buffer.
+  core::Rational time_base_;
+  std::vector<int64_t> pts_;
 
   size_t frame_bytes() const;
   void grow();
+  // Move the current buffer to the queue, with the metadata of its frames.
+  void finish_current();
 
  public:
   FrameBuffer(
@@ -71,7 +76,8 @@ class FrameBuffer {
       size_t height,
       const CUDAConfig& cfg,
       NvDecOutputFormat format = NvDecOutputFormat::NV12,
-      bool growable = false);
+      bool growable = false,
+      core::Rational time_base = {0, 1});
 
   // Disable copy semantics
   FrameBuffer(const FrameBuffer&) = delete;
@@ -97,7 +103,8 @@ class FrameBuffer {
   ///
   /// @param ptr Device pointer to the source frame data in NV12 format
   /// @param pitch Source memory pitch (stride) in bytes
-  void push(void* ptr, size_t pitch);
+  /// @param pts Presentation timestamp of the frame
+  void push(void* ptr, size_t pitch, int64_t pts);
 
   /// Retrieves and removes a completed buffer from the queue.
   ///

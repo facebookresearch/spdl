@@ -739,8 +739,18 @@ class TestCudaDecodersMetadata(unittest.TestCase):
         self.assertEqual(sel.pts, [meta.pts[i] for i in (0, 5, 40)])
         self.assertEqual(sel.time_base, meta.time_base)
 
-    def test_other_buffers_have_no_metadata(self) -> None:
+    def test_nvdec_decoder_timestamps(self) -> None:
+        """`NvDecDecoder` and `decode_packets_nvdec` buffers carry the same timestamps."""
         packets = self._packets()
+        seconds = packets.get_timestamps()
         assert packets.codec is not None
         decoder = spdl.io.nvdec_decoder(_cuda_config(), packets.codec)
-        self.assertIsNone(decoder.decode_packets(packets).metadata)
+        for buffer in (
+            decoder.decode_packets(packets),
+            spdl.io.decode_packets_nvdec(self._packets(), device_config=_cuda_config()),
+        ):
+            meta = buffer.metadata
+            assert meta is not None
+            self.assertEqual(len(meta.pts), _num_frames(buffer))
+            torch.testing.assert_close(meta.timestamps, seconds)
+            self.assertEqual(meta.tags, {})
