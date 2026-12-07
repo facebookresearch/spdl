@@ -30,6 +30,7 @@ based on where the bytes are produced and who owns the storage:
    :maxdepth: 1
 
    dedicated_stage_threads
+   jemalloc
    shared_memory_arenas
    transparent_region_arenas
    direct_allocations
