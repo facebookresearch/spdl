@@ -45,6 +45,7 @@ _ARM_LABEL = {
     "cpu": "CPU decoding",
     "nvdec": "NVDEC",
     "cuda_decoders": "CudaDecoders",
+    "rocm_decoders": "RocmDecoders",
 }
 # Okabe-Ito colors.
 _COLOR = {
@@ -52,6 +53,7 @@ _COLOR = {
     "cpu": "#E69F00",
     "nvdec": "#0072B2",
     "cuda_decoders": "#D55E00",
+    "rocm_decoders": "#009E73",
 }
 _METRICS = [
     ("samples_per_s", "samples/s"),
@@ -87,7 +89,7 @@ def config_label(cfg: dict[str, Any]) -> str:
     parts = [_ARM_LABEL[arm].replace("\n", " ")]
     if arm != "synthetic":
         parts.append(f"{cfg['num_decode_threads']} threads")
-    if arm == "cuda_decoders":
+    if arm in ("cuda_decoders", "rocm_decoders"):
         if cfg.get("num_lanes"):
             parts.append(f"{cfg['num_lanes']} lanes")
         parts.append(cfg["gpu_decoder_mode"])
@@ -189,7 +191,8 @@ def plot_host(host: str, summary: dict[str, dict[str, Any]], out_dir: str) -> No
                 fontsize=7,
             )
         ax.set_xticks(range(len(labels)))
-        ax.set_xticklabels([k.replace(", ", "\n", 1) for k in labels], fontsize=7)
+        # One setting per line, so that long configurations do not overlap.
+        ax.set_xticklabels([k.replace(", ", "\n") for k in labels], fontsize=7)
         ax.set_title(title, fontsize=9)
         ax.margins(y=0.15)
     fig.suptitle(
