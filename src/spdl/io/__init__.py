@@ -68,6 +68,7 @@ _LIBSPDL_ITEMS = [
     "DemuxConfig",
     "DecodeConfig",
     "DecodersStats",
+    "FramesMetadata",
     "VideoEncodeConfig",
     "AudioEncodeConfig",
 ]

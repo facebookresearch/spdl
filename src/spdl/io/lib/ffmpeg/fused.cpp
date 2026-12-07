@@ -42,6 +42,14 @@ namespace nb = nanobind;
 namespace spdl::core {
 namespace {
 
+// An attribute of `FramesMetadata` (e.g. `pts`), read from the Python object
+// when it is returned, so that it is the same value as without fusion (type,
+// order, read-only-ness and caching).
+struct FramesMetadataAttr {
+  FramesMetadataPtr metadata;
+  std::string name;
+};
+
 // Metadata produced by queries. Converted to Python objects after execution.
 using Meta = std::variant<
     std::monostate,
@@ -52,7 +60,9 @@ using Meta = std::variant<
     std::vector<int64_t>,
     std::vector<double>,
     std::tuple<int64_t, int64_t>,
-    std::tuple<double, double>>;
+    std::tuple<double, double>,
+    FramesMetadataPtr,
+    FramesMetadataAttr>;
 
 // A value held by a register of the fused program.
 // Sources are borrowed from Python for the duration of `FusedPlan::run`.
@@ -707,6 +717,9 @@ Value query_frames(const Frames<media>& f, const QueryOp& op) {
     if (n == "pix_fmt") {
       return Meta{std::string{f.get_media_format_name()}};
     }
+    if (n == "metadata") {
+      return Meta{f.get_frames_metadata()};
+    }
   }
   if constexpr (media == MediaType::Video) {
     const int num = f.get_num_frames();
@@ -764,6 +777,21 @@ Value query_demuxer(const Demuxer& d, const QueryOp& op) {
   unsupported_query("Demuxer", op);
 }
 
+Value query_frames_metadata(const FramesMetadataPtr& m, const QueryOp& op) {
+  const auto& n = op.name;
+  if (n == "pts" || n == "timestamps" || n == "time_base" || n == "tags") {
+    return Meta{FramesMetadataAttr{m, n}};
+  }
+  unsupported_query("FramesMetadata", op);
+}
+
+Value query_meta(const Meta& meta, const QueryOp& op) {
+  if (const auto* m = std::get_if<FramesMetadataPtr>(&meta); m && *m) {
+    return query_frames_metadata(*m, op);
+  }
+  unsupported_query("The value", op);
+}
+
 void execute(Registers& regs, const QueryOp& op) {
   regs.at(op.out) = std::visit(
       [&](const auto& v) -> Value {
@@ -784,6 +812,8 @@ void execute(Registers& regs, const QueryOp& op) {
             std::is_same_v<T, AudioCodec> || std::is_same_v<T, VideoCodec> ||
             std::is_same_v<T, ImageCodec>) {
           return query_codec(v, op);
+        } else if constexpr (std::is_same_v<T, Meta>) {
+          return query_meta(v, op);
         } else {
           unsupported_query("The value", op);
         }
@@ -810,6 +840,8 @@ nb::object to_python(Meta&& meta) {
         using T = std::decay_t<decltype(v)>;
         if constexpr (std::is_same_v<T, std::monostate>) {
           return nb::none();
+        } else if constexpr (std::is_same_v<T, FramesMetadataAttr>) {
+          return nb::getattr(nb::cast(v.metadata), v.name.c_str());
         } else {
           return nb::cast(std::move(v));
         }

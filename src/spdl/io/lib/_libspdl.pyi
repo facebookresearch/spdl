@@ -28,6 +28,7 @@ from spdl.io.lib._spdl_core import (
     DecodeConfig as DecodeConfig,
     DecodersStats as DecodersStats,
     DemuxConfig as DemuxConfig,
+    FramesMetadata as FramesMetadata,
     ImageCodec as ImageCodec,
     ImagePackets as ImagePackets,
     InternalError as InternalError,
@@ -189,6 +190,14 @@ class VideoFrames:
         PTS (in seconds) == PTS (in timebase unit) * Numerator / Denominator
         """
 
+    @property
+    def metadata(self, /) -> spdl.io.lib._spdl_core.FramesMetadata:
+        """
+        Metadata of the frames (:py:class:`FramesMetadata`): the presentation timestamp of each frame, and the tags of the first frame.
+
+        .. versionadded:: 0.10.0
+        """
+
     def __repr__(self) -> str: ...
 
     def clone(self) -> VideoFrames:
@@ -227,8 +236,14 @@ class ImageFrames:
         """The name of the pixel format."""
 
     @property
-    def metadata(self) -> dict[str, str]:
-        """Metadata attached to the frame."""
+    def metadata(self, /) -> spdl.io.lib._spdl_core.FramesMetadata:
+        """
+        Metadata of the frame (:py:class:`FramesMetadata`): its presentation timestamp, and the tags FFmpeg attached to it (:py:attr:`FramesMetadata.tags`).
+
+        .. versionchanged:: 0.10.0
+
+           Returns :py:class:`FramesMetadata`. The tags, which this property returned before, are in :py:attr:`FramesMetadata.tags`.
+        """
 
     def __repr__(self) -> str: ...
 

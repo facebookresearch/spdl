@@ -100,6 +100,15 @@ def _meta_methods(*names: str) -> dict[str, _AttrSpec]:
     return {n: (_METHOD, "meta", None) for n in names}
 
 
+# The attributes of `FramesMetadata` that are recorded, so that reading them
+# does not execute the function.
+_FRAMES_METADATA_ATTRS = ("pts", "timestamps", "time_base", "tags")
+
+
+def _frames_metadata() -> dict[str, _AttrSpec]:
+    return {"metadata": (_PROP, "meta", "frames_metadata")}
+
+
 def _codec(attr: str, media: str) -> dict[str, _AttrSpec]:
     return {attr: (_PROP, "codec", media)}
 
@@ -131,11 +140,21 @@ def _get_attr_specs() -> dict[tuple[str, str | None], dict[str, _AttrSpec]]:
         ),
         ("frames", "video"): {
             **_meta(
-                "num_frames", "num_planes", "width", "height", "pix_fmt", "time_base"
+                "num_frames",
+                "num_planes",
+                "width",
+                "height",
+                "pix_fmt",
+                "time_base",
             ),
+            **_frames_metadata(),
             **_meta_methods("get_timestamps", "get_pts"),
         },
-        ("frames", "image"): _meta("num_planes", "width", "height", "pix_fmt", "pts"),
+        ("frames", "image"): {
+            **_meta("num_planes", "width", "height", "pix_fmt", "pts"),
+            **_frames_metadata(),
+        },
+        ("meta", "frames_metadata"): _meta(*_FRAMES_METADATA_ATTRS),
         ("codec", "audio"): _meta(
             "name",
             "sample_rate",
@@ -303,6 +322,8 @@ class _MetaSymbol(_Symbol):
     __slots__ = ()
 
     def __getattr__(self, name: str) -> Any:
+        if self._media == "frames_metadata" and name in _FRAMES_METADATA_ATTRS:
+            return self._graph.meta_attr(self, name)
         return getattr(self._graph.concrete(self), name)
 
     def __getitem__(self, key: object) -> Any:
@@ -740,6 +761,11 @@ class _Graph:
 
         return method
 
+    def meta_attr(self, sym: _Symbol, name: str) -> Any:
+        """An attribute of metadata (e.g. ``frames.metadata.pts``), recorded."""
+        spec = self._attr_specs[("meta", sym._media)][name]
+        return self.query(sym, name, spec[1], spec[2])
+
     def query(
         self,
         sym: _Symbol,
@@ -865,6 +891,11 @@ class _LazyGraph(_Graph):
 
     def is_materialized(self, sym: _Symbol) -> bool:
         return sym._kind in _MOVED_KINDS and sym._reg in self.values
+
+    def meta_attr(self, sym: _Symbol, name: str) -> Any:
+        if sym._reg in self.values:
+            return getattr(self.values[sym._reg], name)
+        return super().meta_attr(sym, name)
 
     def _new(
         self,

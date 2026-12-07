@@ -24,6 +24,20 @@ extern "C" {
 }
 
 namespace spdl::core {
+
+namespace {
+// The metadata of each item of the batch.
+template <MediaType media>
+void set_metadata(
+    CPUBuffer& buf,
+    const std::vector<const Frames<media>*>& batch) {
+  buf.metadata.reserve(batch.size());
+  for (const auto* frames : batch) {
+    buf.metadata.push_back(frames->get_frames_metadata());
+  }
+  buf.batch_metadata = true;
+}
+} // namespace
 ////////////////////////////////////////////////////////////////////////////////
 // Frame to buffer - Audio
 ////////////////////////////////////////////////////////////////////////////////
@@ -51,6 +65,7 @@ CPUBufferPtr convert_frames(
         }
       }
     }
+    set_metadata(*buf, batch);
     return buf;
   } else {
     auto buf = cpu_buffer(
@@ -67,6 +82,7 @@ CPUBufferPtr convert_frames(
         dst += plane_size;
       }
     }
+    set_metadata(*buf, batch);
     return buf;
   }
 }
@@ -447,7 +463,7 @@ CPUBufferPtr convert_frames(
     // BNCHW -> BCHW.
     ret->shape.erase(std::next(ret->shape.begin()));
   }
-
+  set_metadata(*ret, batch);
   return ret;
 }
 

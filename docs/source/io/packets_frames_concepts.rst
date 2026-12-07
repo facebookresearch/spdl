@@ -135,6 +135,40 @@ Usage Example
    >>> frames
    VideoFrames<num_frames=120, pixel_format="rgb24", num_planes=1, width=640, height=480, timestamp=[0.000, 4.000]>
 
+Frame Metadata
+~~~~~~~~~~~~~~
+
+The ``metadata`` attribute of frames (:py:attr:`~spdl.io.VideoFrames.metadata`,
+:py:attr:`~spdl.io.ImageFrames.metadata`) and of the buffers converted from them
+(:py:attr:`~spdl.io.CPUBuffer.metadata`) is a :py:class:`~spdl.io.FramesMetadata`
+with the timing of the frames and the tags of the source:
+
+.. code-block:: python
+
+   >>> frames = spdl.io.decode_packets(spdl.io.demux_video("sample.mp4"))
+   >>> frames.metadata.timestamps  # Presentation time of each frame, in seconds.
+   [0.0, 0.04, 0.08, ...]
+   >>> frames.metadata.pts, frames.metadata.time_base  # The same, in time-base units.
+   ([0, 512, 1024, ...], (1, 12800))
+   >>> frames.metadata.tags  # Free-form tags, e.g. from FFmpeg filters.
+   mappingproxy({})
+
+The values of these attributes are built on first access and shared by later
+accesses: ``tags`` is read-only, and the lists should be copied before being
+modified.
+
+A buffer converted from frames carries their metadata. A buffer converted from
+a list of frames carries a list, with the metadata of each item, which keeps its
+own time base:
+
+.. code-block:: python
+
+   >>> buffer = spdl.io.convert_frames([frames1, frames2])
+   >>> [m.timestamps for m in buffer.metadata]
+
+For audio, ``pts`` holds the time of each chunk of samples FFmpeg decoded, not
+of each sample.
+
 Cloning Frames
 ~~~~~~~~~~~~~~
 

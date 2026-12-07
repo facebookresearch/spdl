@@ -583,6 +583,40 @@ class FuseLazyTest(_FuseTestCase):
 
         self.assert_native_calls(run, (data,), [3, 3])
 
+    def test_frames_metadata(self) -> None:
+        """`metadata` of frames and its attributes are recorded."""
+        data = _read_sample(_VIDEO_CMD)
+
+        def returned(src: bytes) -> object:
+            frames = spdl.io.decode_packets(spdl.io.demux_video(src, timestamp=(0, 1)))
+            image = frames[3]
+            meta = frames.metadata
+            return (
+                meta,
+                (meta.pts, meta.timestamps, meta.time_base, meta.tags),
+                image.metadata.timestamps,
+                spdl.io.convert_frames(frames),
+            )
+
+        def used(src: bytes) -> object:
+            frames = spdl.io.decode_packets(spdl.io.demux_video(src, timestamp=(0, 1)))
+            meta = frames.metadata
+            pts = np.array(meta.pts, dtype=np.int64)
+            timestamps = torch.tensor(meta.timestamps)
+            return (
+                pts,
+                timestamps,
+                meta.time_base,
+                meta.tags,
+                spdl.io.convert_frames(frames),
+            )
+
+        # The metadata and its attributes are returned without being used in
+        # Python: one native call.
+        self.assert_native_calls(returned, (data,), [1, 1])
+        # Used in Python: it executes up to the metadata once, then the rest.
+        self.assert_native_calls(used, (data,), [2, 2])
+
     def test_values_are_released_in_native_calls(self) -> None:
         """Unused values are released in the native call, not after it.
 
@@ -636,7 +670,15 @@ class FuseFallbackTest(_FuseTestCase):
             frames = spdl.io.decode_packets(spdl.io.demux_image(src))
             return frames.metadata, spdl.io.convert_frames(frames)
 
-        self.assert_fused_matches_eager(run, data)
+        original = _fuse._get_attr_specs
+
+        def specs_without_metadata() -> dict[Any, Any]:
+            specs = original()
+            del specs[("frames", "image")]["metadata"]
+            return specs
+
+        with mock.patch.object(_fuse, "_get_attr_specs", specs_without_metadata):
+            self.assert_fused_matches_eager(run, data)
 
     def test_streaming(self) -> None:
         """Streaming demuxing and decoding work in a fused function."""

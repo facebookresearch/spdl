@@ -49,6 +49,7 @@ CPUBufferPtr convert_frames(
   // Use the same impl as batch conversion
   auto ret = convert_frames<media>(batch, std::move(storage));
   ret->shape.erase(ret->shape.begin()); // Trim the batch dim
+  ret->batch_metadata = false;
   return ret;
 }
 
