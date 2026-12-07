@@ -706,3 +706,41 @@ class TestCudaDecodersSkip(unittest.TestCase):
             ):
                 self._decode(decoders, sample.path, (1.0, 1.5), frame_indices=[0])
                 self.assertEqual(decoders.stats().skipped_pictures, 0)
+
+
+class TestCudaDecodersMetadata(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        # 3 s with B-frames, so decoding and presentation orders differ.
+        cls.src = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i "
+            "testsrc=size=320x240,format=yuv420p -c:v libx264 -t 3 sample.mp4"
+        )
+
+    def _packets(self) -> spdl.io.VideoPackets:
+        return spdl.io.demux_video(self.src.path, bsf="h264_mp4toannexb")
+
+    def test_clip_timestamps(self) -> None:
+        """A clip carries the presentation timestamp of each frame."""
+        packets = self._packets()
+        seconds = packets.get_timestamps()
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            buffer = decoders.decode(packets)
+            selected = decoders.decode(self._packets(), frame_indices=[0, 5, 40])
+        meta = buffer.metadata
+        assert meta is not None
+        self.assertEqual(len(meta.pts), _num_frames(buffer))
+        self.assertEqual(meta.pts, sorted(meta.pts))
+        torch.testing.assert_close(meta.timestamps, seconds)
+        num, den = meta.time_base
+        torch.testing.assert_close([p * num / den for p in meta.pts], seconds)
+        sel = selected.metadata
+        assert sel is not None
+        self.assertEqual(sel.pts, [meta.pts[i] for i in (0, 5, 40)])
+        self.assertEqual(sel.time_base, meta.time_base)
+
+    def test_other_buffers_have_no_metadata(self) -> None:
+        packets = self._packets()
+        assert packets.codec is not None
+        decoder = spdl.io.nvdec_decoder(_cuda_config(), packets.codec)
+        self.assertIsNone(decoder.decode_packets(packets).metadata)

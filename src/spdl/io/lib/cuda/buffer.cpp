@@ -18,6 +18,7 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
@@ -310,6 +311,19 @@ For a buffer without a ready event, this synchronizes the stream it was
 written on, as seen from the calling thread.
 
 .. versionadded:: 0.9.0
+)")
+      .def_prop_ro(
+          "metadata",
+          [](const CUDABuffer& self) { return self.metadata; },
+          nb::for_getter(
+              nb::sig(
+                  "def metadata(self, /) -> "
+                  "spdl.io.lib._spdl_core.FramesMetadata | None")),
+          R"(Metadata of the frames (:py:class:`FramesMetadata`), or ``None``
+if the producer provides none. Buffers from :py:class:`CudaDecoders` carry the
+presentation timestamp of each frame.
+
+.. versionadded:: 0.10.0
 )")
       .def_prop_ro(
           "device_index",
