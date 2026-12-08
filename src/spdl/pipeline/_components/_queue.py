@@ -222,8 +222,8 @@ class StatsQueue(AsyncQueue):
         self.interval = interval
 
         # For measuring the pressure
-        self._getc = _StatsCounter()
-        self._putc = _StatsCounter()
+        self._getc = _StatsCounter(track_lap=interval > 0)
+        self._putc = _StatsCounter(track_lap=interval > 0)
 
         # For measuring starvation rate
         self._empty_t0 = 0.0
@@ -239,8 +239,9 @@ class StatsQueue(AsyncQueue):
 
     async def get(self) -> object:
         """Remove and return an item from the queue, track the time."""
-        with self._getc.count():
-            item = await super().get()
+        t0 = time.monotonic()
+        item = await super().get()
+        self._getc.update(time.monotonic() - t0)
 
         if self.qsize() == 0:
             self._empty_t0 = time.monotonic()
@@ -252,8 +253,9 @@ class StatsQueue(AsyncQueue):
         if self.qsize() == 0:
             self._dur_empty += time.monotonic() - self._empty_t0
 
-        with self._putc.count():
-            return await super().put(item)
+        t0 = time.monotonic()
+        await super().put(item)
+        self._putc.update(time.monotonic() - t0)
 
     @asynccontextmanager
     async def stage_hook(self) -> AsyncIterator[None]:
