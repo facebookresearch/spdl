@@ -12,13 +12,7 @@
 # Use spdl/io/lib/stubgen.py to generate stubs.
 
 
-from collections.abc import (
-    ItemsView,
-    Iterator,
-    KeysView,
-    Mapping,
-    ValuesView
-)
+from collections.abc import Mapping
 from typing import overload
 
 
@@ -58,92 +52,7 @@ class FramesMetadata:
         Free-form tags of the source, e.g. the metadata FFmpeg attaches to a decoded frame (of the first frame for several). Empty for the hardware decoders. A read-only mapping: ``dict(meta.tags)`` makes a modifiable copy.
         """
 
-    def __getitem__(self, arg: str, /) -> str:
-        """
-        Dictionary access to :py:attr:`tags`.
-
-        .. deprecated:: 0.10.0
-
-           Use :py:attr:`tags` instead.
-        """
-
-    def get(self, key: str, default: object | None = None) -> object:
-        """
-        Dictionary access to :py:attr:`tags`.
-
-        .. deprecated:: 0.10.0
-
-           Use :py:attr:`tags` instead.
-        """
-
-    def keys(self) -> KeysView[str]:
-        """
-        Dictionary access to :py:attr:`tags`.
-
-        .. deprecated:: 0.10.0
-
-           Use :py:attr:`tags` instead.
-        """
-
-    def items(self) -> ItemsView[str, str]:
-        """
-        Dictionary access to :py:attr:`tags`.
-
-        .. deprecated:: 0.10.0
-
-           Use :py:attr:`tags` instead.
-        """
-
-    def values(self) -> ValuesView[str]:
-        """
-        Dictionary access to :py:attr:`tags`.
-
-        .. deprecated:: 0.10.0
-
-           Use :py:attr:`tags` instead.
-        """
-
-    def __contains__(self, arg: str, /) -> bool:
-        """
-        Dictionary access to :py:attr:`tags`.
-
-        .. deprecated:: 0.10.0
-
-           Use :py:attr:`tags` instead.
-        """
-
-    def __iter__(self) -> Iterator[str]:
-        """
-        Dictionary access to :py:attr:`tags`.
-
-        .. deprecated:: 0.10.0
-
-           Use :py:attr:`tags` instead.
-        """
-
-    def __len__(self) -> int:
-        """
-        Dictionary access to :py:attr:`tags`.
-
-        .. deprecated:: 0.10.0
-
-           Use :py:attr:`tags` instead.
-        """
-
     def __bool__(self) -> bool: ...
-
-    @overload
-    def __eq__(self, arg: FramesMetadata, /) -> bool: ...
-
-    @overload
-    def __eq__(self, arg: dict[str, str], /) -> bool:
-        """
-        Compare with another :py:class:`FramesMetadata`, or (deprecated) compare the tags with a ``dict``.
-
-        .. deprecated:: 0.10.0
-
-           Comparing with a ``dict``: compare :py:attr:`tags` instead.
-        """
 
     def __repr__(self) -> str: ...
 

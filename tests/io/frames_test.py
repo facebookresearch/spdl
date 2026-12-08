@@ -173,7 +173,8 @@ class TestFramesMetadata(unittest.TestCase):
         sample = get_sample(
             f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc -frames:v 1 sample.png"
         )
-        meta = spdl.io.decode_packets(
+        # `Any`: the deprecated members are left out of the type stubs.
+        meta: Any = spdl.io.decode_packets(
             spdl.io.demux_image(sample.path),
             filter_desc="metadata=mode=add:key=spdl:value=1",
         ).metadata
@@ -208,7 +209,7 @@ class TestFramesMetadata(unittest.TestCase):
 class TestDeprecatedTimingAccessors(unittest.TestCase):
     """The timing accessors of frames still work, with a `DeprecationWarning`.
 
-    Typed `Any`, as they are to be left out of the type stubs.
+    They are left out of the type stubs, hence `Any`.
     """
 
     def _video(self) -> Any:

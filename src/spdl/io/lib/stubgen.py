@@ -23,7 +23,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import cast
 
-from nanobind.stubgen import StubGen
+from nanobind.stubgen import ReplacePattern, StubGen
 from spdl.io._internal.import_utils import _LazilyImportedModule
 from spdl.io.lib import (  # pyre-ignore[21]
     _archive,
@@ -33,19 +33,83 @@ from spdl.io.lib import (  # pyre-ignore[21]
     _wav,
 )
 
+# Deprecated members of the native classes (class -> member names). They keep
+# working, with a warning, but type checkers and editors do not offer them.
+# Each must carry a `.. deprecated::` directive in its docstring.
+DEPRECATED_MEMBERS: dict[str, tuple[str, ...]] = {
+    "VideoFrames": ("get_pts", "get_timestamps", "time_base"),
+    "ImageFrames": ("pts",),
+    # Dictionary access to the tags (`ImageFrames.metadata` was a `dict`).
+    "FramesMetadata": (
+        "__getitem__",
+        "get",
+        "keys",
+        "items",
+        "values",
+        "__contains__",
+        "__iter__",
+        "__len__",
+        "__eq__",
+    ),
+}
 
-def generate_stub_content(module: ModuleType) -> str:
+
+def _deprecated_patterns() -> list[ReplacePattern]:
+    """Patterns that leave the deprecated members out of the stubs.
+
+    A nanobind stubgen pattern with no replacement lines removes the matching
+    entry. Deprecated members keep working at run time, but type checkers and
+    editors do not offer them.
+    """
+    return [
+        ReplacePattern(query=re.compile(rf"\.{cls}\.{name}$"), lines=[], matches=0)
+        for cls, names in DEPRECATED_MEMBERS.items()
+        for name in names
+    ]
+
+
+def _check_deprecated(
+    modules: list[ModuleType], patterns: list[ReplacePattern]
+) -> None:
+    """Check that each deprecated member exists, is marked, and was left out."""
+    for cls, names in DEPRECATED_MEMBERS.items():
+        # A module can re-export a class of another module: count it once.
+        owners = list(
+            {id(o): o for m in modules if (o := getattr(m, cls, None))}.values()
+        )
+        if len(owners) != 1:
+            raise RuntimeError(f"Expected one class `{cls}`, found {len(owners)}.")
+        for name in names:
+            doc = getattr(getattr(owners[0], name), "__doc__", None) or ""
+            if ".. deprecated::" not in doc:
+                raise RuntimeError(
+                    f"`{cls}.{name}` is listed as deprecated, but its docstring "
+                    "has no `.. deprecated::` directive."
+                )
+    for pattern in patterns:
+        # An overloaded method (e.g. `__eq__`) matches once per overload.
+        if pattern.matches == 0:
+            raise RuntimeError(
+                f"The deprecated member `{pattern.query.pattern}` matched no "
+                "entry in the stubs."
+            )
+
+
+def generate_stub_content(
+    module: ModuleType, patterns: list[ReplacePattern] | None = None
+) -> str:
     """Generate stub content for a given module.
 
     Args:
         module_name: Fully qualified module name (e.g., 'spdl.io.lib._spdl_ffmpeg')
+        patterns: nanobind stubgen patterns, e.g. to leave entries out.
 
     Returns:
         Generated stub content as a string
     """
     print(f"Generating stub for module: {module.__name__}")
 
-    sg = StubGen(module)
+    sg = StubGen(module, patterns=patterns or [])
     sg.put(module)
     sg.include_private = True
     for name, value in vars(module).items():
@@ -122,8 +186,9 @@ def run(output_dir: Path) -> None:
         assert rocm.module is not None
         modules.insert(2, (rocm.module, "_libspdl_rocm"))
 
+    patterns = _deprecated_patterns()
     for module, output_name in modules:
-        stub_content = generate_stub_content(module)
+        stub_content = generate_stub_content(module, patterns)
         stub_content = re.sub(r"_spdl_ffmpeg\d?", "_libspdl", stub_content)
         # Nanobind emits C++ names for internal/unregistered types with no Python
         # equivalent. Preserve those annotations and mark their type-precision gap.
@@ -141,6 +206,7 @@ def run(output_dir: Path) -> None:
         )
         write_stub_file(stub_content, output_dir, output_name)
 
+    _check_deprecated([m for m, _ in modules], patterns)
     print("All stubs generated successfully!")
 
 

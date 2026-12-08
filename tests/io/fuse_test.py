@@ -588,7 +588,7 @@ class FuseLazyTest(_FuseTestCase):
         data = _read_sample(_VIDEO_CMD)
 
         def run(src: bytes) -> object:
-            # `Any`: the deprecated members are to be left out of the type stubs.
+            # `Any`: the deprecated members are left out of the type stubs.
             frames: Any = spdl.io.decode_packets(
                 spdl.io.demux_video(src, timestamp=(0, 1))
             )
