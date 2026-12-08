@@ -295,8 +295,10 @@ class TaskStatsHook(TaskHook):
         self.ave_time = 0.0
         self._p90 = _P2Percentile(90)
         self._p99 = _P2Percentile(99)
-        self._lap_p90 = _P2Percentile(90)
-        self._lap_p99 = _P2Percentile(99)
+        # Lap percentiles are only reported, and so only tracked, per interval.
+        self._lap: tuple[_P2Percentile, _P2Percentile] | None = (
+            (_P2Percentile(90), _P2Percentile(99)) if interval > 0 else None
+        )
 
         # For interval
         self._lap_t0 = 0.0
@@ -351,8 +353,9 @@ class TaskStatsHook(TaskHook):
             self.ave_time += (elapsed - self.ave_time) / self.num_success
             self._p90.update(elapsed)
             self._p99.update(elapsed)
-            self._lap_p90.update(elapsed)
-            self._lap_p99.update(elapsed)
+            if self._lap is not None:
+                self._lap[0].update(elapsed)
+                self._lap[1].update(elapsed)
 
     def _get_lap_stats(self) -> TaskPerfStats:
         num_success = self.num_success
@@ -368,10 +371,12 @@ class TaskStatsHook(TaskHook):
             lap_total_time = self._lap_ave_time * self._lap_num_success
             delta_ave_time = max(0.0, (total_time - lap_total_time) / delta_num_success)
 
-        lap_p90 = self._lap_p90.value
-        lap_p99 = self._lap_p99.value
-        self._lap_p90.reset()
-        self._lap_p99.reset()
+        if self._lap is None:
+            lap_p90, lap_p99 = self._p90.value, self._p99.value
+        else:
+            lap_p90, lap_p99 = self._lap[0].value, self._lap[1].value
+            self._lap[0].reset()
+            self._lap[1].reset()
 
         self._lap_num_tasks = num_tasks
         self._lap_num_success = num_success

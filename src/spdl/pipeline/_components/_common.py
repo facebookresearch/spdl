@@ -127,39 +127,43 @@ class _P2Percentile:
         self._dn = [0.0, p / 2.0, p, (1.0 + p) / 2.0, 1.0]
 
     def _process(self, x: float) -> None:
-        if x < self._q[0]:
-            self._q[0] = x
-            k = 0
-        elif x < self._q[1]:
-            k = 0
-        elif x < self._q[2]:
-            k = 1
-        elif x < self._q[3]:
-            k = 2
-        elif x <= self._q[4]:
-            k = 3
-        else:
-            self._q[4] = x
-            k = 3
+        # This runs for every observation of every tracked percentile, so the
+        # marker updates are unrolled. ``_dn[0]`` is always 0.
+        q = self._q
+        n = self._n
+        if x < q[1]:
+            if x < q[0]:
+                q[0] = x
+            n[1] += 1
+            n[2] += 1
+            n[3] += 1
+        elif x < q[2]:
+            n[2] += 1
+            n[3] += 1
+        elif x < q[3]:
+            n[3] += 1
+        elif x > q[4]:
+            q[4] = x
+        n[4] += 1
 
-        for i in range(k + 1, 5):
-            self._n[i] += 1
+        np_ = self._np
+        dn = self._dn
+        np_[1] += dn[1]
+        np_[2] += dn[2]
+        np_[3] += dn[3]
+        np_[4] += dn[4]
 
-        for i in range(5):
-            self._np[i] += self._dn[i]
-
-        for i in range(1, 4):
-            d = self._np[i] - self._n[i]
-            if (d >= 1 and self._n[i + 1] - self._n[i] > 1) or (
-                d <= -1 and self._n[i - 1] - self._n[i] < -1
-            ):
+        for i in (1, 2, 3):
+            ni = n[i]
+            d = np_[i] - ni
+            if (d >= 1 and n[i + 1] - ni > 1) or (d <= -1 and n[i - 1] - ni < -1):
                 d_sign = 1 if d > 0 else -1
                 qi = self._parabolic(i, d_sign)
-                if self._q[i - 1] < qi < self._q[i + 1]:
-                    self._q[i] = qi
+                if q[i - 1] < qi < q[i + 1]:
+                    q[i] = qi
                 else:
-                    self._q[i] = self._linear(i, d_sign)
-                self._n[i] += d_sign
+                    q[i] = self._linear(i, d_sign)
+                n[i] += d_sign
 
     def _parabolic(self, i: int, d: int) -> float:
         qi = self._q[i]
@@ -177,13 +181,21 @@ class _P2Percentile:
 
 
 class _StatsCounter:
-    def __init__(self) -> None:
+    """Count items and track their average, p90 and p99 times.
+
+    Args:
+        track_lap: Also track p90 and p99 per lap, for interval reports. Without
+            it, a lap spans the whole run and lap percentiles are the run's.
+    """
+
+    def __init__(self, track_lap: bool = True) -> None:
         self._n: int = 0
         self._t: float = 0.0
         self._p90 = _P2Percentile(90)
         self._p99 = _P2Percentile(99)
-        self._lap_p90 = _P2Percentile(90)
-        self._lap_p99 = _P2Percentile(99)
+        self._lap: tuple[_P2Percentile, _P2Percentile] | None = (
+            (_P2Percentile(90), _P2Percentile(99)) if track_lap else None
+        )
 
     @property
     def num_items(self) -> int:
@@ -202,10 +214,12 @@ class _StatsCounter:
         return self._p99.value
 
     def consume_lap_percentiles(self) -> tuple[float, float]:
-        p90 = self._lap_p90.value
-        p99 = self._lap_p99.value
-        self._lap_p90.reset()
-        self._lap_p99.reset()
+        if self._lap is None:
+            return self._p90.value, self._p99.value
+        lap_p90, lap_p99 = self._lap
+        p90, p99 = lap_p90.value, lap_p99.value
+        lap_p90.reset()
+        lap_p99.reset()
         return p90, p99
 
     def update(self, t: float, n: int = 1) -> None:
@@ -214,8 +228,9 @@ class _StatsCounter:
             self._t += (t - self._t) * n / self._n
             self._p90.update(t)
             self._p99.update(t)
-            self._lap_p90.update(t)
-            self._lap_p99.update(t)
+            if self._lap is not None:
+                self._lap[0].update(t)
+                self._lap[1].update(t)
 
     @contextmanager
     def count(self) -> Iterator[None]:

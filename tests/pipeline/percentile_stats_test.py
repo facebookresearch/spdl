@@ -187,6 +187,19 @@ class StatsCounterPercentileTest(unittest.TestCase):
         self.assertEqual(p90_after, 0.0)
         self.assertEqual(p99_after, 0.0)
 
+    def test_consume_lap_without_lap_tracking(self) -> None:
+        """Without lap tracking, a lap spans the whole run.
+
+        consume_lap_percentiles() then reports the run's p90/p99 and resets nothing.
+        """
+        counter = _StatsCounter(track_lap=False)
+        for i in range(100):
+            counter.update(float(i))
+
+        expected = (counter.p90_time, counter.p99_time)
+        self.assertEqual(counter.consume_lap_percentiles(), expected)
+        self.assertEqual(counter.consume_lap_percentiles(), expected)
+
     def test_consume_lap_does_not_affect_overall(self) -> None:
         """Consuming lap percentiles does not change the overall (lifetime) p90 value."""
         counter = _StatsCounter()
@@ -344,7 +357,7 @@ class TaskStatsHookPercentileTest(unittest.IsolatedAsyncioTestCase):
         p90/p99 should be positive and independent of the other.
         """
         hook = TaskStatsHook(
-            StageInfo(pipeline_id=0, stage_id="0", stage_name="test"), interval=-1
+            StageInfo(pipeline_id=0, stage_id="0", stage_name="test"), interval=60
         )
 
         for _ in range(10):
@@ -464,7 +477,7 @@ class StatsQueuePercentileTest(unittest.IsolatedAsyncioTestCase):
         queue = StatsQueue(
             StageInfo(pipeline_id=0, stage_id="0", stage_name="test"),
             buffer_size=10,
-            interval=-1,
+            interval=60,
         )
         queue._lap_t0 = asyncio.get_running_loop().time()
         queue._empty_t0 = queue._lap_t0
