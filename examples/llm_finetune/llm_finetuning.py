@@ -143,6 +143,7 @@ def build_model(
     model.print_trainable_parameters()
 
     model = model.to(device)
+    # pyrefly: ignore [bad-return]
     return model
 
 
