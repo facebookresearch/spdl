@@ -349,6 +349,7 @@ class TestExecuteIterable(unittest.TestCase):
 
         def src_fn() -> Iterator[int]:
             raise ValueError("Failed!")
+            # pyrefly: ignore [unreachable]
             return SourceIterable(10)
 
         _execute_iterable(msg_queue, data_queue, src_fn, [noop])
@@ -486,7 +487,7 @@ def _init1() -> None:
 def _src2() -> Iterator[int]:
     if True:
         raise ValueError("Failed!")
-    # pyrefly: ignore [bad-return]
+    # pyrefly: ignore [bad-return, unreachable]
     return SourceIterable(10)
 
 
