@@ -233,6 +233,7 @@ class _Result:
                 # silently stranding the Future.
                 traceback.print_exc()
                 os._exit(1)
+                # pyrefly: ignore [unreachable]
                 return
             else:
                 return
@@ -254,6 +255,7 @@ def _handle_queue_feeder_error(err: BaseException, obj: Any) -> None:
     # merely returning would leave its Futures pending forever after the result was dropped.
     traceback.print_exception(type(err), err, err.__traceback__)
     os._exit(1)
+    # pyrefly: ignore [unreachable]
     return
 
 
