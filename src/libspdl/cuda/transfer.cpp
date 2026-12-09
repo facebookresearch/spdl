@@ -43,22 +43,17 @@ CUDABufferPtr transfer_buffer_impl(
   auto ret = cuda_buffer(shape, cfg, elem_class, depth);
   size_t size = depth * prod(shape);
 
-  if (pinned_memory) {
-    if (cfg.stream == 0) {
-      std::call_once(
-          WARN_LEGACY_DEFAULT_STREAM_FLAG, warn_legacy_default_stream);
-    }
-    auto s = reinterpret_cast<cudaStream_t>(cfg.stream);
-    CHECK_CUDA(
-        cudaMemcpyAsync(ret->data(), ptr, size, cudaMemcpyHostToDevice, s),
-        "Failed to initialite async memory copy from host to device.");
-    CHECK_CUDA(cudaStreamSynchronize(s), "Failed to synchronize the stream.");
-
-  } else {
-    CHECK_CUDA(
-        cudaMemcpy(ret->data(), ptr, size, cudaMemcpyHostToDevice),
-        "Failed to copy data from host to device.");
+  if (pinned_memory && cfg.stream == 0) {
+    std::call_once(WARN_LEGACY_DEFAULT_STREAM_FLAG, warn_legacy_default_stream);
   }
+  // From pageable memory, `cudaMemcpy` can return before the data reaches the
+  // device, and a kernel on a non-blocking stream could then read the buffer
+  // too early. Waiting for the stream makes the buffer complete on return.
+  auto s = reinterpret_cast<cudaStream_t>(cfg.stream);
+  CHECK_CUDA(
+      cudaMemcpyAsync(ret->data(), ptr, size, cudaMemcpyHostToDevice, s),
+      "Failed to initialite async memory copy from host to device.");
+  CHECK_CUDA(cudaStreamSynchronize(s), "Failed to synchronize the stream.");
 
   return ret;
 }
