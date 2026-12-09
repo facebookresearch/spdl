@@ -132,6 +132,11 @@ void register_cuda_decoders(nb::module_& m) {
       nb::arg("max_memory_bytes").none(),
       nb::arg("num_lanes").none());
   spdl::async_decoders::bind_methods<CudaDecoders, CUDABuffer>(decoders);
+  m.def(
+      "_wait_background_shutdowns",
+      &CudaDecoders::wait_background_shutdowns,
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("timeout"));
 }
 #else
 namespace {

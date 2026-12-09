@@ -5,6 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 import asyncio
+import multiprocessing
 import sys
 import threading
 import time
@@ -45,6 +46,46 @@ def _num_frames(buffer: spdl.io.CUDABuffer) -> int:
 
 def _cuda_config() -> spdl.io.CUDAConfig:
     return spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+
+
+def _torch_config() -> spdl.io.CUDAConfig:
+    """Outputs allocated by PyTorch, whose deleter takes the GIL."""
+    return spdl.io.cuda_config(
+        device_index=DEFAULT_CUDA,
+        allocator=(
+            torch.cuda.caching_allocator_alloc,
+            torch.cuda.caching_allocator_delete,
+        ),
+    )
+
+
+# Decoders the child process keeps alive until modules are cleared at exit.
+_KEPT: list[spdl.io.CudaDecoders] = []
+
+
+def _exit_with_clips_in_flight(path: str, shutdown: bool) -> None:
+    decoders = spdl.io.cuda_decoders(_torch_config(), num_lanes=2)
+    packets = [spdl.io.demux_video(path, bsf="h264_mp4toannexb") for _ in range(16)]
+    for p in packets:
+        decoders.decode_future(p)
+    if shutdown:
+        decoders.shutdown(wait=False)
+    else:
+        _KEPT.append(decoders)
+
+
+def _exit_code(path: str, shutdown: bool) -> int | None:
+    """The exit code of a process running `_exit_with_clips_in_flight`, or
+    `None` if it does not exit within two minutes."""
+    proc = multiprocessing.get_context("spawn").Process(
+        target=_exit_with_clips_in_flight, args=(path, shutdown)
+    )
+    proc.start()
+    proc.join(timeout=120)
+    if proc.is_alive():
+        proc.kill()
+        return None
+    return proc.exitcode
 
 
 def _reference_nv12(packets: spdl.io.VideoPackets) -> torch.Tensor:
@@ -607,6 +648,29 @@ class TestCudaDecoders(unittest.TestCase):
         self.assertTrue(all(f.done() for f in futures))
         self.assertEqual(stats.num_lanes, 0)
         self.assertEqual(stats.decoders, 0)
+
+    def test_wait_background_shutdowns(self) -> None:
+        """The exit hook waits for the teardown of shutdown(wait=False)."""
+        decoders = spdl.io.cuda_decoders(_torch_config(), num_lanes=1)
+        futures = [decoders.decode_future(self._demux(2)) for _ in range(4)]
+        decoders.shutdown(wait=False)
+        spdl.io._cuda_decoders._wait_background_shutdowns()
+        stats = decoders.stats()
+
+        self.assertTrue(all(f.done() for f in futures))
+        self.assertEqual(stats.num_lanes, 0)
+        self.assertEqual(stats.decoders, 0)
+
+    def test_process_exits_after_background_shutdown(self) -> None:
+        """A process that exits right after shutdown(wait=False), with clips in
+        flight and outputs from a Python allocator, exits promptly."""
+        self.assertEqual(_exit_code(self.srcs[2].path, shutdown=True), 0)
+
+    def test_process_exits_with_live_decoders(self) -> None:
+        """A process that exits with decoders still alive (never shut down,
+        destroyed only when modules are cleared), clips in flight and outputs
+        from a Python allocator, exits promptly."""
+        self.assertEqual(_exit_code(self.srcs[2].path, shutdown=False), 0)
 
     def test_one_frame_after_a_size_change(self) -> None:
         """A clip that outputs one frame after a size change does not break the next.

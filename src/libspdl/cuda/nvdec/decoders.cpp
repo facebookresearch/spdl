@@ -21,14 +21,57 @@
 #include "libspdl/cuda/nvdec/detail/utils.h"
 
 #include <charconv>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 namespace spdl::cuda {
 namespace detail {
 namespace {
+// The teardowns started by `shutdown(false)` that have not finished.
+struct BackgroundTeardowns {
+  std::mutex mutex;
+  std::condition_variable cv;
+  int running = 0;
+};
+
+// Never destroyed, so that teardown threads can use it during process exit.
+BackgroundTeardowns& background_teardowns() {
+  static auto* teardowns = new BackgroundTeardowns();
+  return *teardowns;
+}
+
+// Counts one background teardown for as long as it exists. Held by the
+// teardown thread's function, so the count also drops when the thread cannot
+// be created.
+class TeardownToken {
+  BackgroundTeardowns* teardowns_;
+
+ public:
+  TeardownToken() : teardowns_{&background_teardowns()} {
+    std::lock_guard<std::mutex> lock{teardowns_->mutex};
+    ++teardowns_->running;
+  }
+  TeardownToken(TeardownToken&& other) noexcept
+      : teardowns_{std::exchange(other.teardowns_, nullptr)} {}
+  TeardownToken(const TeardownToken&) = delete;
+  TeardownToken& operator=(const TeardownToken&) = delete;
+  TeardownToken& operator=(TeardownToken&&) = delete;
+  ~TeardownToken() {
+    if (teardowns_ == nullptr) {
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock{teardowns_->mutex};
+      --teardowns_->running;
+    }
+    teardowns_->cv.notify_all();
+  }
+};
+
 constexpr uintptr_t kPerThreadDefaultStream = 0x2;
 constexpr int kLanesPerEngine = 2;
 
@@ -619,11 +662,24 @@ void CudaDecoders::shutdown(bool wait) {
   impl_->clear_retired();
   // The lanes finish the queued clips, then the decoders are destroyed, in
   // the background. The thread is detached because it may hold the last
-  // reference to `impl_`, so nothing could join it.
-  std::thread([impl = impl_] {
+  // reference to `impl_`, so nothing could join it;
+  // `wait_background_shutdowns` waits for it instead.
+  std::thread thread{[impl = impl_, token = detail::TeardownToken{}]() mutable {
     impl->finish_shutdown();
     impl->clear_retired();
-  }).detach(); // NOLINT(facebook-hte-BadCall-detach)
+    // Before the token, which is destroyed with this function.
+    impl.reset();
+  }};
+  thread.detach(); // NOLINT(facebook-hte-BadCall-detach)
+}
+
+bool CudaDecoders::wait_background_shutdowns(double timeout_seconds) {
+  auto& teardowns = detail::background_teardowns();
+  std::unique_lock<std::mutex> lock{teardowns.mutex};
+  return teardowns.cv.wait_for(
+      lock, std::chrono::duration<double>(timeout_seconds), [&teardowns] {
+        return teardowns.running == 0;
+      });
 }
 
 } // namespace spdl::cuda

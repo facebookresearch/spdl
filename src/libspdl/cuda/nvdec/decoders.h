@@ -145,6 +145,15 @@ class CudaDecoders {
   /// With `wait=true`, returns after the teardown, also when another call
   /// started the shutdown.
   void shutdown(bool wait = true);
+
+  /// Wait for the background teardowns of every `CudaDecoders` of the
+  /// process (`shutdown(false)`, also from the destructor). Returns `false`
+  /// if some are still running after `timeout_seconds`.
+  ///
+  /// Call it before the process exits: a teardown still running at exit
+  /// races the CUDA driver's own teardown, and the release of output buffers
+  /// through a Python allocator, which needs a live interpreter.
+  static bool wait_background_shutdowns(double timeout_seconds);
 };
 
 static_assert(spdl::core::AsyncDecoders<CudaDecoders, CUDABuffer>);
