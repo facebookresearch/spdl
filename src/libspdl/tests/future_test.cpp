@@ -125,6 +125,7 @@ TEST(CompletionQueueTest, CopiesShareTheQueueAndTheLastOneClosesIt) {
     fd = queue.fileno();
     Future<int> future{queue};
     {
+      // NOLINTNEXTLINE(performance-unnecessary-copy-initialization): tests copy
       const CompletionQueue copy = queue;
       future.set_result(1);
       EXPECT_EQ(copy.drain(), std::vector<uint64_t>{future.id()});
