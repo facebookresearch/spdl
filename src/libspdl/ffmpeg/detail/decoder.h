@@ -46,6 +46,10 @@ class DecoderImpl {
   FramesPtr<media> decode_packets(
       PacketsPtr<media> packets,
       int num_frames = -1);
+  FramesPtr<media> decode_packets(
+      PacketsPtr<media> packets,
+      const std::vector<int64_t>& frame_indices)
+    requires VideoMedia<media>;
 
   void set_buffer_size(size_t num_frames)
     requires VideoMedia<media>;

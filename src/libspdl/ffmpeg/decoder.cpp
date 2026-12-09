@@ -43,6 +43,15 @@ FramesPtr<media> Decoder<media>::decode_packets(
 }
 
 template <MediaType media>
+FramesPtr<media> Decoder<media>::decode_packets(
+    PacketsPtr<media> packets,
+    const std::vector<int64_t>& frame_indices)
+  requires VideoMedia<media>
+{
+  return pImpl_->decode_packets(std::move(packets), frame_indices);
+}
+
+template <MediaType media>
 Generator<FramesPtr<media>> Decoder<media>::streaming_decode_packets(
     PacketsPtr<media> packets)
   requires TemporalMedia<media>

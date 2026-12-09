@@ -18,6 +18,8 @@
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 
+#include <algorithm>
+
 namespace spdl::core::detail {
 namespace {
 Generator<AVPacket*> _stream_packet(
@@ -206,6 +208,138 @@ VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
     }
   }
   return ret;
+}
+
+namespace {
+// The pts of the frames that `frame_indices` selects among the frames of the
+// time window, in display order.
+std::vector<int64_t> get_selected_pts(
+    const std::vector<AVPacket*>& packets,
+    const std::optional<TimeWindow>& window,
+    Rational time_base,
+    const std::vector<int64_t>& frame_indices) {
+  std::vector<int64_t> pts;
+  pts.reserve(packets.size());
+  for (const auto* packet : packets) {
+    if (packet->pts == AV_NOPTS_VALUE) {
+      SPDL_FAIL("Frame selection needs the pts of every packet.");
+    }
+    // Without a window, the frames start at the first (key) packet. A packet
+    // shown before it belongs to the previous group of pictures.
+    const bool in_range = window ? is_within_window(
+                                       to_rational(packet->pts, time_base),
+                                       std::get<0>(*window),
+                                       std::get<1>(*window))
+                                 : packet->pts >= packets.front()->pts;
+    if (in_range) {
+      pts.push_back(packet->pts);
+    }
+  }
+  std::sort(pts.begin(), pts.end());
+  std::vector<int64_t> selected;
+  selected.reserve(frame_indices.size());
+  for (size_t i = 0; i < frame_indices.size(); ++i) {
+    auto index = frame_indices[i];
+    if (index < 0 || (i > 0 && index <= frame_indices[i - 1])) {
+      SPDL_FAIL(
+          "`frame_indices` must be non-negative and strictly increasing.");
+    }
+    if (static_cast<size_t>(index) >= pts.size()) {
+      SPDL_FAIL(
+          detail::format(
+              "Frame index {} is out of range: there are {} frames.",
+              index,
+              pts.size()));
+    }
+    selected.push_back(pts[index]);
+  }
+  return selected;
+}
+} // namespace
+
+// The frames to output are known before decoding: each packet carries one
+// picture, so a picture is matched to its pts through its packet. Only the
+// selected frames go through the filter graph, and decoding stops once the
+// last of them is decoded. H.264 marks the pictures that no other picture
+// references, which FFmpeg does not decode with `AVDISCARD_NONREF`. Other
+// codecs decode every picture.
+template <MediaType media>
+FramesPtr<media> DecoderImpl<media>::decode_packets(
+    PacketsPtr<media> packets,
+    const std::vector<int64_t>& frame_indices)
+  requires VideoMedia<media>
+{
+  const auto& pkts = detail::get_packets(packets->pkts);
+  if (pkts.empty()) {
+    SPDL_FAIL("Packets cannot be empty.");
+  }
+  const auto selected = get_selected_pts(
+      pkts,
+      packets->timestamp,
+      from_av(codec_ctx_->pkt_timebase),
+      frame_indices);
+  auto is_selected = [&](int64_t pts) {
+    return std::binary_search(selected.begin(), selected.end(), pts);
+  };
+  // Packets can share a pts. Each selected index takes one frame of its pts.
+  std::vector<bool> taken(selected.size(), false);
+  auto take = [&](int64_t pts) {
+    auto it = std::lower_bound(selected.begin(), selected.end(), pts);
+    for (; it != selected.end() && *it == pts; ++it) {
+      auto i = static_cast<size_t>(it - selected.begin());
+      if (!taken[i]) {
+        taken[i] = true;
+        return true;
+      }
+    }
+    return false;
+  };
+  const bool skip = codec_ctx_->codec_id == AV_CODEC_ID_H264;
+  auto ret =
+      std::make_unique<Frames<media>>(packets->id, get_output_time_base());
+  // `frame == nullptr` flushes the filter graph.
+  auto add = [&](AVFramePtr frame) {
+    if (!filter_graph_) {
+      ret->push_back(frame.release());
+      return;
+    }
+    for (auto&& filtered : filter_graph_->filter(frame.get())) {
+      ret->push_back(filtered.release());
+    }
+  };
+  size_t remaining = selected.size();
+  // The last iteration sends nullptr to flush the decoder.
+  for (size_t p = 0; p <= pkts.size(); ++p) {
+    AVPacket* packet = p < pkts.size() ? pkts[p] : nullptr;
+    if (skip && packet) {
+      codec_ctx_->skip_frame =
+          is_selected(packet->pts) ? AVDISCARD_DEFAULT : AVDISCARD_NONREF;
+    }
+    for (auto&& frame :
+         _decode_packet(codec_ctx_, packet, filter_graph_ && !packet)) {
+      if (!frame) {
+        add(nullptr);
+        continue;
+      }
+      if (!take(frame->pts)) {
+        continue;
+      }
+      add(std::move(frame));
+      if (--remaining == 0) {
+        if (filter_graph_) {
+          add(nullptr);
+        }
+        codec_ctx_->skip_frame = AVDISCARD_DEFAULT;
+        return ret;
+      }
+    }
+  }
+  codec_ctx_->skip_frame = AVDISCARD_DEFAULT;
+  SPDL_FAIL(
+      detail::format(
+          "Decoded {} of the {} selected frames.",
+          selected.size() - remaining,
+          selected.size()));
 }
 
 template <MediaType media>
