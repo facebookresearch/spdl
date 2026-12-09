@@ -14,6 +14,10 @@ __all__ = [
 ]
 
 import asyncio
+import atexit
+import logging
+import threading
+import weakref
 from collections.abc import Sequence
 from typing import Any, Literal, TYPE_CHECKING
 
@@ -28,6 +32,44 @@ if TYPE_CHECKING:
 
 
 PixFmt = Literal["nv12", "rgb", "bgr"]
+
+_LG: logging.Logger = logging.getLogger(__name__)
+
+# Seconds the interpreter waits at exit for background teardowns.
+_EXIT_TIMEOUT = 60.0
+
+_atexit_lock = threading.Lock()
+_atexit_registered = False
+_live: weakref.WeakSet[CudaDecoders] = weakref.WeakSet()
+
+
+def _wait_background_shutdowns() -> None:
+    """Shut down the decoders still alive, then wait for every background
+    teardown, before the interpreter finalizes, so that none of them is still
+    releasing decoders or output buffers at process exit. (Decoders destroyed
+    later, while modules are cleared, would start a teardown nothing waits
+    for.)"""
+    with _atexit_lock:
+        live = list(_live)
+    for decoders in live:
+        decoders.shutdown(wait=False)
+    if not _libspdl_cuda._wait_background_shutdowns(  # type: ignore[attr-defined]
+        _EXIT_TIMEOUT
+    ):
+        _LG.warning(
+            "CudaDecoders: background teardown still running after %.0f seconds "
+            "at exit.",
+            _EXIT_TIMEOUT,
+        )
+
+
+def _register(decoders: CudaDecoders) -> None:
+    global _atexit_registered
+    with _atexit_lock:
+        _live.add(decoders)
+        if not _atexit_registered:
+            atexit.register(_wait_background_shutdowns)
+            _atexit_registered = True
 
 
 def _options(
@@ -156,6 +198,7 @@ class CudaDecoders:
         self._loops: _EventLoops[CUDABuffer] = _EventLoops(
             _libspdl_cuda._CompletionQueue  # type: ignore[attr-defined]
         )
+        _register(self)
 
     def __enter__(self) -> CudaDecoders:
         self._native.start()
@@ -358,7 +401,9 @@ class CudaDecoders:
 
         Args:
             wait: Wait for the teardown. Destroying a decoder takes about
-                0.2 seconds. If ``False``, the teardown runs in the background.
+                0.2 seconds. If ``False``, the teardown runs in the background,
+                and the interpreter waits for it at exit (up to 60 seconds).
+                Decoders still alive at exit are shut down the same way.
 
         Later submissions raise ``RuntimeError``.
         """
