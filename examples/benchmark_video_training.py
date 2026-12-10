@@ -252,8 +252,10 @@ import contextlib
 import csv
 import ctypes
 import dataclasses
+import functools
 import gc
 import glob
+import importlib
 import json
 import logging
 import multiprocessing
@@ -422,6 +424,10 @@ class BenchmarkConfig:
     cuda_max_connections: int = 0
     """Set ``CUDA_DEVICE_MAX_CONNECTIONS`` (0: CUDA's default)."""
     report_stats_interval: float = 20.0
+    fetcher: str = ""
+    """Import path (``module:function``) of a function that returns the bytes
+    of a clip given its manifest path, used instead of reading the file (for
+    example to read the clips from a storage service)."""
     seed: int = 0
     tag: str = ""
     """Free text, reported with the results (e.g. the build)."""
@@ -596,8 +602,18 @@ def _init_worker(rank: int, log_path: str, block_pyav: bool) -> None:
     )
 
 
-def _fetch(index: int, *, clips: Sequence[Clip]) -> tuple[bytes, Clip]:
+@functools.cache
+def _resolve(spec: str) -> Callable[[str], bytes]:
+    module, _, name = spec.partition(":")
+    return getattr(importlib.import_module(module), name)
+
+
+def _fetch(
+    index: int, *, clips: Sequence[Clip], fetcher: str = ""
+) -> tuple[bytes, Clip]:
     clip = clips[index]
+    if fetcher:
+        return _resolve(fetcher)(clip.path), clip
     with open(clip.path, "rb") as f:
         return f.read(), clip
 
@@ -954,7 +970,10 @@ def _decode_process(
     pipeline = (
         PipelineBuilder()
         .add_source(source, continuous=True)
-        .pipe(partial(_fetch, clips=clips), concurrency=cfg.num_fetch_threads)
+        .pipe(
+            partial(_fetch, clips=clips, fetcher=cfg.fetcher),
+            concurrency=cfg.num_fetch_threads,
+        )
         .pipe(
             partial(_demux, bsf="h264_mp4toannexb"), concurrency=cfg.num_demux_threads
         )
@@ -1026,7 +1045,7 @@ def build_loader(
         PipelineBuilder()
         .add_source(source, continuous=True)
         .pipe(
-            partial(_fetch, clips=clips),
+            partial(_fetch, clips=clips, fetcher=cfg.fetcher),
             concurrency=cfg.num_fetch_threads,
             output_order="input",
             name="fetch",
