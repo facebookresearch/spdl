@@ -29,6 +29,7 @@
 #include "spdl/io/lib/fused/external.h"
 
 #include <algorithm>
+#include <cctype>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -346,6 +347,22 @@ void execute(Registers& regs, const DecodeOp& op) {
   });
 }
 
+// `spdl.io._composite._FORMAT_FILTER`: no filter, or a pixel format conversion.
+bool is_format_filter(const std::optional<std::string>& filter_desc) {
+  constexpr std::string_view prefix = "format=pix_fmts=";
+  if (!filter_desc) {
+    return true;
+  }
+  std::string_view body{*filter_desc};
+  if (!body.starts_with(prefix) || body.size() == prefix.size()) {
+    return false;
+  }
+  body.remove_prefix(prefix.size());
+  return std::all_of(body.begin(), body.end(), [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+  });
+}
+
 // Mirrors `spdl.io._composite._decode_selected` and `_decode_partial`.
 void decode_group(
     VideoPacketsPtr packets,
@@ -354,21 +371,17 @@ void decode_group(
     std::vector<ImageFramesPtr>& out) {
   const auto n = indices.size();
   const auto max = *std::max_element(indices.begin(), indices.end());
-  if (op.optimized && op.filter_desc == "format=pix_fmts=rgb24" && n <= 32 &&
-      n * 2 < max + 1) {
-    std::vector<std::string> conds;
-    conds.reserve(n);
-    for (const auto i : indices) {
-      conds.push_back(core::detail::format("eq(n,{})", i));
+  if (op.optimized && is_format_filter(op.filter_desc)) {
+    if (!packets->codec) {
+      throw std::runtime_error("Packets does not have codec info.");
     }
-    auto frames = decode<MediaType::Video>(
-        std::move(packets),
+    Decoder<MediaType::Video> decoder{
+        *packets->codec,
         op.decode_config,
-        core::detail::format(
-            "select=expr='{}',{}",
-            core::detail::join(conds, "+"),
-            *op.filter_desc),
-        static_cast<int>(n));
+        get_filter_graph(*packets->codec, op.filter_desc)};
+    auto frames = decoder.decode_packets(
+        std::move(packets),
+        std::vector<int64_t>(indices.begin(), indices.end()));
     for (size_t i = 0; i < n; ++i) {
       out.push_back(frames->slice(static_cast<int64_t>(i)));
     }

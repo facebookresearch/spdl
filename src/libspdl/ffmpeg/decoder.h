@@ -78,6 +78,23 @@ class Decoder {
       PacketsPtr<media> packets,
       int num_frames = -1);
 
+  /// Decode only the frames at the given indices (one-off).
+  ///
+  /// The indices count, in display order, the frames of the packets' time
+  /// window, or without a window the frames from the first packet on. Only
+  /// the selected frames go through the filter graph, and decoding stops after
+  /// the last of them. A H.264 picture that is neither selected nor referenced
+  /// by another picture is not decoded. Used by sample decoding
+  /// (`spdl.io.sample_decode_video`) for each group of pictures.
+  ///
+  /// @param packets Packets to decode.
+  /// @param frame_indices Strictly increasing indices of the frames to output.
+  /// @return Decoded frames.
+  FramesPtr<media> decode_packets(
+      PacketsPtr<media> packets,
+      const std::vector<int64_t>& frame_indices)
+    requires VideoMedia<media>;
+
   ////////////////////////////////////////////////////////////////////////////
   // Streaming decoding
   ////////////////////////////////////////////////////////////////////////////

@@ -18,6 +18,7 @@ __all__ = [
 
 import builtins
 import logging
+import re
 from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import overload, TYPE_CHECKING
@@ -36,6 +37,9 @@ except ImportError:
 
 
 _SAMPLE_DECODE_ENABLED = _is_sample_decode_enabled()
+
+# A filter that only converts the pixel format of each frame.
+_FORMAT_FILTER: re.Pattern[str] = re.compile(r"format=pix_fmts=\w+")
 
 _LG: logging.Logger = logging.getLogger(__name__)
 
@@ -824,17 +828,20 @@ def _decode_selected(
     decode_config: "DecodeConfig | None",
     filter_desc: str | None,
 ) -> "list[ImageFrames]":
-    if (
-        filter_desc == "format=pix_fmts=rgb24"
-        and len(indices) <= 32
-        and len(indices) * 2 < max(indices) + 1
-    ):
-        select = "+".join(f"eq(n,{i})" for i in indices)
-        frames = _core.decode_packets(
+    # Decode only the selected frames, without the H.264 pictures that are
+    # neither selected nor referenced, and stop after the last selected one.
+    # Only the selected frames go through the filter graph, so this applies to
+    # filters that process each frame on its own (none, or a pixel format
+    # conversion); other filters see every decoded frame, as before.
+    if filter_desc is None or _FORMAT_FILTER.fullmatch(filter_desc):
+        if filter_desc is not None:
+            assert (codec := packets.codec) is not None
+            filter_desc = _core._resolve_filter_graph(filter_desc, codec)
+        frames = _libspdl._decode_selected_frames(  # type: ignore[attr-defined]
             packets,
+            indices,
             decode_config=decode_config,
-            filter_desc=f"select=expr='{select}',{filter_desc}",
-            num_frames=len(indices),
+            filter_desc=filter_desc,
         )
         return [frames[i] for i in range(len(indices))]  # type: ignore[arg-type]
     frames = _decode_partial(packets, indices, decode_config, filter_desc)
@@ -864,6 +871,16 @@ def sample_decode_video(
     their preceding dependencies; only verified IDR packets start a new
     decoding group. Uncertain framing or parameter-set updates retain a
     larger group. Filters operate within each decoding group.
+
+    Within a group, decoding stops after the last selected frame, and H.264
+    pictures that are neither selected nor referenced by another picture are
+    not decoded. When ``filter_desc`` is ``None`` or only converts the pixel
+    format (``format=pix_fmts=...``, the default), only the selected frames
+    go through it; other filters see every decoded frame of the group.
+
+    .. versionchanged:: 0.10.0
+       H.264 pictures that are neither selected nor referenced are not
+       decoded.
 
     .. mermaid::
 
@@ -936,7 +953,9 @@ def sample_decode_video(
 
     Args:
         packets: The input video packets.
-        indices: The list of frame indices.
+        indices: Indices of the frames to decode, sorted and unique. They
+            count the frames of the packets' time window (all frames if the
+            packets have no window) in display order.
         decode_config:
             *Optional:* Decode config.
             See :py:func:`~spdl.io.decode_config`.
