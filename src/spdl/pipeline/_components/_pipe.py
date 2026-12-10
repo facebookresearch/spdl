@@ -435,15 +435,29 @@ def _pipe(
     async def _run() -> None:
         i = 0
         tasks: set[asyncio.Task[None]] = set()
+        # A slot is taken before reading an item and returned when its task
+        # finishes, so admitting an item costs O(1) rather than an
+        # `asyncio.wait` over every task in flight.
+        slots = asyncio.Semaphore(args.concurrency)
+
+        def _release(task: asyncio.Task[None]) -> None:
+            tasks.discard(task)
+            slots.release()
+
         async with _cancel_tasks_on_exit(tasks):
-            while not fail_counter.too_many_failures():
+            while True:
+                # Waiting for a slot is waiting for a task to finish, which can
+                # fail, so check for failures before reading the next item.
+                await slots.acquire()
+                if fail_counter.too_many_failures():
+                    break
                 item = await input_queue.get()
 
                 if is_epoch_end(item):
                     # Epoch boundary: wait for all in-flight tasks, propagate, continue
+                    slots.release()
                     if tasks:
                         await asyncio.wait(tasks)
-                        tasks.clear()
                     await output_queue.put(_EPOCH_END)
                     continue
 
@@ -459,19 +473,13 @@ def _pipe(
                 )
                 del item
                 tasks.add(task)
-
-                if len(tasks) >= args.concurrency:
-                    done, _ = await asyncio.wait(
-                        tasks, return_when=asyncio.FIRST_COMPLETED
-                    )
-                    tasks.difference_update(done)
+                task.add_done_callback(_release)
 
                 if at_eof:
                     break
 
             if tasks:
                 await asyncio.wait(tasks)
-                tasks.clear()
 
             if fail_counter.too_many_failures():
                 fail_counter.raise_for_failures(info)
