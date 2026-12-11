@@ -50,12 +50,7 @@ NvDecOutputFormat to_output_format(const std::string& pix_fmt) {
       pix_fmt + "\"");
 }
 
-CudaDecodeOptions to_options(
-    const std::string& pix_fmt,
-    std::vector<int64_t> frame_indices,
-    std::tuple<int, int, int, int> crop,
-    int scale_width,
-    int scale_height) {
+CropArea to_crop(std::tuple<int, int, int, int> crop) {
   const auto [left, top, right, bottom] = crop;
   for (int v : {left, top, right, bottom}) {
     if (v < 0 || v > std::numeric_limits<short>::max()) {
@@ -64,15 +59,23 @@ CudaDecodeOptions to_options(
           "side.");
     }
   }
+  return CropArea{
+      .left = (short)left,
+      .top = (short)top,
+      .right = (short)right,
+      .bottom = (short)bottom};
+}
+
+CudaDecodeOptions to_options(
+    const std::string& pix_fmt,
+    std::vector<int64_t> frame_indices,
+    std::tuple<int, int, int, int> crop,
+    int scale_width,
+    int scale_height) {
   return CudaDecodeOptions{
       .format = to_output_format(pix_fmt),
       .frame_indices = std::move(frame_indices),
-      .crop =
-          CropArea{
-              .left = (short)left,
-              .top = (short)top,
-              .right = (short)right,
-              .bottom = (short)bottom},
+      .crop = to_crop(crop),
       .scale_width = scale_width,
       .scale_height = scale_height};
 }
@@ -84,6 +87,52 @@ void register_cuda_decoders(nb::module_& m) {
       m, "NvDecUnsupportedStreamError", PyExc_RuntimeError);
 
   spdl::async_decoders::bind_future<CUDABuffer>(m, "_CudaFuture", &get_frames);
+  spdl::async_decoders::bind_future<
+      std::shared_ptr<detail::StreamOutputs>,
+      std::vector<CUDABuffer>>(m, "_CudaStreamFuture", &get_frames);
+
+  nb::class_<CudaStreamOptions>(
+      m, "_CudaStreamOptions", "Options of a stream of `CudaDecoders`.")
+      .def(
+          "__init__",
+          [](CudaStreamOptions* self,
+             const std::string& pix_fmt,
+             std::tuple<int, int, int, int> crop,
+             int scale_width,
+             int scale_height,
+             size_t max_frames) {
+            new (self) CudaStreamOptions{
+                .format = to_output_format(pix_fmt),
+                .crop = to_crop(crop),
+                .scale_width = scale_width,
+                .scale_height = scale_height,
+                .max_frames = max_frames};
+          },
+          nb::arg("pix_fmt"),
+          nb::arg("crop"),
+          nb::arg("scale_width"),
+          nb::arg("scale_height"),
+          nb::arg("max_frames"));
+
+  nb::class_<CudaStream>(
+      m, "_CudaStream", "The native implementation of a stream.")
+      .def(
+          "push",
+          [](CudaStream& self,
+             spdl::core::VideoPacketsPtr packets,
+             const spdl::core::CompletionQueue* queue) {
+            nb::gil_scoped_release release;
+            return self.push(std::move(packets), queue);
+          },
+          nb::arg("packets"),
+          nb::arg("queue").none())
+      .def(
+          "flush",
+          [](CudaStream& self, const spdl::core::CompletionQueue* queue) {
+            nb::gil_scoped_release release;
+            return self.flush(queue);
+          },
+          nb::arg("queue").none());
 
   nb::class_<CudaDecodeOptions>(
       m, "_CudaDecodeOptions", "Per-clip options of `CudaDecoders`.")
@@ -132,6 +181,16 @@ void register_cuda_decoders(nb::module_& m) {
       nb::arg("max_memory_bytes").none(),
       nb::arg("num_lanes").none());
   spdl::async_decoders::bind_methods<CudaDecoders, CUDABuffer>(decoders);
+  decoders.def(
+      "open_stream",
+      [](CudaDecoders& self,
+         const spdl::core::VideoCodec& codec,
+         CudaStreamOptions options) {
+        nb::gil_scoped_release release;
+        return self.open_stream(codec, options);
+      },
+      nb::arg("codec"),
+      nb::arg("options"));
   m.def(
       "_wait_background_shutdowns",
       &CudaDecoders::wait_background_shutdowns,
