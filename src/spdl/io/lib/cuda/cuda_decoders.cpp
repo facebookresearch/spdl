@@ -10,12 +10,16 @@
 
 #ifdef SPDL_USE_NVCODEC
 #include <libspdl/core/packets.h>
+#include <libspdl/cuda/nvdec/batcher.h>
 #include <libspdl/cuda/nvdec/decoders.h>
+#include <libspdl/cuda/nvdec/shared.h>
 
+#include "crop_area.h"
 #include "spdl/io/lib/async_decoders/bind.h"
 
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/unique_ptr.h>
@@ -191,6 +195,63 @@ void register_cuda_decoders(nb::module_& m) {
       },
       nb::arg("codec"),
       nb::arg("options"));
+  nb::class_<FrameBatcher>(
+      m,
+      "_FrameBatcher",
+      "Collects buffers of frames into batches of a fixed number of frames.")
+      .def(
+          nb::init<const CUDAConfig&, size_t>(),
+          nb::arg("device_config"),
+          nb::arg("num_frames"))
+      .def(
+          "push",
+          &FrameBatcher::push,
+          nb::call_guard<nb::gil_scoped_release>(),
+          nb::arg("frames"))
+      .def(
+          "flush",
+          &FrameBatcher::flush,
+          nb::call_guard<nb::gil_scoped_release>());
+  m.def(
+      "_shared_cuda_decoders",
+      [](const CUDAConfig& config) {
+        return shared_cuda_decoders(config.device_index);
+      },
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("device_config"));
+  m.def(
+      "_decode_clip",
+      [](spdl::core::VideoPacketsPtr packets,
+         const CUDAConfig& config,
+         const std::string& pix_fmt,
+         int crop_left,
+         int crop_top,
+         int crop_right,
+         int crop_bottom,
+         int scale_width,
+         int scale_height) {
+        return decode_clip(
+            config,
+            std::move(packets),
+            to_output_format(pix_fmt),
+            to_crop_area(crop_left, crop_top, crop_right, crop_bottom),
+            scale_width,
+            scale_height);
+      },
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("packets"),
+      nb::arg("device_config"),
+      nb::arg("pix_fmt"),
+      nb::arg("crop_left"),
+      nb::arg("crop_top"),
+      nb::arg("crop_right"),
+      nb::arg("crop_bottom"),
+      nb::arg("scale_width"),
+      nb::arg("scale_height"));
+  m.def(
+      "_device_index",
+      [](const CUDAConfig& config) { return config.device_index; },
+      nb::arg("device_config"));
   m.def(
       "_wait_background_shutdowns",
       &CudaDecoders::wait_background_shutdowns,

@@ -19,7 +19,6 @@ __all__ = [
     "decode_packets",
     "decode_packets_nvdec",
     "decode_image_nvjpeg",
-    "NvDecDecoder",
     "nvdec_decoder",
     # FRAME CONVERSION
     "convert_array",
@@ -60,7 +59,7 @@ except ImportError:
         pass
 
 
-from . import _fuse, _preprocessing
+from . import _cuda_decoders, _fuse, _nvdec_decoder, _preprocessing
 from ._common import _resolve_src
 from .lib import _libspdl, _libspdl_cuda
 
@@ -99,7 +98,7 @@ if TYPE_CHECKING:
 
     CUDABuffer = _libspdl_cuda.CUDABuffer
     CUDAConfig = _libspdl_cuda.CUDAConfig
-    NvDecDecoder = _libspdl_cuda.NvDecDecoder
+    from ._nvdec_decoder import NvDecDecoder
 
     SourceType: TypeAlias = (
         "str | Path | bytes | memoryview[bytes] | UintArray | Tensor"
@@ -900,6 +899,8 @@ def decode_packets_nvdec(
         valid_pix_fmts = ["rgb", "bgr"]
         if pix_fmt not in valid_pix_fmts:
             raise ValueError(f"`pix_fmt` must be either {valid_pix_fmts}")
+        # Shut down at exit with the other decoders.
+        _cuda_decoders._shared_decoders(device_config)
         return _fuse._record_cuda(
             packets,
             factory(
@@ -949,21 +950,17 @@ def decode_packets_nvdec(
         case _:
             pass
 
-    decoder = nvdec_decoder(
+    _cuda_decoders._shared_decoders(device_config)
+    return _libspdl_cuda._decode_clip(  # type: ignore[attr-defined]
+        filtered_packets,
         device_config,
-        codec,
-        crop_left=crop_left,
-        crop_top=crop_top,
-        crop_right=crop_right,
-        crop_bottom=crop_bottom,
-        scale_width=scale_width,
-        scale_height=scale_height,
-    )
-    # Preserve the existing native-boundary handling of a no-output filter result.
-    # The frames are converted from the decoder output directly into the RGB/BGR
-    # batch.
-    return decoder._decode_packets_planar(  # type: ignore[attr-defined]
-        filtered_packets, bgr=pix_fmt == "bgr"
+        pix_fmt,
+        crop_left,
+        crop_top,
+        crop_right,
+        crop_bottom,
+        scale_width,
+        scale_height,
     )
 
 
@@ -1034,7 +1031,7 @@ _THREAD_LOCAL = threading.local()
 
 def _get_decoder() -> "NvDecDecoder":
     if getattr(_THREAD_LOCAL, "_decoder", None) is None:
-        _THREAD_LOCAL._decoder = _libspdl_cuda.make_nvdec_decoder()  # pyre-ignore[16]
+        _THREAD_LOCAL._decoder = _nvdec_decoder.NvDecDecoder()
     return _THREAD_LOCAL._decoder
 
 
@@ -1100,7 +1097,7 @@ def nvdec_decoder(
 
     if use_cache:
         decoder = _get_decoder()
-        decoder._reset()  # type: ignore[attr-defined]
+        decoder._reset()
     else:
         _del_cached_decoder()
         decoder = _get_decoder()
