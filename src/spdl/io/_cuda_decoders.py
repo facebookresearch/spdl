@@ -18,7 +18,8 @@ import atexit
 import logging
 import threading
 import weakref
-from collections.abc import Sequence
+from collections import deque
+from collections.abc import AsyncIterable, AsyncIterator, Iterable, Iterator, Sequence
 from typing import Any, Literal, TYPE_CHECKING
 
 from spdl._internal import log_api_usage_once
@@ -90,6 +91,48 @@ def _options(
         scale_width,
         scale_height,
     )
+
+
+def _stream_options(
+    pix_fmt: str,
+    crop: tuple[int, int, int, int],
+    scale_width: int,
+    scale_height: int,
+    max_frames: int | None,
+) -> Any:
+    """The native options of a stream."""
+    if max_frames is not None and max_frames <= 0:
+        raise ValueError(f"`max_frames` must be positive or None. Found: {max_frames}")
+    return _libspdl_cuda._CudaStreamOptions(  # type: ignore[attr-defined]
+        pix_fmt, crop, scale_width, scale_height, max_frames or 0
+    )
+
+
+def _retrieve(future: asyncio.Future[Any]) -> None:
+    if not future.cancelled():
+        future.exception()
+
+
+def _check_in_flight(chunks_in_flight: int) -> None:
+    if chunks_in_flight <= 0:
+        raise ValueError(
+            f"`chunks_in_flight` must be positive. Found: {chunks_in_flight}"
+        )
+
+
+_END = object()
+
+
+async def _aiter(packets: AsyncIterable[Any] | Iterable[Any]) -> AsyncIterator[Any]:
+    if isinstance(packets, AsyncIterable):
+        async for item in packets:
+            yield item
+        return
+    # Reading the next item (e.g. demuxing) can block, so it runs in a thread,
+    # not on the event loop.
+    it = iter(packets)
+    while (item := await asyncio.to_thread(next, it, _END)) is not _END:
+        yield item
 
 
 class CudaDecoders:
@@ -195,7 +238,9 @@ class CudaDecoders:
 
     def __init__(self, native: Any) -> None:
         self._native = native
-        self._loops: _EventLoops[CUDABuffer] = _EventLoops(
+        # Completes the futures of clips (a buffer) and of stream chunks (a list
+        # of buffers); future IDs are unique across both.
+        self._loops: _EventLoops[Any] = _EventLoops(
             _libspdl_cuda._CompletionQueue  # type: ignore[attr-defined]
         )
         _register(self)
@@ -380,6 +425,126 @@ class CudaDecoders:
         return self._loops.submit(
             lambda queue: self._native.decode_future(packets, options, queue)
         )
+
+    def _streaming_decode(
+        self,
+        codec: VideoCodec,
+        packets: Iterable[VideoPackets],
+        *,
+        pix_fmt: PixFmt = "nv12",
+        max_frames: int | None = None,
+        crop_left: int = 0,
+        crop_top: int = 0,
+        crop_right: int = 0,
+        crop_bottom: int = 0,
+        scale_width: int = -1,
+        scale_height: int = -1,
+        chunks_in_flight: int = 2,
+    ) -> Iterator[CUDABuffer]:
+        """Private. Decode the chunks of one stream in order, yielding buffers.
+
+        Each item of ``packets`` is the next chunk (H.264 and HEVC in Annex B).
+        One decoder is kept for the whole stream. Without ``max_frames``, each
+        chunk yields one buffer with the frames it completed; with it, buffers
+        of at most ``max_frames`` frames. Frames held back by the decoder come
+        with a later chunk, the last ones after ``packets`` is exhausted, so a
+        chunk can yield any number of frames, including none. Up to
+        ``chunks_in_flight`` chunks are queued ahead.
+
+        The first decoding error ends the stream (later chunks fail with it).
+        Leaving early returns the decoder to the pool once the chunks in
+        flight are decoded. Not public: the error policy of streaming is not
+        settled.
+        """
+        _check_in_flight(chunks_in_flight)
+        stream = self._native.open_stream(
+            codec,
+            _stream_options(
+                pix_fmt,
+                (crop_left, crop_top, crop_right, crop_bottom),
+                scale_width,
+                scale_height,
+                max_frames,
+            ),
+        )
+        pending: deque[_NativeFuture[list[CUDABuffer]]] = deque()
+        for chunk in packets:
+            pending.append(stream.push(chunk, None))
+            while pending and (pending[0].done() or len(pending) > chunks_in_flight):
+                yield from pending.popleft().result()
+        pending.append(stream.flush(None))
+        while pending:
+            yield from pending.popleft().result()
+
+    async def _streaming_decode_async(
+        self,
+        codec: VideoCodec,
+        packets: AsyncIterable[VideoPackets] | Iterable[VideoPackets],
+        *,
+        pix_fmt: PixFmt = "nv12",
+        max_frames: int | None = None,
+        crop_left: int = 0,
+        crop_top: int = 0,
+        crop_right: int = 0,
+        crop_bottom: int = 0,
+        scale_width: int = -1,
+        scale_height: int = -1,
+        chunks_in_flight: int = 2,
+    ) -> AsyncIterator[CUDABuffer]:
+        """Private. :py:meth:`_streaming_decode` as an asynchronous generator.
+
+        Chunks complete on the running event loop. The items of a plain
+        iterable are read in a thread so that demuxing does not block the
+        loop.
+        """
+        _check_in_flight(chunks_in_flight)
+        stream = self._native.open_stream(
+            codec,
+            _stream_options(
+                pix_fmt,
+                (crop_left, crop_top, crop_right, crop_bottom),
+                scale_width,
+                scale_height,
+                max_frames,
+            ),
+        )
+        pending: deque[asyncio.Future[list[CUDABuffer]]] = deque()
+        source = _aiter(packets)
+        # The next chunk is awaited together with the oldest chunk in flight,
+        # so frames are yielded as soon as they are decoded, even while the
+        # source waits (e.g. for the network).
+        next_chunk: asyncio.Future[Any] = asyncio.ensure_future(anext(source))
+        try:
+            while True:
+                if len(pending) > chunks_in_flight or (pending and pending[0].done()):
+                    for buffer in await pending.popleft():
+                        yield buffer
+                    continue
+                waiters: set[asyncio.Future[Any]] = {next_chunk}
+                if pending:
+                    waiters.add(pending[0])
+                await asyncio.wait(waiters, return_when=asyncio.FIRST_COMPLETED)
+                if not next_chunk.done():
+                    continue
+                try:
+                    chunk = next_chunk.result()
+                except StopAsyncIteration:
+                    break
+                pending.append(
+                    self._loops.submit(lambda queue, c=chunk: stream.push(c, queue))
+                )
+                next_chunk = asyncio.ensure_future(anext(source))
+            pending.append(self._loops.submit(lambda queue: stream.flush(queue)))
+            while pending:
+                for buffer in await pending.popleft():
+                    yield buffer
+        finally:
+            # Left early: the stream returns its decoder once it is released.
+            # Retrieve the errors of the source and of the chunks still in
+            # flight, which follow the first one.
+            next_chunk.cancel()
+            for future in (next_chunk, *pending):
+                future.add_done_callback(_retrieve)
 
     def supports(self, codec: VideoCodec) -> bool:
         """Return whether the GPU can decode the stream.

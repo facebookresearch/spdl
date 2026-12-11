@@ -46,22 +46,23 @@ void wait_or_raise(
 }
 } // namespace detail
 
-/// Bind `Future<Buffer>`, the native future of a clip, as `name`.
+/// Bind `Future<T>`, the native future of a clip (or of a chunk of a stream),
+/// as `name`.
 ///
 /// It implements ``result``, ``exception`` and ``done`` of
 /// `concurrent.futures.Future`, and ``id``. `get_frames` returns the result on
 /// the calling thread, with the stream ordering the backend needs.
-template <typename Buffer>
+template <typename T, typename R = T>
 void bind_future(
     nb::module_& m,
     const char* name,
-    Buffer (*get_frames)(const spdl::core::Future<Buffer>&)) {
-  using Future = spdl::core::Future<Buffer>;
+    R (*get_frames)(const spdl::core::Future<T>&)) {
+  using Future = spdl::core::Future<T>;
   nb::class_<Future>(
       m,
       name,
-      "The result of one clip, completed by a decoding thread without the "
-      "GIL.\n\n"
+      "The result of one clip, or of one chunk of a stream, completed by a "
+      "decoding thread without the GIL.\n\n"
       "Implements ``result``, ``exception`` and ``done`` of "
       ":py:class:`concurrent.futures.Future`.")
       .def(

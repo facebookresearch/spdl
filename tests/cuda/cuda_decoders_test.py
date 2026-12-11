@@ -772,6 +772,291 @@ class TestCudaDecodersSkip(unittest.TestCase):
                 self.assertEqual(decoders.stats().skipped_pictures, 0)
 
 
+def _stream_chunks(
+    src: SrcInfo, bsf: str | None, num_packets: int
+) -> tuple[spdl.io.VideoCodec, Any]:
+    """The codec and the chunks of a streaming demux, in Annex B format."""
+    demuxer = spdl.io.Demuxer(src.path)
+    codec = demuxer.video_codec
+    annexb = spdl.io.BSF(codec, bsf) if bsf else None
+
+    def chunks() -> Any:
+        for packets in demuxer.streaming_demux(
+            demuxer.video_stream_index, num_packets=num_packets
+        ):
+            assert isinstance(packets, spdl.io.VideoPackets)
+            yield annexb.filter(packets) if annexb else packets
+
+    return codec, chunks()
+
+
+def _concat(buffers: list[spdl.io.CUDABuffer]) -> torch.Tensor:
+    return torch.cat([spdl.io.to_torch(b).cpu() for b in buffers])
+
+
+class TestCudaDecodersStreaming(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        # 3 s clips, with B-frames for H.264 and HEVC.
+        cls.srcs = [
+            get_sample(
+                f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i "
+                f"testsrc=size={size},format=yuv420p -c:v {enc} -t 3 sample.{ext}"
+            )
+            for enc, size, ext, _ in _CLIPS
+        ]
+
+    def _decode(
+        self, decoders: spdl.io.CudaDecoders, i: int, **kw: Any
+    ) -> torch.Tensor:
+        packets = spdl.io.demux_video(self.srcs[i].path, bsf=_CLIPS[i][3])
+        return spdl.io.to_torch(decoders.decode(packets, **kw)).cpu()
+
+    def test_matches_decode(self) -> None:
+        """Streamed frames, for any chunk size, match decoding the whole clip."""
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=2) as decoders:
+            for i in (0, 1, 3):
+                ref = self._decode(decoders, i)
+                for num_packets in (1, 7, 32):
+                    with self.subTest(clip=i, num_packets=num_packets):
+                        codec, chunks = _stream_chunks(
+                            self.srcs[i], _CLIPS[i][3], num_packets
+                        )
+                        hyp = _concat(list(decoders._streaming_decode(codec, chunks)))
+                        torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+            stats = decoders.stats()
+        self.assertEqual(stats.failed, 0)
+
+    def test_max_frames(self) -> None:
+        """Buffers hold at most `max_frames` frames, and a full one is yielded at once."""
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            ref = self._decode(decoders, 0)
+            codec, chunks = _stream_chunks(self.srcs[0], _CLIPS[0][3], 32)
+            buffers = list(decoders._streaming_decode(codec, chunks, max_frames=10))
+        sizes = [_num_frames(b) for b in buffers]
+        self.assertTrue(all(0 < n <= 10 for n in sizes), sizes)
+        # 32 packets per chunk: a chunk yields full buffers before its remainder.
+        self.assertIn(10, sizes)
+        torch.testing.assert_close(_concat(buffers), ref, rtol=0, atol=0)
+
+    def test_one_buffer_per_chunk(self) -> None:
+        """Without `max_frames`, a chunk yields at most one buffer."""
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            codec, chunks = _stream_chunks(self.srcs[0], _CLIPS[0][3], 16)
+            num_chunks = 0
+
+            def counted() -> Any:
+                nonlocal num_chunks
+                for chunk in chunks:
+                    num_chunks += 1
+                    yield chunk
+
+            buffers = list(decoders._streaming_decode(codec, counted()))
+        # One per chunk, plus the frames output by the flush.
+        self.assertLessEqual(len(buffers), num_chunks + 1)
+        self.assertEqual(sum(_num_frames(b) for b in buffers), 75)
+
+    def test_rgb_crop_and_scale(self) -> None:
+        """Streams take the output format, crop and scale of `decode`."""
+        kw: dict[str, Any] = {
+            "pix_fmt": "rgb",
+            "crop_left": 16,
+            "crop_top": 8,
+            "crop_right": 32,
+            "crop_bottom": 24,
+            "scale_width": 128,
+            "scale_height": 96,
+        }
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            ref = self._decode(decoders, 2, **kw)
+            codec, chunks = _stream_chunks(self.srcs[2], _CLIPS[2][3], 9)
+            hyp = _concat(list(decoders._streaming_decode(codec, chunks, **kw)))
+        torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+
+    def test_concurrent_streams_and_clips(self) -> None:
+        """Streams and clips share the lanes and the decoder pool."""
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=2) as decoders:
+            refs = [self._decode(decoders, i) for i in range(len(_CLIPS))]
+            gens = []
+            for i in range(len(_CLIPS)):
+                codec, chunks = _stream_chunks(self.srcs[i], _CLIPS[i][3], 5)
+                gens.append(iter(decoders._streaming_decode(codec, chunks)))
+            outputs: list[list[spdl.io.CUDABuffer]] = [[] for _ in gens]
+            clips = []
+            active = set(range(len(gens)))
+            while active:
+                for i in sorted(active):
+                    clips.append(
+                        decoders.decode_future(
+                            spdl.io.demux_video(self.srcs[0].path, bsf=_CLIPS[0][3])
+                        )
+                    )
+                    try:
+                        outputs[i].append(next(gens[i]))
+                    except StopIteration:
+                        active.discard(i)
+            clip_frames = [spdl.io.to_torch(f.result()).cpu() for f in clips]
+        for out, ref in zip(outputs, refs, strict=True):
+            torch.testing.assert_close(_concat(out), ref, rtol=0, atol=0)
+        for frames in clip_frames:
+            torch.testing.assert_close(frames, refs[0], rtol=0, atol=0)
+
+    def test_streaming_decode_async(self) -> None:
+        """The asynchronous generator yields the same frames, from async chunks."""
+
+        async def run(decoders: spdl.io.CudaDecoders) -> torch.Tensor:
+            codec, chunks = _stream_chunks(self.srcs[1], _CLIPS[1][3], 8)
+
+            async def achunks() -> Any:
+                for chunk in chunks:
+                    await asyncio.sleep(0)
+                    yield chunk
+
+            buffers = [
+                b
+                async for b in decoders._streaming_decode_async(
+                    codec, achunks(), max_frames=6
+                )
+            ]
+            self.assertTrue(all(_num_frames(b) <= 6 for b in buffers))
+            return _concat(buffers)
+
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            ref = self._decode(decoders, 1)
+            hyp = asyncio.run(run(decoders))
+        torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+
+    def test_streaming_decode_async_from_iterable(self) -> None:
+        """A plain iterable is read off the event loop, and yields the same frames."""
+        loop_thread = threading.get_ident()
+        read_threads = set()
+
+        async def run(decoders: spdl.io.CudaDecoders) -> torch.Tensor:
+            codec, chunks = _stream_chunks(self.srcs[1], _CLIPS[1][3], 8)
+
+            def source() -> Any:
+                for chunk in chunks:
+                    read_threads.add(threading.get_ident())
+                    yield chunk
+
+            buffers = [
+                b async for b in decoders._streaming_decode_async(codec, source())
+            ]
+            return _concat(buffers)
+
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            ref = self._decode(decoders, 1)
+            hyp = asyncio.run(run(decoders))
+        torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+        self.assertNotIn(loop_thread, read_threads)
+
+    def test_async_yields_while_the_source_waits(self) -> None:
+        """Frames decoded while the source waits are yielded without waiting for it."""
+
+        async def run(decoders: spdl.io.CudaDecoders) -> int:
+            codec, chunks = _stream_chunks(self.srcs[0], _CLIPS[0][3], 16)
+            got_frames = asyncio.Event()
+
+            async def source() -> Any:
+                yield next(chunks)
+                # Like a network source, the next chunk comes only later: here,
+                # after the first frames are out.
+                await asyncio.wait_for(got_frames.wait(), timeout=10)
+                for chunk in chunks:
+                    yield chunk
+
+            num_frames = 0
+            async for buffer in decoders._streaming_decode_async(codec, source()):
+                got_frames.set()
+                num_frames += _num_frames(buffer)
+            return num_frames
+
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            self.assertEqual(asyncio.run(run(decoders)), 75)
+
+    def test_closing_early_returns_the_decoder(self) -> None:
+        """A stream abandoned before its end returns its decoder to the pool."""
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+            codec, chunks = _stream_chunks(self.srcs[0], _CLIPS[0][3], 8)
+            gen = decoders._streaming_decode(codec, chunks)
+            next(gen)
+            self.assertEqual(decoders.stats().idle_decoders, 0)
+            del gen  # Closes the generator.
+            # Once its queued chunks are decoded, the stream is released.
+            deadline = time.monotonic() + 10
+            while (stats := decoders.stats()).idle_decoders == 0:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.01)
+        self.assertEqual(stats.decoders, 1)
+        self.assertEqual(stats.idle_decoders, 1)
+
+    def test_shutdown_with_an_open_stream(self) -> None:
+        """Shutting down takes the decoder of an open stream; it then fails."""
+        decoders = spdl.io.cuda_decoders(_cuda_config())
+        codec, chunks = _stream_chunks(self.srcs[0], _CLIPS[0][3], 8)
+        gen = decoders._streaming_decode(codec, chunks)
+        next(gen)
+        decoders.shutdown(wait=True)
+        with self.assertRaises(RuntimeError):
+            list(gen)
+
+    def test_failed_stream_returns_the_decoder(self) -> None:
+        """A stream that fails after its first chunk returns its decoder to the pool."""
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+            codec, good = _stream_chunks(self.srcs[0], _CLIPS[0][3], 8)
+            _, raw = _stream_chunks(self.srcs[0], None, 8)
+
+            def chunks() -> Any:
+                yield next(good)
+                yield next(raw)  # Not in Annex B format: fails the stream.
+                yield next(good)
+
+            with self.assertRaisesRegex(ValueError, "Annex B"):
+                list(decoders._streaming_decode(codec, chunks()))
+            deadline = time.monotonic() + 10
+            while (stats := decoders.stats()).idle_decoders < stats.decoders:
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(0.01)
+            self.assertEqual(stats.decoders, 1)
+
+    def test_rejected_chunk_keeps_earlier_chunks(self) -> None:
+        """A chunk rejected when pushed fails the stream after the chunks before it."""
+        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+            ref = self._decode(decoders, 0)
+            codec, good = _stream_chunks(self.srcs[0], _CLIPS[0][3], 8)
+            _, raw = _stream_chunks(self.srcs[0], None, 8)
+
+            def chunks() -> Any:
+                yield next(good)
+                yield next(good)
+                yield next(raw)  # Not in Annex B format.
+
+            buffers = []
+            with self.assertRaisesRegex(ValueError, "Annex B"):
+                # All three are pushed before the first is collected.
+                for buffer in decoders._streaming_decode(
+                    codec, chunks(), chunks_in_flight=3
+                ):
+                    buffers.append(buffer)
+        frames = _concat(buffers)
+        # The second chunk completes the frames held back from the first.
+        self.assertGreaterEqual(len(frames), 8)
+        torch.testing.assert_close(frames, ref[: len(frames)], rtol=0, atol=0)
+
+    def test_errors(self) -> None:
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            codec, chunks = _stream_chunks(self.srcs[0], None, 8)
+            with self.assertRaisesRegex(ValueError, "Annex B"):
+                list(decoders._streaming_decode(codec, chunks))
+            for bad in (0, -1):
+                with self.assertRaises(ValueError):
+                    list(decoders._streaming_decode(codec, iter([]), max_frames=bad))
+            with self.assertRaises(ValueError):
+                list(decoders._streaming_decode(codec, iter([]), chunks_in_flight=0))
+            # An empty stream yields nothing.
+            self.assertEqual(list(decoders._streaming_decode(codec, iter([]))), [])
+
+
 class TestCudaDecodersMetadata(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -802,6 +1087,25 @@ class TestCudaDecodersMetadata(unittest.TestCase):
         assert sel is not None
         self.assertEqual(sel.pts, [meta.pts[i] for i in (0, 5, 40)])
         self.assertEqual(sel.time_base, meta.time_base)
+
+    def test_stream_timestamps(self) -> None:
+        """The buffers of a stream carry the timestamps of their own frames."""
+        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+            clip = decoders.decode(self._packets()).metadata
+            assert clip is not None
+            expected = clip.pts
+            codec, chunks = _stream_chunks(self.src, "h264_mp4toannexb", 7)
+            buffers = list(decoders._streaming_decode(codec, chunks, max_frames=4))
+        pts, seconds = [], []
+        for buffer in buffers:
+            meta = buffer.metadata
+            assert meta is not None
+            self.assertEqual(len(meta.pts), _num_frames(buffer))
+            self.assertEqual(meta.time_base, clip.time_base)
+            pts += meta.pts
+            seconds += meta.timestamps
+        self.assertEqual(pts, expected)
+        torch.testing.assert_close(seconds, clip.timestamps)
 
     def test_nvdec_decoder_timestamps(self) -> None:
         """`NvDecDecoder` and `decode_packets_nvdec` buffers carry the same timestamps."""
