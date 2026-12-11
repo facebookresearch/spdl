@@ -13,6 +13,22 @@
 
 namespace spdl::cuda::detail {
 
+size_t get_frame_bytes(NvDecOutputFormat format, size_t width, size_t height) {
+  return format == NvDecOutputFormat::NV12 ? width * (height + height / 2)
+                                           : 3 * width * height;
+}
+
+std::vector<size_t> get_output_shape(
+    NvDecOutputFormat format,
+    size_t num_frames,
+    size_t width,
+    size_t height) {
+  if (format == NvDecOutputFormat::NV12) {
+    return {num_frames, height + height / 2, width};
+  }
+  return {num_frames, 3, height, width};
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // DecodeJob
 ////////////////////////////////////////////////////////////////////////////////

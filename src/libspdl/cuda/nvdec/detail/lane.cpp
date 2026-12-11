@@ -68,20 +68,20 @@ constexpr size_t kMaxSurfaces = 64;
 constexpr uintptr_t kPerThreadDefaultStream = 0x2;
 
 int CUDAAPI on_sequence(void* p, CUVIDEOFORMAT* fmt) noexcept {
-  auto* lane = static_cast<Lane*>(p);
+  auto* lane = static_cast<ParserContext*>(p)->lane;
   return lane->invoke(
       [&] { return lane->handle_video_sequence(fmt); }, kParserCallbackFailure);
 }
 
 int CUDAAPI on_decode(void* p, CUVIDPICPARAMS* params) noexcept {
-  auto* lane = static_cast<Lane*>(p);
+  auto* lane = static_cast<ParserContext*>(p)->lane;
   return lane->invoke(
       [&] { return lane->handle_decode_picture(params); },
       kParserCallbackFailure);
 }
 
 int CUDAAPI on_display(void* p, CUVIDPARSERDISPINFO* info) noexcept {
-  auto* lane = static_cast<Lane*>(p);
+  auto* lane = static_cast<ParserContext*>(p)->lane;
   return lane->invoke(
       [&] { return lane->handle_display_picture(info); },
       kParserCallbackFailure);
@@ -136,11 +136,34 @@ bool needs_reconfigure(
       cur.target_rect.bottom != next.target_rect.bottom;
 }
 
-size_t get_frame_bytes(NvDecOutputFormat format, size_t width, size_t height) {
-  return format == NvDecOutputFormat::NV12 ? width * (height + height / 2)
-                                           : 3 * width * height;
+size_t count_packets(const spdl::core::VideoPacketsPtr& packets) {
+  return packets ? packets->pkts.size() : 0;
 }
 } // namespace
+
+CUvideoparserPtr make_parser(
+    cudaVideoCodec codec,
+    unsigned int display_delay,
+    ParserContext* ctx) {
+  CUVIDPARSERPARAMS params{
+      .CodecType = codec,
+      .ulMaxNumDecodeSurfaces = 1,
+      .ulClockRate = 1,
+      .ulMaxDisplayDelay = display_delay,
+      .pUserData = ctx,
+      .pfnSequenceCallback = on_sequence,
+      .pfnDecodePicture = on_decode,
+      .pfnDisplayPicture = on_display,
+      .pfnGetOperatingPoint = on_operating_point,
+  };
+  CUvideoparser parser;
+  {
+    TRACE_EVENT("nvdec", "cuvidCreateVideoParser");
+    CHECK_CU(
+        cuvidCreateVideoParser(&parser, &params), "Failed to create parser.");
+  }
+  return CUvideoparserPtr{parser};
+}
 
 Lane::Lane(
     DeviceState& device,
@@ -193,7 +216,7 @@ void Lane::run() {
     retire_(std::move(job));
   }
   release_decoder();
-  mapped_.release();
+  own_mapped_.release();
   parsers_.clear();
   if (stream_) {
     if (auto status = cuStreamDestroy(stream_); status != CUDA_SUCCESS) {
@@ -205,6 +228,10 @@ void Lane::run() {
 }
 
 void Lane::process(const DecodeJobPtr& job) {
+  if (job->chunk) {
+    process_chunk(job);
+    return;
+  }
   TRACE_EVENT("nvdec", "Lane::process");
   job_ = job.get();
   num_frames_ = 0;
@@ -261,7 +288,7 @@ void Lane::decode(DecodeJob& job) {
   eos.flags = CUVID_PKT_ENDOFSTREAM;
   parse(eos);
   // Wait for the last copies (normally done already) and return the surfaces.
-  mapped_.unmap_all();
+  mapped_->unmap_all();
 
   if (const auto& indices = job.frame_indices; next_index_ < indices.size()) {
     SPDL_FAIL(
@@ -346,6 +373,160 @@ void Lane::plan_skip(const DecodeJob& job) {
   skip_ = true;
 }
 
+void Lane::process_chunk(const DecodeJobPtr& job) {
+  TRACE_EVENT("nvdec", "Lane::process_chunk");
+  auto& chunk = *job->chunk;
+  auto& stream = *chunk.stream;
+  if (chunk.rejected) {
+    // The chunk, and the ones after it, fail with this error.
+    ++counters_.failed;
+    stream.fail(chunk.rejected);
+  }
+  if (auto failed = stream.error()) {
+    // The stream failed earlier: return its decoder, and fail the chunk.
+    release_stream(stream);
+    chunk.future.set_error(failed);
+  } else {
+    job_ = job.get();
+    chunk_stream_ = &stream;
+    num_frames_ = 0;
+    try {
+      decode_chunk(*job, chunk);
+      counters_.frames += (int64_t)num_frames_;
+    } catch (...) {
+      auto error = std::current_exception();
+      abort_chunk(stream);
+      ++counters_.failed;
+      if (is_unsupported(error)) {
+        ++counters_.unsupported;
+      }
+      stream.fail(error);
+      chunk.future.set_error(error);
+    }
+    job_ = nullptr;
+    chunk_stream_ = nullptr;
+    parser_ = nullptr;
+  }
+  job->packets.reset();
+  stream.chunk_done(queue_);
+}
+
+void Lane::decode_chunk(DecodeJob& job, StreamChunk& chunk) {
+  auto& stream = *chunk.stream;
+  stream.ctx.lane = this;
+  if (!stream.parser.parser) {
+    ScopedTimer setup{counters_.setup_ns};
+    stream.parser.parser =
+        make_parser(stream.codec, frames_in_flight_, &stream.ctx);
+  }
+  parser_ = &stream.parser;
+  decoder_ = std::exchange(stream.decoder, std::nullopt);
+  if (!stream.mapped) {
+    stream.mapped = std::make_unique<MappedFrames>();
+  }
+  mapped_ = stream.mapped.get();
+  window_ = std::nullopt;
+  window_index_ = 0;
+  next_index_ = 0;
+  callback_error_ = nullptr;
+  staged_.clear();
+  // The frames held back from earlier chunks: at most the decoder's decode
+  // surfaces, whatever the counts say.
+  const int64_t held = std::clamp<int64_t>(
+      stream.decoded - stream.displayed,
+      0,
+      decoder_ ? (int64_t)decoder_->info.ulNumDecodeSurfaces : 0);
+  chunk_bound_ = (size_t)held + count_packets(job.packets) + 1;
+  if (job.packets) {
+    if (stream.time_base.num == 0) {
+      stream.time_base = job.packets->time_base;
+    }
+    for (auto pkt : job.packets->pkts.iter_data()) {
+      parse(
+          CUVIDSOURCEDATAPACKET{
+              .flags = CUVID_PKT_TIMESTAMP | CUVID_PKT_ENDOFPICTURE,
+              .payload_size = static_cast<unsigned long>(pkt.size),
+              .payload = pkt.data,
+              .timestamp = pkt.pts});
+    }
+  }
+  if (chunk.flush) {
+    CUVIDSOURCEDATAPACKET eos{};
+    eos.flags = CUVID_PKT_ENDOFSTREAM;
+    parse(eos);
+  }
+  // The frames stay mapped for the next chunk, and the pictures the parser
+  // still holds stay in the decoder's decode surfaces.
+  auto ready = std::make_shared<ReadyEvent>(device_.device_index());
+  ready->record(stream_);
+  auto outputs = std::make_shared<StreamOutputs>(
+      stream.config, std::move(ready), std::exchange(staged_, {}));
+  if (chunk.flush) {
+    release_decoder();
+    stream.parser = ParserState{};
+  } else {
+    stream.decoder = std::exchange(decoder_, std::nullopt);
+  }
+  mapped_ = &own_mapped_;
+  stream.ctx.lane = nullptr;
+  chunk.future.set_result(std::move(outputs));
+}
+
+void Lane::release_stream(StreamState& stream) noexcept {
+  if (!stream.decoder) {
+    return;
+  }
+  decoder_ = std::exchange(stream.decoder, std::nullopt);
+  mapped_ = stream.mapped ? stream.mapped.get() : &own_mapped_;
+  release_decoder();
+  mapped_ = &own_mapped_;
+  stream.parser = ParserState{};
+}
+
+void Lane::abort_chunk(StreamState& stream) noexcept {
+  abort_clip();
+  // The outputs may still be written on the device; free them after.
+  for (auto& out : staged_) {
+    free_staged(out, stream_);
+  }
+  staged_.clear();
+  (void)cuStreamSynchronize(stream_);
+  // The stream has failed, so its parser is not used again.
+  stream.parser = ParserState{};
+  mapped_ = &own_mapped_;
+  stream.ctx.lane = nullptr;
+}
+
+uint8_t* Lane::next_stream_slot(size_t width, size_t height, int64_t pts) {
+  auto* out = staged_.empty() ? nullptr : &staged_.back();
+  if (!out || out->frames == out->capacity || out->width != width ||
+      out->height != height) {
+    const size_t max_frames = chunk_stream_->max_frames;
+    // At most the frames the chunk can still output.
+    const size_t remaining =
+        (std::max)(chunk_bound_ - (std::min)(chunk_bound_, num_frames_),
+                   size_t{1});
+    StagedOutput next{
+        .capacity = max_frames ? (std::min)(max_frames, remaining) : remaining,
+        .width = width,
+        .height = height,
+        .format = job_->format,
+        .time_base = chunk_stream_->time_base};
+    CHECK_CU(
+        cuMemAllocAsync(
+            &next.data, next.capacity * next.frame_bytes(), stream_),
+        "Failed to allocate the staging memory of a stream output.");
+    staged_.push_back(next);
+    out = &staged_.back();
+  }
+  // NOLINTNEXTLINE(performance-no-int-to-ptr)
+  auto* base = reinterpret_cast<uint8_t*>(out->data);
+  auto* dst = base + out->frames * out->frame_bytes();
+  ++out->frames;
+  out->pts.push_back(pts);
+  return dst;
+}
+
 void Lane::parse(const CUVIDSOURCEDATAPACKET& packet) {
   TRACE_EVENT("nvdec", "cuvidParseVideoData");
   auto status = cuvidParseVideoData(
@@ -372,14 +553,14 @@ void Lane::abort_clip() noexcept {
 void Lane::release_decoder() noexcept {
   bool unmapped = true;
   try {
-    mapped_.unmap_all();
+    mapped_->unmap_all();
   } catch (const std::exception& e) {
     SPDL_LOG(WARNING)
         << "Failed to unmap NVDEC frames. The decoder is destroyed "
         << "instead of reused: " << e.what();
     // Frames may still be mapped on the decoder, so no other lane may lease
     // it. Destroying it releases the mappings.
-    mapped_.abandon();
+    mapped_->abandon();
     unmapped = false;
   }
   if (decoder_) {
@@ -398,28 +579,13 @@ void Lane::release_decoder() noexcept {
   }
 }
 
-Lane::Parser& Lane::get_parser(cudaVideoCodec codec) {
+ParserState& Lane::get_parser(cudaVideoCodec codec) {
   if (auto it = parsers_.find(codec); it != parsers_.end()) {
     return it->second;
   }
-  CUVIDPARSERPARAMS params{
-      .CodecType = codec,
-      .ulMaxNumDecodeSurfaces = 1,
-      .ulClockRate = 1,
-      .ulMaxDisplayDelay = frames_in_flight_,
-      .pUserData = this,
-      .pfnSequenceCallback = on_sequence,
-      .pfnDecodePicture = on_decode,
-      .pfnDisplayPicture = on_display,
-      .pfnGetOperatingPoint = on_operating_point,
-  };
-  CUvideoparser parser;
-  {
-    TRACE_EVENT("nvdec", "cuvidCreateVideoParser");
-    CHECK_CU(
-        cuvidCreateVideoParser(&parser, &params), "Failed to create parser.");
-  }
-  return parsers_[codec] = Parser{CUvideoparserPtr{parser}, 1, std::nullopt};
+  auto& state = parsers_[codec];
+  state.parser = make_parser(codec, frames_in_flight_, &ctx_);
+  return state;
 }
 
 int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
@@ -460,7 +626,7 @@ int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
   // with.
   next.ulNumDecodeSurfaces = decoder_->info.ulNumDecodeSurfaces;
   if (needs_reconfigure(decoder_->info, next)) {
-    mapped_.unmap_all();
+    mapped_->unmap_all();
     reconfigure_decoder(decoder_->decoder.get(), next);
     decoder_->maps_since_reconfigure = 0;
   }
@@ -490,7 +656,8 @@ int Lane::handle_decode_picture(CUVIDPICPARAMS* params) {
                    parser_->num_decode_surfaces));
     handle_video_sequence(&fmt, /*from_parser=*/false);
   }
-  if (const auto idx = (size_t)params->CurrPicIdx; idx < surface_pts_.size()) {
+  if (const auto idx = (size_t)params->CurrPicIdx;
+      !chunk_stream_ && idx < surface_pts_.size()) {
     const bool skip = skip_ && !params->ref_pic_flag &&
         !std::binary_search(
                           output_pts_.begin(), output_pts_.end(), current_pts_);
@@ -508,13 +675,21 @@ int Lane::handle_decode_picture(CUVIDPICPARAMS* params) {
       cuvidDecodePicture(
           static_cast<CUvideodecoder>(decoder_->decoder.get()), params),
       "Failed to decode picture.");
+  // A frame coded as two fields is decoded in two calls; count it once.
+  if (chunk_stream_ && (!params->field_pic_flag || params->second_field)) {
+    ++chunk_stream_->decoded;
+  }
   return 1;
 }
 
 int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   TRACE_EVENT("nvdec", "Lane::handle_display_picture");
+  if (chunk_stream_) {
+    ++chunk_stream_->displayed;
+  }
   bool skipped = false;
-  if (const auto idx = (size_t)info->picture_index; idx < surface_pts_.size()) {
+  if (const auto idx = (size_t)info->picture_index;
+      !chunk_stream_ && idx < surface_pts_.size()) {
     if (surface_pts_[idx] != info->timestamp) {
       // The picture did not come from the packet it was matched to, so pts do
       // not identify pictures in this clip: decode everything from here on.
@@ -542,7 +717,7 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
         "A picture that was not decoded is output. The packets' timestamps "
         "do not identify their pictures.");
   }
-  if (num_frames_ >= job_->max_frames) {
+  if (!chunk_stream_ && num_frames_ >= job_->max_frames) {
     SPDL_FAIL(
         core::detail::format(
             "The stream produced more frames than its {} packets in the time "
@@ -551,7 +726,7 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   }
   const auto& di = decoder_->info;
   const size_t width = di.ulTargetWidth, height = di.ulTargetHeight;
-  if (width != job_->width || height != job_->height) {
+  if (!chunk_stream_ && (width != job_->width || height != job_->height)) {
     SPDL_FAIL(
         core::detail::format(
             "The decoded frame size ({}x{}) differs from the size reported by "
@@ -570,21 +745,26 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   unsigned int pitch = 0;
   // Mapping waits for the engine to finish the picture, after waiting for the
   // copies of older frames if `frames_in_flight` frames are mapped.
-  const int64_t copy_wait0 = mapped_.copy_wait_ns();
+  const int64_t copy_wait0 = mapped_->copy_wait_ns();
   const int64_t t0 = steady_now_ns();
-  const CUdeviceptr frame = mapped_.map(
+  const CUdeviceptr frame = mapped_->map(
       static_cast<CUvideodecoder>(decoder_->decoder.get()),
       info->picture_index,
       &proc,
       &pitch,
       frames_in_flight_);
-  const int64_t copy_wait = mapped_.copy_wait_ns() - copy_wait0;
+  const int64_t copy_wait = mapped_->copy_wait_ns() - copy_wait0;
   counters_.copy_wait_ns += copy_wait;
   counters_.sync_ns += steady_now_ns() - t0 - copy_wait;
-  auto* dst = static_cast<uint8_t*>(job_->output->data()) +
-      num_frames_ * get_frame_bytes(job_->format, width, height);
-  frame_pts_.push_back(info->timestamp);
   try {
+    uint8_t* dst = nullptr;
+    if (chunk_stream_) {
+      dst = next_stream_slot(width, height, info->timestamp);
+    } else {
+      dst = static_cast<uint8_t*>(job_->output->data()) +
+          num_frames_ * get_frame_bytes(job_->format, width, height);
+      frame_pts_.push_back(info->timestamp);
+    }
     write_frame(
         stream_,
         job_->format,
@@ -594,10 +774,10 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
         width,
         height);
   } catch (...) {
-    mapped_.unmap_now(frame, stream_);
+    mapped_->unmap_now(frame, stream_);
     throw;
   }
-  mapped_.release_after(frame, stream_);
+  mapped_->release_after(frame, stream_);
   if (decoder_->maps_since_reconfigure != SIZE_MAX) {
     ++decoder_->maps_since_reconfigure;
   }

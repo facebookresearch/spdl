@@ -41,6 +41,7 @@ if (SPDL_USE_NVCODEC)
     nvdec/detail/decoder_pool.cpp
     nvdec/detail/job.cpp
     nvdec/detail/lane.cpp
+    nvdec/detail/stream.cpp
     nvdec/detail/utils.cpp
     nvdec/detail/wrapper.cpp
     )

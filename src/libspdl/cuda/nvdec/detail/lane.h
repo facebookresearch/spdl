@@ -12,6 +12,7 @@
 
 #include "libspdl/cuda/nvdec/detail/decoder_pool.h"
 #include "libspdl/cuda/nvdec/detail/job.h"
+#include "libspdl/cuda/nvdec/detail/stream.h"
 #include "libspdl/cuda/nvdec/detail/wrapper.h"
 
 #include <cuda.h>
@@ -48,11 +49,13 @@ struct LaneCounters {
 
 int64_t steady_now_ns();
 
-// A worker thread decoding one clip at a time.
+// A worker thread decoding one clip, or one chunk of a stream, at a time.
 //
 // It owns a CUDA stream, one parser per codec and the ring of mapped frames,
-// and leases decoders from the shared pool for the duration of a clip. It
-// never touches Python objects, so it never needs the GIL.
+// and leases decoders from the shared pool for the duration of a clip. A
+// stream keeps its own parser and decoder across chunks, which the lane uses
+// while it decodes a chunk. It never touches Python objects, so it never needs
+// the GIL.
 class Lane {
   DeviceState& device_;
   DecoderPool& pool_;
@@ -67,19 +70,14 @@ class Lane {
   // When the lane started waiting for a job (steady clock), or 0 while busy.
   std::atomic<int64_t> idle_since_ns_{0};
 
-  struct Parser {
-    CUvideoparserPtr parser;
-    // The number of decode surfaces the parser was last told to use.
-    unsigned long num_decode_surfaces = 1;
-    // The last sequence the parser reported. A parser may not report an
-    // unchanged sequence again in the next clip.
-    std::optional<CUVIDEOFORMAT> format;
-  };
-  std::map<cudaVideoCodec, Parser> parsers_;
-  Parser* parser_ = nullptr;
+  ParserContext ctx_{this};
+  std::map<cudaVideoCodec, ParserState> parsers_;
+  ParserState* parser_ = nullptr;
 
   std::optional<PooledDecoder> decoder_;
-  MappedFrames mapped_;
+  // The frames mapped by clips; a stream chunk uses the stream's instead.
+  MappedFrames own_mapped_;
+  MappedFrames* mapped_ = &own_mapped_;
 
   // State of the clip being decoded.
   DecodeJob* job_ = nullptr;
@@ -106,6 +104,13 @@ class Lane {
   std::vector<uint8_t> surface_skipped_;
   std::exception_ptr callback_error_;
 
+  // State of the stream chunk being decoded.
+  StreamState* chunk_stream_ = nullptr;
+  std::vector<StagedOutput> staged_;
+  // The most frames the chunk can output: the pictures the decoder holds,
+  // plus one per packet.
+  size_t chunk_bound_ = 0;
+
   // Set once the lane's CUDA setup succeeded or failed.
   std::promise<void> started_;
   std::future<void> started_future_{started_.get_future()};
@@ -117,10 +122,19 @@ class Lane {
   void process(const DecodeJobPtr& job);
   void decode(DecodeJob& job);
   void plan_skip(const DecodeJob& job);
+  void process_chunk(const DecodeJobPtr& job);
+  void decode_chunk(DecodeJob& job, StreamChunk& chunk);
+  void abort_chunk(StreamState& stream) noexcept;
+  // Return the decoder of a failed stream to the pool, after unmapping its
+  // frames.
+  void release_stream(StreamState& stream) noexcept;
+  // Where the next frame of the chunk goes; opens a new output when the
+  // current one is full or the frame size changed.
+  uint8_t* next_stream_slot(size_t width, size_t height, int64_t pts);
   void abort_clip() noexcept;
   void release_decoder() noexcept;
   void parse(const CUVIDSOURCEDATAPACKET& packet);
-  Parser& get_parser(cudaVideoCodec codec);
+  ParserState& get_parser(cudaVideoCodec codec);
 
  public:
   Lane(
