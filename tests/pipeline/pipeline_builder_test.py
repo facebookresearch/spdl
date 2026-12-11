@@ -3172,17 +3172,23 @@ class TestHoistProcessPools(unittest.TestCase):
     def test_worker_pool_cleans_up_on_partial_start_failure(self) -> None:
         """If a worker fails to start partway, already-started workers are torn down."""
         real_ctx = mp.get_context()
+        created: list[Process] = []
         started: list[Process] = []
 
         class _FlakyCtx:
-            """Wraps a real context but fails the second ``Process.start`` call."""
+            """Wraps a real context but fails to start the second process."""
 
             def Queue(self, *args: Any, **kwargs: Any) -> object:
                 return real_ctx.Queue(*args, **kwargs)
 
+            def get_start_method(self) -> str:
+                return real_ctx.get_start_method()
+
             # pyrefly: ignore [not-a-type]
             def Process(self, *args: Any, **kwargs: Any) -> Process:
                 proc = real_ctx.Process(*args, **kwargs)
+                index = len(created)
+                created.append(proc)
 
                 # Proxy the process rather than monkeypatching ``proc.start``: under the
                 # forkserver start method ``start()`` pickles the ``Process`` object, and a
@@ -3190,7 +3196,7 @@ class TestHoistProcessPools(unittest.TestCase):
                 # stays clean (only it is ever started); the proxy enforces the failure.
                 class _Proxy:
                     def start(self_inner) -> None:
-                        if len(started) >= 1:
+                        if index == 1:
                             raise OSError("cannot allocate worker")
                         proc.start()
                         started.append(proc)
@@ -3202,8 +3208,10 @@ class TestHoistProcessPools(unittest.TestCase):
 
         with self.assertRaises(OSError):
             _WorkerPool(cast(mp.context.BaseContext, _FlakyCtx()), 3, None, ())
-        # The worker that did start is not left running with no owner.
-        self.assertEqual(len(started), 1)
+        # Workers that did start (the first, and the third unless processes are
+        # started one after another) are not left running with no owner.
+        self.assertIsNone(created[1].pid)
+        self.assertGreaterEqual(len(started), 1)
         for proc in started:
             self.assertFalse(proc.is_alive())
 
