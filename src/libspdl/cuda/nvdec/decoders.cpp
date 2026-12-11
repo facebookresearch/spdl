@@ -18,6 +18,7 @@
 #include "libspdl/cuda/nvdec/detail/decoder_pool.h"
 #include "libspdl/cuda/nvdec/detail/job.h"
 #include "libspdl/cuda/nvdec/detail/lane.h"
+#include "libspdl/cuda/nvdec/detail/stream.h"
 #include "libspdl/cuda/nvdec/detail/utils.h"
 
 #include <charconv>
@@ -154,16 +155,9 @@ size_t count_frames(const spdl::core::VideoPackets& packets) {
   return ret;
 }
 
-// Check what can be checked before decoding. Throws for streams that cannot
-// be decoded.
-void check_packets(const spdl::core::VideoPackets& packets) {
-  if (!packets.codec) {
-    throw std::invalid_argument(
-        "The packets must have codec information. Packets from streaming "
-        "demuxing do not have it.");
-  }
-  const auto id = packets.codec->get_codec_id();
-  switch (id) {
+// Throws for codecs NVDEC cannot decode.
+void check_codec(const spdl::core::VideoCodec& codec) {
+  switch (codec.get_codec_id()) {
     case spdl::core::CodecID::MPEG1VIDEO:
     case spdl::core::CodecID::MPEG2VIDEO:
     case spdl::core::CodecID::WMV3:
@@ -180,8 +174,15 @@ void check_packets(const spdl::core::VideoPackets& packets) {
       throw NvDecUnsupportedStreamError(
           core::detail::format(
               "NVDEC decoding of codec \"{}\" is not supported.",
-              packets.codec->get_name()));
+              codec.get_name()));
   }
+}
+
+// H.264 and HEVC packets must be in Annex B format.
+void check_annex_b(
+    const spdl::core::VideoPackets& packets,
+    spdl::core::CodecID id,
+    const std::string& codec_name) {
   if (id != spdl::core::CodecID::H264 && id != spdl::core::CodecID::HEVC) {
     return;
   }
@@ -198,16 +199,21 @@ void check_packets(const spdl::core::VideoPackets& packets) {
         core::detail::format(
             "The {0} packets are not in Annex B format. Demux them with "
             "`bsf=\"{0}_mp4toannexb\"`.",
-            packets.codec->get_name()));
+            codec_name));
   }
 }
 
-std::vector<size_t>
-get_shape(NvDecOutputFormat format, size_t n, size_t w, size_t h) {
-  if (format == NvDecOutputFormat::NV12) {
-    return {n, h + h / 2, w};
+// Check what can be checked before decoding. Throws for streams that cannot
+// be decoded.
+void check_packets(const spdl::core::VideoPackets& packets) {
+  if (!packets.codec) {
+    throw std::invalid_argument(
+        "The packets must have codec information. Packets from streaming "
+        "demuxing do not have it.");
   }
-  return {n, 3, h, w};
+  check_codec(*packets.codec);
+  check_annex_b(
+      packets, packets.codec->get_codec_id(), packets.codec->get_name());
 }
 
 // The bit depth of a pixel format name, minus 8, if NVDEC supports it (8, 10
@@ -261,8 +267,10 @@ std::optional<std::pair<cudaVideoChromaFormat, unsigned int>> parse_pix_fmt(
 // CudaDecodersImpl
 ////////////////////////////////////////////////////////////////////////////////
 
-class CudaDecodersImpl {
+class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
   const CUDAConfig config_;
+  // The same, for the streams (see `StreamState::config`).
+  const std::shared_ptr<const CUDAConfig> shared_config_;
   const CudaDecodersOptions options_;
 
   std::mutex start_mutex_;
@@ -280,6 +288,8 @@ class CudaDecodersImpl {
   LaneCounters counters_;
   std::vector<std::unique_ptr<Lane>> lanes_;
   int engines_ = 0;
+  // Open streams, whose decoders are taken back at shutdown.
+  std::vector<std::weak_ptr<StreamState>> streams_;
 
   // Jobs finished by lanes. Released by caller threads (or, after a
   // background shutdown, by the shutdown thread), so that a lane never drops
@@ -302,16 +312,25 @@ class CudaDecodersImpl {
     std::unique_ptr<Destroyer> destroyer;
     std::unique_ptr<DecoderPool> pool;
     std::vector<std::unique_ptr<Lane>> lanes;
+    std::vector<std::weak_ptr<StreamState>> streams;
 
     Resources() = default;
     Resources(const Resources&) = delete;
     Resources& operator=(const Resources&) = delete;
     Resources(Resources&&) = default;
     Resources& operator=(Resources&&) = default;
-    // Joins the lanes (the job queue must be closed), then hands the idle
-    // decoders to the destroyer and waits for it.
+    // Joins the lanes (the job queue must be closed), takes the decoders of
+    // the open streams back, then hands the idle decoders to the destroyer
+    // and waits for it.
     ~Resources() {
       lanes.clear();
+      for (const auto& weak : streams) {
+        if (auto stream = weak.lock()) {
+          if (auto decoder = stream->reclaim(); decoder && pool) {
+            pool->release(std::move(*decoder));
+          }
+        }
+      }
       if (pool) {
         pool->clear();
       }
@@ -324,6 +343,7 @@ class CudaDecodersImpl {
     r.destroyer = std::move(destroyer_);
     r.pool = std::move(pool_);
     r.lanes.swap(lanes_);
+    r.streams.swap(streams_);
     return r;
   }
 
@@ -334,7 +354,9 @@ class CudaDecodersImpl {
 
  public:
   CudaDecodersImpl(const CUDAConfig& config, const CudaDecodersOptions& options)
-      : config_(config), options_(options) {
+      : config_(config),
+        shared_config_(std::make_shared<const CUDAConfig>(config)),
+        options_(options) {
     if (options_.frames_in_flight == 0) {
       throw std::invalid_argument("`frames_in_flight` must be positive.");
     }
@@ -467,8 +489,8 @@ class CudaDecodersImpl {
     job->crop = options.crop;
     job->scale_width = options.scale_width;
     job->scale_height = options.scale_height;
-    job->output =
-        cuda_buffer(get_shape(format, max_frames, width, height), config_);
+    job->output = cuda_buffer(
+        get_output_shape(format, max_frames, width, height), config_);
     {
       CUDAContextPushGuard guard{config_.device_index};
       job->alloc_event = std::make_shared<ReadyEvent>(config_.device_index);
@@ -479,6 +501,82 @@ class CudaDecodersImpl {
       throw std::runtime_error("The decoders have been shut down.");
     }
     return future;
+  }
+
+  std::shared_ptr<StreamState> open_stream(
+      const spdl::core::VideoCodec& codec,
+      const CudaStreamOptions& options) {
+    release_retired();
+    start();
+    check_codec(codec);
+    CudaDecodeOptions clip_options{
+        .format = options.format,
+        .crop = options.crop,
+        .scale_width = options.scale_width,
+        .scale_height = options.scale_height};
+    check_crop_and_scale(clip_options, codec.get_width(), codec.get_height());
+    auto stream = std::make_shared<StreamState>(
+        codec.get_codec_id(),
+        codec.get_name(),
+        options,
+        shared_config_,
+        [weak = weak_from_this()](PooledDecoder decoder) {
+          if (auto impl = weak.lock()) {
+            impl->give_back(std::move(decoder));
+          }
+        });
+    std::lock_guard<std::mutex> lock{start_mutex_};
+    if (shut_down_) {
+      throw std::runtime_error("The decoders have been shut down.");
+    }
+    std::erase_if(streams_, [](const auto& w) { return w.expired(); });
+    streams_.push_back(stream);
+    return stream;
+  }
+
+  CudaStreamFuture push_chunk(
+      const std::shared_ptr<StreamState>& stream,
+      spdl::core::VideoPacketsPtr packets,
+      std::optional<spdl::core::CompletionQueue> queue,
+      bool flush) {
+    release_retired();
+    std::exception_ptr rejected;
+    if (packets) {
+      try {
+        // Packets of streaming demuxing carry no codec; use the stream's.
+        check_annex_b(*packets, stream->codec_id, stream->codec_name);
+      } catch (...) {
+        rejected = std::current_exception();
+      }
+    }
+    auto job = std::make_shared<DecodeJob>(
+        std::move(packets),
+        stream->format,
+        config_.stream,
+        0,
+        0,
+        0,
+        std::nullopt);
+    job->crop = stream->crop;
+    job->scale_width = stream->scale_width;
+    job->scale_height = stream->scale_height;
+    job->chunk = std::make_shared<StreamChunk>(stream, std::move(queue), flush);
+    job->chunk->rejected = rejected;
+    auto future = job->chunk->future;
+    stream->submit(std::move(job), queue_);
+    return future;
+  }
+
+  // A decoder of a stream destroyed before it was flushed.
+  void give_back(PooledDecoder decoder) {
+    std::lock_guard<std::mutex> lock{start_mutex_};
+    if (pool_) {
+      pool_->release(std::move(decoder));
+      return;
+    }
+    // Shutting down: the pool is gone, destroy it here.
+    CUDAContextPushGuard guard{config_.device_index};
+    PooledDecoder discarded = std::move(decoder);
   }
 
   bool supports(const spdl::core::VideoCodec& codec) {
@@ -593,6 +691,10 @@ class CudaDecodersImpl {
 
 } // namespace detail
 
+std::vector<CUDABuffer> get_frames(const CudaStreamFuture& future) {
+  return future.get()->take();
+}
+
 CUDABuffer get_frames(const CudaFuture& future) {
   auto buffer = future.get();
   if (buffer.get_cuda_stream() == detail::kPerThreadDefaultStream) {
@@ -634,6 +736,38 @@ CUDABuffer CudaDecoders::decode(
     spdl::core::VideoPacketsPtr packets,
     CudaDecodeOptions options) {
   return get_frames(decode_future(std::move(packets), std::move(options)));
+}
+
+CudaStream CudaDecoders::open_stream(
+    const spdl::core::VideoCodec& codec,
+    CudaStreamOptions options) {
+  return CudaStream{impl_->open_stream(codec, options), impl_};
+}
+
+CudaStream::CudaStream(
+    std::shared_ptr<detail::StreamState> state,
+    std::shared_ptr<detail::CudaDecodersImpl> impl)
+    : state_(std::move(state)), impl_(std::move(impl)) {}
+
+CudaStreamFuture CudaStream::push(
+    spdl::core::VideoPacketsPtr packets,
+    const spdl::core::CompletionQueue* queue) {
+  if (!packets) {
+    throw std::invalid_argument("The packets must not be None.");
+  }
+  return impl_->push_chunk(
+      state_,
+      std::move(packets),
+      queue ? std::optional{*queue} : std::nullopt,
+      /*flush=*/false);
+}
+
+CudaStreamFuture CudaStream::flush(const spdl::core::CompletionQueue* queue) {
+  return impl_->push_chunk(
+      state_,
+      nullptr,
+      queue ? std::optional{*queue} : std::nullopt,
+      /*flush=*/true);
 }
 
 bool CudaDecoders::supports(const spdl::core::VideoCodec& codec) {

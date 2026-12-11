@@ -28,7 +28,18 @@
 
 namespace spdl::cuda::detail {
 
-// One submitted clip.
+struct StreamChunk;
+
+// The size of one output frame in `format`, and the shape of `num_frames`
+// frames: `[N, H*3/2, W]` for NV12, `[N, 3, H, W]` for RGB and BGR.
+size_t get_frame_bytes(NvDecOutputFormat format, size_t width, size_t height);
+std::vector<size_t> get_output_shape(
+    NvDecOutputFormat format,
+    size_t num_frames,
+    size_t width,
+    size_t height);
+
+// One submitted clip, or one chunk of a stream (`chunk`).
 //
 // Its future is completed by a lane thread in C++ only, so lanes never need
 // the Python GIL. Waiters, and the event loop reading a completion queue,
@@ -59,6 +70,9 @@ struct DecodeJob {
   int scale_height = -1;
   // When the job entered the queue of the lanes.
   std::chrono::steady_clock::time_point queued_at{};
+  // Set for a chunk of a stream, whose result is the chunk's future instead
+  // of `future`.
+  std::shared_ptr<StreamChunk> chunk;
 
   DecodeJob(
       spdl::core::VideoPacketsPtr packets,
