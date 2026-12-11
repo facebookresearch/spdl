@@ -192,6 +192,74 @@ decodes it.
 
 .. image:: ../../_static/data/example_benchmark_video_training_mi300x.png
 
+**Hybrid decoding** (``--hybrid``)
+
+With ``cuda_decoders`` or ``rocm_decoders`` and frame selection, a
+:py:meth:`~spdl.pipeline.PipelineBuilder.path_variants` stage in the loader
+subprocess sends each clip either to the GPU decoders or to FFmpeg on a CPU
+thread pool, which decodes only the sampled frames and the pictures they
+reference (:py:func:`spdl.io.sample_decode_video`) to NV12.
+With ``--hybrid dispatch`` (work-conserving), a clip goes to the GPU path while
+fewer than ``--hybrid-gpu-budget`` clips are in flight on it, else to the CPU
+path while fewer than ``--cpu-decode-threads`` are, else it waits for the first
+free slot; the CPU share follows from the speeds of the two decoders.
+``--hybrid fraction`` sends a fixed ``--cpu-decode-share`` instead. The CPU
+path's frames are converted with the GPU decoders' conversion and the same
+post-processing, so both paths give bit-identical clips (H.264 decoding is
+exact). With ``--gpu-decode-in-subprocess`` the loader subprocess finishes the
+CPU path's clips on the GPU; otherwise (``rocm_decoders``) it sends the NV12
+frames to the trainer process, which uploads and finishes them.
+
+With ``--gpu-decode-in-subprocess`` both decoders run in the loader
+subprocess, and only finished clips cross to the trainer, as CUDA IPC handles:
+
+.. image:: ../../_static/data/example_benchmark_video_training_hybrid_subprocess.png
+
+Otherwise the GPU decoders run in the trainer process. The GPU path sends
+encoded packets to it, the CPU path sends NV12 frames (about 5.5 MB per clip at
+360p and 22 MB at 720p), and a shared counter tracks the clips in flight on
+the GPU path:
+
+.. image:: ../../_static/data/example_benchmark_video_training_hybrid_trainer.png
+
+VideoMAE ViT-B/16, Kinetics-400 clips read from remote storage in the job's
+region, 3 runs per arm in one job per host (samples/s):
+
+.. code-block:: text
+
+   8x H100 (model only: 1,397)
+     cuda_decoders, frame selection, loader subprocess    830 ± 85
+     cpu, 64 threads/rank, sample_decode_video            440 ± 3
+     hybrid dispatch, 24 CPU threads/rank                 932 ± 9   (38% on CPU)
+
+   8x MI300X (model only: 1,571)
+     rocm_decoders, frame selection (16 lanes, 48 thr.)   616 ± 10
+     cpu, 160 threads/rank, sample_decode_video         1,027 ± 4
+     hybrid fraction 0.7, 96 CPU threads/rank           1,157 ± 8
+     hybrid dispatch, 96 CPU threads/rank               1,026 ± 5   (51% on CPU)
+
+8x MI300X, the clips on local disk, 4 runs per arm in one job (model only:
+1,570):
+
+.. code-block:: text
+
+   rocm_decoders, frame selection (16 lanes, 48 thr.)   601 ± 2
+   cpu, 160 threads/rank, sample_decode_video       1,066 ± 3
+   hybrid fraction 0.7, 96 CPU threads/rank           1,194 ± 14
+   hybrid dispatch, GPU budget 16, 96 CPU threads     1,229 ± 14  (64% on CPU)
+   hybrid dispatch, GPU budget 20, 128 CPU threads    1,236 ± 15  (63% on CPU)
+
+On H100 the training step, not the decoders, is the limit: the data wait is
+under 1%, but a step with its batch ready takes 153 ms against 92 ms for the
+model alone, because of the loader's GPU work on the same GPU. Decoding a part
+of the clips on the CPU shortens the step to 136 ms. On MI300X ``RocmDecoders``
+decodes in the trainer process, and each clip it decodes costs the trainer
+CPU time and step time. With the default GPU budget, dispatch keeps half of
+the clips on the GPU. With a budget near the number of lanes
+(``--hybrid-gpu-budget 16`` or ``20``), it settles at 63-64% on the CPU by
+itself and beats the hand-tuned 0.7 split on the same host (1,236 against
+1,194 samples/s), with no fraction to tune.
+
 **Measurement scopes**
 
 - ``samples_per_s``: training samples per second over the measured steps (all
@@ -248,6 +316,7 @@ __all__ = [
 ]
 
 import argparse
+import asyncio
 import contextlib
 import csv
 import ctypes
@@ -269,7 +338,7 @@ import threading
 import time
 from collections import defaultdict
 from collections.abc import Callable, Iterator, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 from functools import partial
@@ -282,6 +351,7 @@ import torch
 import torch.distributed as dist
 import torch.nn.functional as F
 from spdl.pipeline import PipelineBuilder
+from spdl.pipeline.defs import Pipe
 from spdl.source import DistributedRandomSampler
 from torch.nn.parallel import DistributedDataParallel as DDP
 
@@ -406,6 +476,35 @@ class BenchmarkConfig:
     the rank's GPU) instead of the trainer process; the clips are handed to the
     trainer with CUDA IPC. Not supported by ``rocm_decoders``, whose output
     must be used in the process that decodes it."""
+    cpu_select_frames: bool = False
+    """``cpu``: decode only the sampled frames and the pictures they reference
+    (:py:func:`spdl.io.sample_decode_video`)."""
+    hybrid: str = ""
+    """``cuda_decoders``, ``rocm_decoders`` (needs ``gpu_select_frames``):
+    decode part of the clips with FFmpeg on the CPU, the rest with the GPU
+    decoders. ``""``: off; ``"dispatch"``: work-conserving dispatch, each clip
+    goes to whichever decoder has a free slot (``hybrid_gpu_budget`` clips in
+    flight on the GPU path, ``cpu_decode_threads`` on the CPU path), so both
+    stay busy; ``"fraction"``: a fixed ``cpu_decode_share`` of the clips.
+    With ``gpu_decode_in_subprocess``, the loader subprocess uploads and
+    finishes the CPU-decoded clips (RGB); otherwise the trainer process does,
+    from NV12 frames sent by the loader subprocess."""
+    cpu_decode_share: float = 0.25
+    """``hybrid="fraction"``: the fraction of clips decoded on the CPU."""
+    cpu_decode_threads: int = 16
+    """Hybrid decoding: concurrent CPU decodes per rank."""
+    cpu_decode_processes: int = 0
+    """``hybrid="fraction"``: ``0`` decodes on threads of the loader
+    subprocess; otherwise on this many worker processes per rank
+    (``cpu_decode_threads`` is then ignored)."""
+    hybrid_gpu_budget: int = 0
+    """``hybrid="dispatch"``: clips in flight on the GPU path before a clip goes
+    to the CPU (``0``: ``num_decode_threads + num_demux_threads``, plus the
+    clips in transit to the trainer process when it decodes)."""
+    gpu_collate_in_subprocess: bool = False
+    """With ``gpu_decode_in_subprocess``: batch the clips in the loader
+    subprocess too, so that the trainer receives one tensor (one CUDA IPC
+    handle) per batch instead of one per clip."""
     block_pyav: bool = True
     """Make PyAV unimportable in the trainer and loader processes."""
     train_on_synthetic: bool = False
@@ -534,6 +633,19 @@ def _crop_box(clip: Clip, cfg: BenchmarkConfig) -> tuple[int, int]:
     return (h - cfg.height) // 2, (w - cfg.width) // 2
 
 
+def _selection(
+    timestamps: Sequence[float], clip: Clip, cfg: BenchmarkConfig
+) -> tuple[list[int], list[int]]:
+    """With frame selection: the frames to output (``frame_indices``, among the
+    frames of the clip's window) and the position of each sampled frame in
+    that output."""
+    n = sum(clip.start <= t < clip.end for t in timestamps)
+    idx = _frame_indices(max(n, 1), cfg.num_frames, cfg.frame_stride)
+    unique = sorted(set(idx))
+    pos = {i: p for p, i in enumerate(unique)}
+    return unique, [pos[i] for i in idx]
+
+
 def _select(
     frames: torch.Tensor, cfg: BenchmarkConfig, idx: list[int] | None = None
 ) -> torch.Tensor:
@@ -630,21 +742,48 @@ def _cpu_decode(
     packets = spdl.io.demux_video(data, timestamp=(clip.start, clip.end))
     if (codec := packets.codec) is None:
         raise ValueError(f"{clip.path}: no video stream")
-    # A pass-through filter keeps the frames' timestamps for the time window.
-    frames = spdl.io.decode_packets(packets, filter_desc="null")
-    frames = frames[_frame_indices(len(frames), cfg.num_frames, cfg.frame_stride)]
+    if cfg.cpu_select_frames:
+        unique, idx = _selection(packets.get_timestamps(), clip, cfg)
+        sampled = spdl.io.sample_decode_video(packets, unique, filter_desc=None)
+        selected: list[Any] = [sampled[i] for i in idx]
+    else:
+        # A pass-through filter keeps the frames' timestamps for the time window.
+        frames = spdl.io.decode_packets(packets, filter_desc="null")
+        idx = _frame_indices(len(frames), cfg.num_frames, cfg.frame_stride)
+        selected = [frames[idx]]
     h, w = _resize_size(clip, cfg)
     graph = spdl.io.FilterGraph(
         _CPU_FILTER.format(
             src=spdl.io.get_buffer_desc(codec), w=w, h=h, cw=cfg.width, ch=cfg.height
         )
     )
-    graph.add_frames(frames)
+    for frames in selected:
+        graph.add_frames(frames)
     graph.flush()
     if (out := graph.get_frames()) is None:
         raise ValueError(f"{clip.path}: no frames in the window")
     hwc = spdl.io.to_torch(spdl.io.convert_frames(out))  # [T, h, w, 3]
     return hwc.permute(3, 0, 1, 2).contiguous(), clip.label
+
+
+def _cpu_decode_nv12(
+    item: tuple[bytes, Clip], *, cfg: BenchmarkConfig
+) -> tuple[torch.Tensor, list[int], Clip]:
+    """Hybrid decoding, CPU path: decode the clip's window with FFmpeg and
+    return what the GPU decoders would decode with ``frame_indices``, as NV12:
+    ``[k, H*3/2, W]`` uint8, and the position of each sampled frame in it. As
+    the GPU decoders, it does not decode the pictures that are neither selected
+    nor referenced. H.264 decoding is exact, so the GPU's RGB conversion of
+    these frames (:py:class:`_CpuClipUpload`) matches the GPU decoders'
+    output."""
+    data, clip = item
+    packets = spdl.io.demux_video(data, timestamp=(clip.start, clip.end))
+    unique, idx = _selection(packets.get_timestamps(), clip, cfg)
+    frames = spdl.io.sample_decode_video(
+        packets, unique, filter_desc="format=pix_fmts=nv12"
+    )
+    nv12 = spdl.io.to_torch(spdl.io.convert_frames(frames))
+    return nv12.reshape(len(unique), -1, nv12.shape[-1]), idx, clip
 
 
 # ---------------------------------------------------------------------------
@@ -702,6 +841,8 @@ class _GpuDecoders:
         self.device = device
         self.side_stream = torch.cuda.Stream(device)
         self.decoders: Any = None
+        self.gpu_inflight: Any = None
+        self._cuda_cfg: Any = None
         self._fake: torch.Tensor | None = None
         self._kwargs: dict[str, Any] = {}
         self._finish: Callable[..., torch.Tensor] = _finish_nv12
@@ -728,10 +869,11 @@ class _GpuDecoders:
                 num_lanes=cfg.num_lanes,
             )
         else:
+            self._cuda_cfg = spdl.io.cuda_config(
+                device_index=device.index or 0, stream=stream, allocator=allocator
+            )
             decoders = spdl.io.cuda_decoders(
-                spdl.io.cuda_config(
-                    device_index=device.index or 0, stream=stream, allocator=allocator
-                ),
+                self._cuda_cfg,
                 frames_in_flight=cfg.frames_in_flight,
                 num_lanes=cfg.num_lanes,
             )
@@ -748,12 +890,8 @@ class _GpuDecoders:
         positions in the clip."""
         if not self.cfg.gpu_select_frames:
             return self._kwargs, None
-        start, end = clip.start, clip.end
-        n = sum(start <= t < end for t in packets.get_timestamps())
-        idx = _frame_indices(max(n, 1), self.cfg.num_frames, self.cfg.frame_stride)
-        unique = sorted(set(idx))
-        pos = {i: p for p, i in enumerate(unique)}
-        return {**self._kwargs, "frame_indices": unique}, [pos[i] for i in idx]
+        unique, idx = _selection(packets.get_timestamps(), clip, self.cfg)
+        return {**self._kwargs, "frame_indices": unique}, idx
 
     def _output(
         self, frames: Any, clip: Clip, idx: list[int] | None = None
@@ -789,6 +927,35 @@ class _GpuDecoders:
             return self._output(self._fake, clip)
         kwargs, idx = self._selection(packets, clip)
         return self._output(self.decoders.decode(packets, **kwargs), clip, idx)
+
+    def finish_cpu_clip(
+        self, item: tuple[torch.Tensor, list[int], Clip]
+    ) -> tuple[torch.Tensor, int]:
+        """Hybrid decoding in the trainer process: upload a clip decoded on the
+        CPU (NV12, :py:func:`_cpu_decode_nv12`) and finish it as the decoders'
+        output (RGB: with the decoders' conversion kernel; CUDA only)."""
+        nv12, idx, clip = item
+        if self.cfg.gpu_pix_fmt == "rgb":
+            buffer = spdl.io.transfer_buffer(nv12, device_config=self._cuda_cfg)
+            frames = torch.from_dlpack(
+                spdl.io.nv12_to_rgb(buffer, device_config=self._cuda_cfg)
+            )
+            return self._output(frames, clip, idx)
+        with torch.cuda.device(self.device), torch.cuda.stream(self.side_stream):
+            frames = nv12.pin_memory().to(self.device, non_blocking=True)
+        return self._output(frames, clip, idx)
+
+    def decode_hybrid(self, item: tuple[Any, ...]) -> tuple[torch.Tensor, int]:
+        """Decode packets, or finish a clip decoded on the CPU. A decoded clip
+        frees its slot of the dispatch router (``gpu_inflight``)."""
+        if len(item) == 3:
+            return self.finish_cpu_clip(item)
+        try:
+            return self.decode(item)
+        finally:
+            if self.gpu_inflight is not None:
+                with self.gpu_inflight.get_lock():
+                    self.gpu_inflight.value -= 1
 
     def stats(self) -> dict[str, int]:
         if self.decoders is None:
@@ -830,6 +997,138 @@ class _SubprocessDecode:
         return video, label
 
 
+class _CpuClipUpload:
+    """Hybrid decoding, CPU path in the loader subprocess: upload the NV12
+    frames to the rank's GPU, convert them to RGB with the GPU decoders' kernel
+    (:py:func:`spdl.io.nv12_to_rgb`, BT.709) and finish them as the GPU path
+    does (created on first use)."""
+
+    def __init__(self, cfg: BenchmarkConfig, device_index: int) -> None:
+        self.cfg = cfg
+        self.device_index = device_index
+        self.stream: torch.cuda.Stream | None = None
+        self.cuda_cfg: Any = None
+
+    def _init(self) -> None:
+        with _SUBPROCESS_INIT:
+            if self.stream is None:
+                torch.cuda.set_device(self.device_index)
+                stream = torch.cuda.Stream(torch.device(f"cuda:{self.device_index}"))
+                self.cuda_cfg = spdl.io.cuda_config(
+                    device_index=self.device_index,
+                    stream=stream.cuda_stream,
+                    allocator=(
+                        torch.cuda.caching_allocator_alloc,
+                        torch.cuda.caching_allocator_delete,
+                    ),
+                )
+                self.stream = stream
+
+    def __call__(
+        self, item: tuple[torch.Tensor, list[int], Clip]
+    ) -> tuple[torch.Tensor, int]:
+        if self.stream is None:
+            self._init()
+        assert self.stream is not None
+        nv12, idx, clip = item
+        buffer = spdl.io.transfer_buffer(nv12, device_config=self.cuda_cfg)
+        rgb = spdl.io.nv12_to_rgb(buffer, device_config=self.cuda_cfg)
+        with torch.cuda.device(self.device_index), torch.cuda.stream(self.stream):
+            video = _finish_rgb(torch.from_dlpack(rgb), self.cfg, clip, idx)
+        self.stream.synchronize()
+        return video, clip.label
+
+
+class _FractionRouter:
+    """Hybrid decoding: send ``share`` of the clips, evenly spread, to the CPU
+    path (1), the others to the GPU path (0)."""
+
+    def __init__(self, share: float) -> None:
+        self.share = share
+        self.n = 0
+
+    async def __call__(self, item: object) -> int:
+        self.n += 1
+        return int(self.n * self.share) - int((self.n - 1) * self.share)
+
+
+class _DispatchRouter:
+    """Hybrid decoding, work-conserving dispatch: each clip goes to whichever
+    decoder has a free slot. The GPU path (0) takes it while fewer than
+    ``gpu_budget`` clips are in flight on it, else the CPU path (1) while fewer
+    than ``cpu_budget`` are, else the router waits for the first slot to free
+    (checking every millisecond). The GPU preference only breaks ties: the CPU
+    share follows from the speeds of the two decoders.
+
+    A clip is in flight from routing until its path's decoder finishes it.
+    When the trainer process decodes the GPU path, ``gpu_inflight`` (a
+    ``multiprocessing.Value``) counts its clips across the two processes."""
+
+    def __init__(
+        self, gpu_budget: int, cpu_budget: int, gpu_inflight: Any = None
+    ) -> None:
+        self.budgets = (gpu_budget, cpu_budget)
+        self.gpu_inflight = gpu_inflight
+        self.inflight = [0, 0]
+        self._lock = threading.Lock()
+
+    def __getstate__(self) -> dict[str, Any]:
+        return {k: v for k, v in self.__dict__.items() if k != "_lock"}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self._lock = threading.Lock()
+
+    def _count(self, path: int) -> int:
+        if path == 0 and self.gpu_inflight is not None:
+            return self.gpu_inflight.value
+        return self.inflight[path]
+
+    def _add(self, path: int, n: int) -> None:
+        if path == 0 and self.gpu_inflight is not None:
+            with self.gpu_inflight.get_lock():
+                self.gpu_inflight.value += n
+        else:
+            with self._lock:
+                self.inflight[path] += n
+
+    async def __call__(self, item: object) -> int:
+        while True:
+            for path in (0, 1):
+                if self._count(path) < self.budgets[path]:
+                    self._add(path, 1)
+                    return path
+            await asyncio.sleep(0.001)
+
+    def done(self, path: int) -> None:
+        self._add(path, -1)
+
+
+class _Done:
+    """A stage of a hybrid path: call ``fn``, and tell the dispatch router that
+    the clip left the path when ``fn`` fails, or after it if ``last``."""
+
+    def __init__(
+        self, fn: Callable[[Any], Any], router: Any, path: int, last: bool = True
+    ) -> None:
+        self.fn = fn
+        self.router = router
+        self.path = path
+        self.last = last
+
+    def __call__(self, item: Any) -> Any:
+        if not isinstance(self.router, _DispatchRouter):
+            return self.fn(item)
+        try:
+            ret = self.fn(item)
+        except BaseException:
+            self.router.done(self.path)
+            raise
+        if self.last:
+            self.router.done(self.path)
+        return ret
+
+
 def _collate_ipc(
     items: list[tuple[torch.Tensor, int]],
     *,
@@ -847,6 +1146,31 @@ def _collate_ipc(
         }
     stream.synchronize()
     return batch
+
+
+def _collate_subprocess(items: list[tuple[torch.Tensor, int]]) -> Batch:
+    """Batch finished clips on their GPU in the loader subprocess (the clips
+    were finished before they were returned)."""
+    video = torch.stack([v for v, _ in items])
+    torch.cuda.current_stream(video.device).synchronize()
+    label = torch.tensor([lbl for _, lbl in items], dtype=torch.long)
+    return {"video": video, "label": label}
+
+
+def _receive_ipc_batch(
+    batch: Batch, *, device: torch.device, stream: torch.cuda.Stream
+) -> Batch:
+    """Copy a batch received with CUDA IPC (ordered on the default stream when
+    unpickled), and wait for the copy before the received batch is released."""
+    label = batch["label"].pin_memory()
+    stream.wait_stream(torch.cuda.default_stream(device))
+    with torch.cuda.stream(stream):
+        out: Batch = {
+            "video": batch["video"].clone(),
+            "label": label.to(device, non_blocking=True),
+        }
+    stream.synchronize()
+    return out
 
 
 def _collate(items: list[dict[str, torch.Tensor]]) -> Batch:
@@ -996,6 +1320,96 @@ def _decode_process(
     gpu.close()
 
 
+_HYBRID_UPLOAD_THREADS = 4
+"""Hybrid decoding: concurrency of the CPU path's upload stage."""
+_HYBRID_TRANSIT_CLIPS = 8
+"""Hybrid decoding in the trainer process: clips in transit from the router to
+the trainer's decode stage (queues), counted in the GPU path's budget."""
+
+
+def _init_cpu_worker(block_pyav: bool) -> None:
+    torch.set_num_threads(1)
+    if block_pyav:
+        _block_pyav()
+
+
+def _hybrid_paths(
+    backend: PipelineBuilder,
+    cfg: BenchmarkConfig,
+    device_index: int,
+    gpu_inflight: Any = None,
+) -> PipelineBuilder:
+    """Hybrid decoding: route each fetched clip to the GPU path or to the CPU
+    path (FFmpeg decode to NV12). With ``gpu_decode_in_subprocess``, both
+    paths finish the clip on the rank's GPU in the loader subprocess (GPU
+    path: demux, ``CudaDecoders``; CPU path: upload, RGB conversion), handed to
+    the trainer with CUDA IPC. Otherwise the GPU path only demuxes and the
+    trainer process decodes the packets or finishes the CPU path's frames
+    (:py:meth:`_GpuDecoders.decode_hybrid`)."""
+    if cfg.hybrid == "fraction":
+        router: Any = _FractionRouter(cfg.cpu_decode_share)
+    else:
+        cpu_budget = cfg.cpu_decode_processes or cfg.cpu_decode_threads
+        gpu_budget = cfg.num_decode_threads + cfg.num_demux_threads
+        if cfg.gpu_decode_in_subprocess:
+            cpu_budget += _HYBRID_UPLOAD_THREADS
+        else:
+            gpu_budget += _HYBRID_TRANSIT_CLIPS
+        router = _DispatchRouter(
+            cfg.hybrid_gpu_budget or gpu_budget, cpu_budget, gpu_inflight
+        )
+    if cfg.cpu_decode_processes:
+        cpu_concurrency = cfg.cpu_decode_processes
+        executor: Any = ProcessPoolExecutor(
+            max_workers=cfg.cpu_decode_processes,
+            initializer=_init_cpu_worker,
+            initargs=(cfg.block_pyav,),
+        )
+    else:
+        cpu_concurrency = cfg.cpu_decode_threads
+        executor = ThreadPoolExecutor(max_workers=cfg.cpu_decode_threads)
+    # A failed clip frees its slot in the stage that fails.
+    demux = Pipe(
+        _Done(partial(_demux, bsf="h264_mp4toannexb"), router, 0, last=False),
+        concurrency=cfg.num_demux_threads,
+        name="demux",
+    )
+    # In the trainer process mode, the trainer only uploads the CPU path's
+    # clips: they leave the path here.
+    cpu_decode = Pipe(
+        _Done(
+            partial(_cpu_decode_nv12, cfg=cfg),
+            router,
+            1,
+            last=not cfg.gpu_decode_in_subprocess,
+        ),
+        concurrency=cpu_concurrency,
+        executor=executor,
+        name="cpu_decode",
+    )
+    if not cfg.gpu_decode_in_subprocess:
+        return backend.path_variants(
+            router, [[demux], [cpu_decode]], name="hybrid_router"
+        )
+    gpu_path = [
+        demux,
+        Pipe(
+            _Done(_SubprocessDecode(cfg, device_index), router, 0),
+            concurrency=cfg.num_decode_threads,
+            name=f"{cfg.arm}_decode",
+        ),
+    ]
+    cpu_path = [
+        cpu_decode,
+        Pipe(
+            _Done(_CpuClipUpload(cfg, device_index), router, 1),
+            concurrency=_HYBRID_UPLOAD_THREADS,
+            name="cpu_upload",
+        ),
+    ]
+    return backend.path_variants(router, [gpu_path, cpu_path], name="hybrid_router")
+
+
 def build_loader(
     cfg: BenchmarkConfig,
     clips: Sequence[Clip],
@@ -1017,6 +1431,7 @@ def build_loader(
     """
     if cfg.arm == "synthetic":
         return Loader(_synthetic(cfg, device))
+    gpu_inflight: Any = None
     if cfg.decoder_process:
         ctx = multiprocessing.get_context("spawn")
         count, stop, started = ctx.Value("q", 0), ctx.Event(), ctx.Value("d", 0.0)
@@ -1061,26 +1476,42 @@ def build_loader(
         threads = max(cfg.num_fetch_threads, cfg.num_decode_threads)
     else:
         bsf = None if cfg.arm == "nvdec" else "h264_mp4toannexb"
-        backend = backend.pipe(
-            partial(_demux, bsf=bsf),
-            concurrency=cfg.num_demux_threads,
-            output_order="input",
-            name="demux",
-        )
-        threads = max(cfg.num_fetch_threads, cfg.num_demux_threads)
-        if cfg.gpu_decode_in_subprocess and cfg.arm in _DECODERS_ARMS:
+        if cfg.hybrid:
+            if cfg.hybrid == "dispatch" and not cfg.gpu_decode_in_subprocess:
+                gpu_inflight = multiprocessing.get_context("forkserver").Value("i", 0)
+            backend = _hybrid_paths(backend, cfg, device.index or 0, gpu_inflight)
+            threads = cfg.num_fetch_threads + cfg.num_demux_threads
+            if cfg.gpu_decode_in_subprocess:
+                threads += cfg.num_decode_threads + _HYBRID_UPLOAD_THREADS
+        else:
             backend = backend.pipe(
-                _SubprocessDecode(cfg, device.index or 0),
-                concurrency=cfg.num_decode_threads,
+                partial(_demux, bsf=bsf),
+                concurrency=cfg.num_demux_threads,
                 output_order="input",
-                name=f"{cfg.arm}_decode",
+                name="demux",
             )
-            threads = (
-                cfg.num_fetch_threads + cfg.num_demux_threads + cfg.num_decode_threads
+            threads = max(cfg.num_fetch_threads, cfg.num_demux_threads)
+            if cfg.gpu_decode_in_subprocess and cfg.arm in _DECODERS_ARMS:
+                backend = backend.pipe(
+                    _SubprocessDecode(cfg, device.index or 0),
+                    concurrency=cfg.num_decode_threads,
+                    output_order="input",
+                    name=f"{cfg.arm}_decode",
+                )
+                threads = (
+                    cfg.num_fetch_threads
+                    + cfg.num_demux_threads
+                    + cfg.num_decode_threads
+                )
+        if cfg.gpu_collate_in_subprocess:
+            backend = backend.aggregate(cfg.batch_size, drop_last=True).pipe(
+                _collate_subprocess, name="collate"
             )
-        backend = backend.add_sink(
-            buffer_size=cfg.batch_size if cfg.gpu_decode_in_subprocess else 3
-        )
+            backend = backend.add_sink(buffer_size=2)
+        else:
+            backend = backend.add_sink(
+                buffer_size=cfg.batch_size if cfg.gpu_decode_in_subprocess else 3
+            )
     src = spdl.pipeline.run_pipeline_in_subprocess(
         backend.get_config(),
         num_threads=threads,
@@ -1112,6 +1543,13 @@ def build_loader(
             .aggregate(cfg.batch_size, drop_last=True)
             .pipe(_collate, name="collate")
         )
+    elif cfg.gpu_collate_in_subprocess:
+        frontend = frontend.pipe(
+            partial(
+                _receive_ipc_batch, device=device, stream=torch.cuda.Stream(device)
+            ),
+            name="receive",
+        )
     elif cfg.gpu_decode_in_subprocess:
         frontend = frontend.aggregate(cfg.batch_size, drop_last=True).pipe(
             partial(_collate_ipc, device=device, stream=torch.cuda.Stream(device)),
@@ -1119,6 +1557,7 @@ def build_loader(
         )
     else:
         gpu = _GpuDecoders(cfg, device)
+        gpu.gpu_inflight = gpu_inflight
         if cfg.gpu_decoder_mode == "async":
             frontend = frontend.pipe(
                 gpu.decode_async,
@@ -1128,10 +1567,12 @@ def build_loader(
             )
         else:
             frontend = frontend.pipe(
-                gpu.decode,
+                gpu.decode_hybrid if cfg.hybrid else gpu.decode,
                 concurrency=cfg.num_decode_threads,
                 executor=ThreadPoolExecutor(max_workers=cfg.num_decode_threads),
-                output_order="input",
+                # Hybrid: a CPU-decoded clip, only uploaded here, must not wait
+                # behind the clips being decoded.
+                output_order="completion" if cfg.hybrid else "input",
                 name=f"{cfg.arm}_decode",
             )
         stream = gpu.side_stream if gpu.device == device else torch.cuda.Stream(device)
@@ -1830,6 +2271,8 @@ _DECODERS_ONLY = (
     "drop_outputs",
     "post_only",
     "decoder_process",
+    "hybrid",
+    "gpu_collate_in_subprocess",
 )
 
 
@@ -1877,6 +2320,24 @@ def parse_args(
             if getattr(cfg, name) != getattr(defaults, name):
                 flag = "--" + _FLAGS.get(name, name.replace("_", "-"))
                 p.error(f"{flag} applies only to --arm {' and '.join(_DECODERS_ARMS)}")
+    if cfg.gpu_collate_in_subprocess and not cfg.gpu_decode_in_subprocess:
+        p.error("--gpu-collate-in-subprocess needs --gpu-decode-in-subprocess")
+    if cfg.hybrid:
+        if cfg.hybrid not in ("dispatch", "fraction"):
+            p.error("--hybrid must be dispatch or fraction")
+        if not 0.0 <= cfg.cpu_decode_share <= 1.0:
+            p.error("--cpu-decode-share must be in [0, 1]")
+        if cfg.hybrid == "dispatch" and cfg.cpu_decode_processes:
+            # The router counts the clips in flight in the loader subprocess.
+            p.error("--hybrid dispatch decodes on threads (no --cpu-decode-processes)")
+        if not cfg.gpu_select_frames:
+            p.error("--hybrid needs --gpu-select-frames")
+        if cfg.gpu_decode_in_subprocess and cfg.gpu_pix_fmt != "rgb":
+            p.error("--hybrid with --gpu-decode-in-subprocess needs --gpu-pix-fmt rgb")
+        if not cfg.gpu_decode_in_subprocess and cfg.gpu_decoder_mode != "thread":
+            p.error("--hybrid in the trainer process needs --gpu-decoder-mode thread")
+        if cfg.arm == "rocm_decoders" and cfg.gpu_pix_fmt != "nv12":
+            p.error("--hybrid with --arm rocm_decoders needs --gpu-pix-fmt nv12")
     if cfg.arm == "rocm_decoders" and cfg.gpu_decode_in_subprocess:
         p.error(
             "--gpu-decode-in-subprocess is not supported with --arm "
