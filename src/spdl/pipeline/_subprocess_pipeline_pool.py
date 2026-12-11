@@ -84,6 +84,7 @@ from spdl.pipeline.defs import (
 )
 
 from ._pool_cleanup import _release_pool_cleanup, _retain_pool_cleanup
+from ._process_start import _start_processes
 
 __all__ = [
     "_InterpreterBackend",
@@ -852,8 +853,14 @@ class _PoolBackend:
         args: tuple[Any, ...],
         register: Callable[[_Worker], None],
     ) -> _Worker:
-        """Create and register the cleanup owner before physically starting it."""
+        """Create and register the cleanup owner before physically starting it.
+
+        A backend may defer the physical start to :py:meth:`start_spawned`.
+        """
         raise NotImplementedError
+
+    def start_spawned(self) -> None:
+        """Start the workers whose start :py:meth:`spawn` deferred."""
 
     def try_put_shutdown(self, q: Any) -> None:
         """Best-effort put of a ``_POOL_SHUTDOWN`` marker onto ``q``.
@@ -895,6 +902,7 @@ class _ProcessBackend(_PoolBackend):
 
     def __init__(self, ctx: Any) -> None:
         self._ctx = ctx
+        self._unstarted: list[Any] = []
 
     def make_queue(self, maxsize: int) -> Any:
         return self._ctx.Queue(maxsize=maxsize)
@@ -918,8 +926,13 @@ class _ProcessBackend(_PoolBackend):
         proc._spdl_spawn_args = args
         worker = _ProcessWorker(proc)
         register(worker)
-        proc.start()
+        # Started together by start_spawned: see _process_start.
+        self._unstarted.append(proc)
         return worker
+
+    def start_spawned(self) -> None:
+        procs, self._unstarted = self._unstarted, []
+        _start_processes(procs, self._ctx.get_start_method())
 
     def try_put_shutdown(self, q: Any) -> None:
         # Non-blocking: the queues are bounded and on the error path workers may have stalled
@@ -1175,6 +1188,7 @@ class _SubprocessPipelinePool:
                     self._workers.append,
                 )
                 assert worker is self._workers[-1]
+            backend.start_spawned()
         except BaseException:
             try:
                 self.shutdown()

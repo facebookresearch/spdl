@@ -56,6 +56,7 @@ from spdl.pipeline._executor_proxy import (
     _rewrite_config_executors,
 )
 from spdl.pipeline._pool_cleanup import _PoolCleanup
+from spdl.pipeline._process_start import _start_processes
 from spdl.pipeline.defs import PipelineConfig
 
 __all__ = [
@@ -726,11 +727,8 @@ class _WorkerPool:
             )
             for _ in range(max_workers)
         ]
-        started: list[Any] = []
         try:
-            for p in self._procs:
-                p.start()
-                started.append(p)
+            _start_processes(self._procs, ctx.get_start_method())
             # This byte is read without a semaphore by the remote router. It changes only
             # once, from false to true, when the owner's output sentinel cannot be delivered.
             self._router_shutdown_requested = ctx.Value("b", 0, lock=False)
@@ -743,7 +741,7 @@ class _WorkerPool:
             # discarded by the caller and never reaches ``_shutdown_pools``. Tear the started
             # workers down and close the queues before propagating, so the failure does not
             # leak processes or pipe fds.
-            self._terminate(started)
+            self._terminate([p for p in self._procs if p.pid is not None])
             for q in (self._in_q, self._out_q):
                 q.close()
                 q.join_thread()
