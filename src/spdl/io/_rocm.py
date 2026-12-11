@@ -18,6 +18,8 @@ from collections.abc import Callable, Sequence
 from types import TracebackType
 from typing import Any, Literal, TYPE_CHECKING
 
+from spdl._internal import log_api_usage_once
+
 from ._async_decoders import _EventLoops, _NativeFuture
 from .lib import _libspdl_rocm
 
@@ -227,6 +229,7 @@ class RocmDecoders:
         max_memory_bytes: int | None,
         num_lanes: int | None,
     ) -> None:
+        log_api_usage_once("spdl.io.rocm_decoders")
         self._impl: Any = _libspdl_rocm._rocm_decoders(
             device_config,
             size_buckets=None if size_buckets is None else list(size_buckets),
