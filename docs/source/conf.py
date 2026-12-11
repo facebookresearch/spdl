@@ -176,6 +176,10 @@ def linkcode_resolve(domain, info):
 
     for part in parts[1:]:
         obj = getattr(obj, part)
+        # Instance attributes documented in an "Attributes:" section, such as
+        # an exception's, do not exist on the class and have no source.
+        if obj is None:
+            return None
 
     try:
         src, ln = inspect.getsourcelines(obj)
