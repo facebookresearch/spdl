@@ -14,8 +14,6 @@
 #include "libspdl/cuda/detail/utils.h"
 #include "libspdl/cuda/nvdec/detail/utils.h"
 
-#include <glog/logging.h>
-
 #include <exception>
 #include <stdexcept>
 #include <utility>
@@ -54,8 +52,9 @@ void free_staged(StagedOutput& out, CUstream stream) noexcept {
     return;
   }
   if (auto status = cuMemFreeAsync(out.data, stream); status != CUDA_SUCCESS) {
-    LOG(WARNING) << "Failed to free the staging memory of a stream output ("
-                 << get_error_name(status) << ")";
+    SPDL_LOG(WARNING)
+        << "Failed to free the staging memory of a stream output ("
+        << get_error_name(status) << ")";
   }
   out.data = 0;
 }
@@ -89,8 +88,8 @@ StreamOutputs::~StreamOutputs() {
       free_staged(out, stream);
     }
   } catch (const std::exception& e) {
-    LOG(WARNING) << "Failed to free the staging memory of a stream output: "
-                 << e.what();
+    SPDL_LOG(WARNING)
+        << "Failed to free the staging memory of a stream output: " << e.what();
   }
 }
 
@@ -179,7 +178,8 @@ StreamState::~StreamState() {
     try {
       give_back(std::move(*decoder));
     } catch (const std::exception& e) {
-      LOG(WARNING) << "Failed to return the decoder of a stream: " << e.what();
+      SPDL_LOG(WARNING) << "Failed to return the decoder of a stream: "
+                        << e.what();
     }
   }
 }
@@ -193,8 +193,9 @@ bool StreamState::release_mapped() noexcept {
     mapped->release();
     return true;
   } catch (const std::exception& e) {
-    LOG(WARNING) << "Failed to make the CUDA context current to unmap the "
-                 << "frames of a stream. Its decoder is leaked: " << e.what();
+    SPDL_LOG(WARNING) << "Failed to make the CUDA context current to unmap the "
+                      << "frames of a stream. Its decoder is leaked: "
+                      << e.what();
     mapped->abandon();
     return false;
   }
