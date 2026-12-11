@@ -7,6 +7,7 @@
 import gc
 import threading
 import unittest
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import spdl.io
@@ -910,3 +911,102 @@ class TestNvdecHighBitDepth(unittest.TestCase):
         )
         self.assertEqual(hyp.shape, ref.shape)
         self.assertLess((hyp.float() - ref.float()).abs().mean().item(), 1.0)
+
+
+def _legacy_decode_packets_nvdec(
+    packets: spdl.io.VideoPackets,
+    cuda_config: spdl.io.CUDAConfig,
+    pix_fmt: str,
+    **params: int,
+) -> spdl.io.CUDABuffer:
+    """The previous implementation of `decode_packets_nvdec`, on `NvDecDecoder`."""
+    assert packets.codec is not None
+    if packets.codec.name in ("h264", "hevc"):
+        filtered = spdl.io.apply_bsf(packets, f"{packets.codec.name}_mp4toannexb")
+        assert filtered is not None
+        packets = filtered
+    assert packets.codec is not None
+    decoder = spdl.io.nvdec_decoder(
+        cuda_config, packets.codec, use_cache=False, **params
+    )
+    return decoder._decode_packets_planar(packets, bgr=pix_fmt == "bgr")  # type: ignore[attr-defined]
+
+
+class TestDecodePacketsNvdecEquivalence(unittest.TestCase):
+    """`decode_packets_nvdec` gives the output of `NvDecDecoder`."""
+
+    def _check(
+        self,
+        src: str,
+        pix_fmt: str = "rgb",
+        window: tuple[float, float] | None = None,
+        **params: Any,
+    ) -> None:
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        ref = _legacy_decode_packets_nvdec(
+            spdl.io.demux_video(src, timestamp=window), cuda_config, pix_fmt, **params
+        )
+        hyp = spdl.io.decode_packets_nvdec(
+            spdl.io.demux_video(src, timestamp=window),
+            device_config=cuda_config,
+            pix_fmt=pix_fmt,
+            **params,
+        )
+        self.assertTrue(torch.equal(spdl.io.to_torch(hyp), spdl.io.to_torch(ref)))
+        h_meta, r_meta = hyp.metadata, ref.metadata
+        assert h_meta is not None and r_meta is not None
+        self.assertEqual(h_meta.pts, r_meta.pts)
+
+    def test_codecs(self) -> None:
+        """Same frames for H.264 and HEVC with B-frames, and VP9, in RGB and BGR."""
+        for encode in (
+            "-c:v libx264 -g 30 -bf 3 sample.mp4",
+            "-c:v libx265 -x265-params bframes=4 sample.mp4",
+            "-c:v libvpx-vp9 sample.webm",
+        ):
+            src = get_sample(
+                f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc,format=yuv420p "
+                f"-frames:v 50 {encode}"
+            )
+            for pix_fmt in ("rgb", "bgr"):
+                with self.subTest(encode=encode, pix_fmt=pix_fmt):
+                    self._check(src.path, pix_fmt)
+
+    def test_window_crop_and_scale(self) -> None:
+        """Same frames for a time window, cropping, scaling, and a size of 0."""
+        h264 = _get_h264_sample()
+        cases: list[tuple[tuple[float, float] | None, dict[str, Any]]] = [
+            ((1.0, 2.0), {}),
+            (
+                None,
+                {"crop_left": 100, "crop_top": 40, "crop_right": 50, "crop_bottom": 80},
+            ),
+            (None, {"scale_width": 160, "scale_height": 120}),
+            (None, {"scale_width": 0, "scale_height": 0}),
+        ]
+        for window, params in cases:
+            with self.subTest(window=window, params=params):
+                self._check(h264.path, window=window, **params)
+
+    def test_errors(self) -> None:
+        """Invalid crop and scale raise the same error type."""
+        h264 = _get_h264_sample()
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        invalid: list[dict[str, Any]] = [
+            {"crop_left": -2},
+            {"scale_width": 161},
+            {"crop_left": 200, "crop_right": 200},
+        ]
+        for params in invalid:
+            with self.subTest(params=params):
+                with self.assertRaises(RuntimeError) as ref:
+                    _legacy_decode_packets_nvdec(
+                        spdl.io.demux_video(h264.path), cuda_config, "rgb", **params
+                    )
+                with self.assertRaises(RuntimeError) as hyp:
+                    spdl.io.decode_packets_nvdec(
+                        spdl.io.demux_video(h264.path),
+                        device_config=cuda_config,
+                        **params,
+                    )
+                self.assertIs(type(hyp.exception), type(ref.exception))

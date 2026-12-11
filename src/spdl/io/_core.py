@@ -60,7 +60,7 @@ except ImportError:
         pass
 
 
-from . import _fuse, _preprocessing
+from . import _cuda_decoders, _fuse, _preprocessing
 from ._common import _resolve_src
 from .lib import _libspdl, _libspdl_cuda
 
@@ -900,6 +900,8 @@ def decode_packets_nvdec(
         valid_pix_fmts = ["rgb", "bgr"]
         if pix_fmt not in valid_pix_fmts:
             raise ValueError(f"`pix_fmt` must be either {valid_pix_fmts}")
+        # Shut down at exit with the other decoders.
+        _cuda_decoders._shared_decoders(device_config)
         return _fuse._record_cuda(
             packets,
             factory(
@@ -949,21 +951,17 @@ def decode_packets_nvdec(
         case _:
             pass
 
-    decoder = nvdec_decoder(
+    _cuda_decoders._shared_decoders(device_config)
+    return _libspdl_cuda._decode_clip(  # type: ignore[attr-defined]
+        filtered_packets,
         device_config,
-        codec,
-        crop_left=crop_left,
-        crop_top=crop_top,
-        crop_right=crop_right,
-        crop_bottom=crop_bottom,
-        scale_width=scale_width,
-        scale_height=scale_height,
-    )
-    # Preserve the existing native-boundary handling of a no-output filter result.
-    # The frames are converted from the decoder output directly into the RGB/BGR
-    # batch.
-    return decoder._decode_packets_planar(  # type: ignore[attr-defined]
-        filtered_packets, bgr=pix_fmt == "bgr"
+        pix_fmt,
+        crop_left,
+        crop_top,
+        crop_right,
+        crop_bottom,
+        scale_width,
+        scale_height,
     )
 
 

@@ -14,6 +14,7 @@
 #include <libspdl/cuda/nvdec/decoders.h>
 #include <libspdl/cuda/nvdec/shared.h>
 
+#include "crop_area.h"
 #include "spdl/io/lib/async_decoders/bind.h"
 
 #include <nanobind/stl/optional.h>
@@ -218,6 +219,35 @@ void register_cuda_decoders(nb::module_& m) {
       },
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("device_config"));
+  m.def(
+      "_decode_clip",
+      [](spdl::core::VideoPacketsPtr packets,
+         const CUDAConfig& config,
+         const std::string& pix_fmt,
+         int crop_left,
+         int crop_top,
+         int crop_right,
+         int crop_bottom,
+         int scale_width,
+         int scale_height) {
+        return decode_clip(
+            config,
+            std::move(packets),
+            to_output_format(pix_fmt),
+            to_crop_area(crop_left, crop_top, crop_right, crop_bottom),
+            scale_width,
+            scale_height);
+      },
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("packets"),
+      nb::arg("device_config"),
+      nb::arg("pix_fmt"),
+      nb::arg("crop_left"),
+      nb::arg("crop_top"),
+      nb::arg("crop_right"),
+      nb::arg("crop_bottom"),
+      nb::arg("scale_width"),
+      nb::arg("scale_height"));
   m.def(
       "_device_index",
       [](const CUDAConfig& config) { return config.device_index; },

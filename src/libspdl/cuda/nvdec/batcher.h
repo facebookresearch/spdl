@@ -19,6 +19,10 @@
 
 namespace spdl::cuda {
 
+/// Copy `frames` into a buffer allocated with the allocator of `config`, on
+/// its stream, with the same metadata. The copy is complete on return.
+CUDABuffer copy_frames(const CUDABuffer& frames, const CUDAConfig& config);
+
 /// Collects buffers of frames (e.g. the outputs of a `CudaStream`, whose
 /// number of frames varies) into batches of exactly `num_frames` frames.
 ///

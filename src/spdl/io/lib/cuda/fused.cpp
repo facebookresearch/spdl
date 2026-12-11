@@ -11,12 +11,14 @@
 #include "spdl/io/lib/fused/external.h"
 
 #include <libspdl/cuda/buffer.h>
-#include <libspdl/cuda/nvdec/decoder.h>
 #include <libspdl/cuda/transfer.h>
 #include <libspdl/cuda/types.h>
 
 #ifdef SPDL_USE_CUDA
 #include <libspdl/cuda/color_conversion.h>
+#endif
+#ifdef SPDL_USE_NVCODEC
+#include <libspdl/cuda/nvdec/shared.h>
 #endif
 
 #include <nanobind/nanobind.h>
@@ -116,31 +118,13 @@ struct DecodeOp : fused::ExternalOp {
     if (!packets->codec) {
       throw std::invalid_argument("The packets must have codec.");
     }
-    const core::VideoCodec codec{*packets->codec};
-    // A reentrant Python allocator must not reset the decoder running here,
-    // so the decoder is out of the cache while it runs. A failed decode resets
-    // the stream state, so the decoder (and its warm NVDEC sessions) goes back
-    // to the cache either way.
-    thread_local std::unique_ptr<NvDecDecoder> cached_decoder;
-    auto decoder = std::move(cached_decoder);
-    if (!decoder || crop.left || crop.top || crop.right || crop.bottom) {
-      decoder = std::make_unique<NvDecDecoder>();
-    } else {
-      decoder->reset();
-    }
-    std::shared_ptr<CUDAValue> result;
-    try {
-      decoder->init_decoder(config, codec, crop, width, height);
-      result = std::make_shared<CUDAValue>(
-          std::make_unique<CUDABuffer>(decoder->decode_packets(
-              std::move(packets),
-              bgr ? NvDecOutputFormat::BGR : NvDecOutputFormat::RGB)));
-    } catch (...) {
-      cached_decoder = std::move(decoder);
-      throw;
-    }
-    cached_decoder = std::move(decoder);
-    return result;
+    return std::make_shared<CUDAValue>(std::make_unique<CUDABuffer>(decode_clip(
+        config,
+        std::move(packets),
+        bgr ? NvDecOutputFormat::BGR : NvDecOutputFormat::RGB,
+        crop,
+        width,
+        height)));
   }
 };
 #endif

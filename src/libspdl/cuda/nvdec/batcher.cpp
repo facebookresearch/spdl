@@ -125,4 +125,27 @@ std::optional<CUDABuffer> FrameBatcher::flush() {
   return finish();
 }
 
+CUDABuffer copy_frames(const CUDABuffer& frames, const CUDAConfig& config) {
+  if (frames.device_index != config.device_index) {
+    throw std::invalid_argument(
+        fmt::format(
+            "The frames are on device {}, not on device {}.",
+            frames.device_index,
+            config.device_index));
+  }
+  detail::CUDAContextPushGuard guard{config.device_index};
+  auto stream = get_stream(config);
+  frames.wait_ready(config.stream);
+  auto ret = cuda_buffer(frames.shape, config, frames.elem_class, frames.depth);
+  ret->metadata = frames.metadata;
+  const size_t bytes =
+      frames.shape.empty() ? 0 : frames.shape[0] * frame_bytes(frames);
+  CHECK_CU(
+      cuMemcpyAsync(
+          (CUdeviceptr)ret->data(), (CUdeviceptr)frames.data(), bytes, stream),
+      "Failed to copy frames.");
+  CHECK_CU(cuStreamSynchronize(stream), "Failed to synchronize the stream.");
+  return std::move(*ret);
+}
+
 } // namespace spdl::cuda

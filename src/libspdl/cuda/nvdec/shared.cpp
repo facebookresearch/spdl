@@ -8,6 +8,8 @@
 
 #include <libspdl/cuda/nvdec/shared.h>
 
+#include <libspdl/cuda/nvdec/batcher.h>
+
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/cuda/detail/utils.h"
 
@@ -15,6 +17,8 @@
 
 #include <map>
 #include <mutex>
+#include <stdexcept>
+#include <utility>
 
 namespace spdl::cuda {
 namespace {
@@ -58,6 +62,27 @@ std::shared_ptr<CudaDecoders> shared_cuda_decoders(int device_index) {
         CudaDecodersOptions{});
   }
   return ret;
+}
+
+CUDABuffer decode_clip(
+    const CUDAConfig& config,
+    spdl::core::VideoPacketsPtr packets,
+    NvDecOutputFormat format,
+    const CropArea& crop,
+    int scale_width,
+    int scale_height) {
+  CudaDecodeOptions options{
+      .format = format,
+      .crop = crop,
+      .scale_width = scale_width > 0 ? scale_width : -1,
+      .scale_height = scale_height > 0 ? scale_height : -1};
+  auto decoders = shared_cuda_decoders(config.device_index);
+  try {
+    return copy_frames(
+        decoders->decode(std::move(packets), std::move(options)), config);
+  } catch (const std::invalid_argument& e) {
+    throw std::runtime_error(e.what());
+  }
 }
 
 } // namespace spdl::cuda
