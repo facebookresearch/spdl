@@ -664,7 +664,7 @@ def _shared_decoders(device_config: CUDAConfig) -> CudaDecoders:
 
 
 def _legacy_post_processing(
-    codec: VideoCodec,
+    codec: VideoCodec | None,
     *,
     crop_left: int = 0,
     crop_top: int = 0,
@@ -676,7 +676,8 @@ def _legacy_post_processing(
     """Private. Check the crop and scale of the functions that keep the
     behavior of the per-thread ``NvDecDecoder``: invalid values raise
     ``RuntimeError`` with its messages, and a non-positive size keeps the
-    cropped size. Returns the options for :py:class:`CudaDecoders`."""
+    cropped size. The crop is checked against the frame size if ``codec`` is
+    given. Returns the options for :py:class:`CudaDecoders`."""
     crop = {
         "left": crop_left,
         "top": crop_top,
@@ -689,14 +690,14 @@ def _legacy_post_processing(
     for name, v in (("width", scale_width), ("height", scale_height)):
         if v > 0 and v % 2:
             raise RuntimeError(f"{name} must be positive and even. Found: {v}")
-    width = codec.width - crop_left - crop_right
-    if width <= 0:
+    if codec is None:
+        pass
+    elif (width := codec.width - crop_left - crop_right) <= 0:
         raise RuntimeError(
             f"Invalid image width: {width} (source width: {codec.width}, "
             f"crop.left: {crop_left}, crop.right: {crop_right})"
         )
-    height = codec.height - crop_top - crop_bottom
-    if height <= 0:
+    elif (height := codec.height - crop_top - crop_bottom) <= 0:
         raise RuntimeError(
             f"Invalid image height: {height} (source height: {codec.height}, "
             f"crop.top: {crop_top}, crop.bottom: {crop_bottom})"

@@ -96,7 +96,7 @@ void check_supported(const CUVIDEOFORMAT& fmt, const CUVIDDECODECAPS& caps) {
   if (!caps.bIsSupported) {
     throw NvDecUnsupportedStreamError(
         core::detail::format(
-            "The GPU cannot decode this stream. Codec: {}, Bit Depth: {}, "
+            "Codec not supported on this GPU. Codec: {}, Bit Depth: {}, "
             "Chroma Format: {}",
             get_codec_name(fmt.codec),
             fmt.bit_depth_luma_minus8 + 8,

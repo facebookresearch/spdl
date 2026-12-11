@@ -11,6 +11,7 @@ import spdl.io
 import spdl.io.utils
 import torch
 from spdl.io._composite import _packet_stream
+from spdl.io.lib import _libspdl_cuda
 
 from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
 
@@ -289,9 +290,8 @@ def _legacy_batches(
     """The batches of the previous implementation of
     `streaming_load_video_nvdec`, on `NvDecDecoder`."""
     demuxer = spdl.io.Demuxer(path)
-    decoder = spdl.io.nvdec_decoder(
-        device_config, demuxer.video_codec, use_cache=False, **params
-    )
+    decoder = _libspdl_cuda.make_nvdec_decoder()  # type: ignore[attr-defined]
+    decoder.init_decoder(device_config, demuxer.video_codec, **params)
     decoder.init_buffer(num_frames)
     ret = []
     for packets in _packet_stream(demuxer, num_frames):

@@ -19,7 +19,6 @@ __all__ = [
     "decode_packets",
     "decode_packets_nvdec",
     "decode_image_nvjpeg",
-    "NvDecDecoder",
     "nvdec_decoder",
     # FRAME CONVERSION
     "convert_array",
@@ -60,7 +59,7 @@ except ImportError:
         pass
 
 
-from . import _cuda_decoders, _fuse, _preprocessing
+from . import _cuda_decoders, _fuse, _nvdec_decoder, _preprocessing
 from ._common import _resolve_src
 from .lib import _libspdl, _libspdl_cuda
 
@@ -99,7 +98,7 @@ if TYPE_CHECKING:
 
     CUDABuffer = _libspdl_cuda.CUDABuffer
     CUDAConfig = _libspdl_cuda.CUDAConfig
-    NvDecDecoder = _libspdl_cuda.NvDecDecoder
+    from ._nvdec_decoder import NvDecDecoder
 
     SourceType: TypeAlias = (
         "str | Path | bytes | memoryview[bytes] | UintArray | Tensor"
@@ -1032,7 +1031,7 @@ _THREAD_LOCAL = threading.local()
 
 def _get_decoder() -> "NvDecDecoder":
     if getattr(_THREAD_LOCAL, "_decoder", None) is None:
-        _THREAD_LOCAL._decoder = _libspdl_cuda.make_nvdec_decoder()  # pyre-ignore[16]
+        _THREAD_LOCAL._decoder = _nvdec_decoder.NvDecDecoder()
     return _THREAD_LOCAL._decoder
 
 
@@ -1098,7 +1097,7 @@ def nvdec_decoder(
 
     if use_cache:
         decoder = _get_decoder()
-        decoder._reset()  # type: ignore[attr-defined]
+        decoder._reset()
     else:
         _del_cached_decoder()
         decoder = _get_decoder()
