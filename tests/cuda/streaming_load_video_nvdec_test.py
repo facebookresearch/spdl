@@ -10,6 +10,7 @@ import unittest
 import spdl.io
 import spdl.io.utils
 import torch
+from spdl.io._composite import _packet_stream
 
 from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
 
@@ -261,3 +262,133 @@ class TestStreamingLoadVideoNvdec(unittest.TestCase):
         print(f"{hyp.shape=}")
         print(f"{ref.shape=}")
         torch.testing.assert_close(hyp, ref)
+
+
+# (codec, ffmpeg encoding options): clips with B-frames, so that the decoder
+# holds frames back across chunks.
+_EQUIVALENCE_CLIPS = [
+    ("h264", "-c:v libx264 -g 30 -bf 3 sample.mp4"),
+    ("hevc", "-c:v libx265 -x265-params bframes=4 sample.mp4"),
+    ("vp9", "-c:v libvpx-vp9 sample.webm"),
+]
+
+
+def _make_clip(size: str, encode: str) -> SrcInfo:
+    return get_sample(
+        f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size={size},format=yuv420p "
+        f"-frames:v 75 {encode}"
+    )
+
+
+def _legacy_batches(
+    path: str,
+    device_config: spdl.io.CUDAConfig,
+    num_frames: int,
+    **params: int,
+) -> list[spdl.io.CUDABuffer]:
+    """The batches of the previous implementation of
+    `streaming_load_video_nvdec`, on `NvDecDecoder`."""
+    demuxer = spdl.io.Demuxer(path)
+    decoder = spdl.io.nvdec_decoder(
+        device_config, demuxer.video_codec, use_cache=False, **params
+    )
+    decoder.init_buffer(num_frames)
+    ret = []
+    for packets in _packet_stream(demuxer, num_frames):
+        ret.extend(decoder.streaming_decode_packets(packets))
+    ret.extend(decoder.flush())
+    return ret
+
+
+class TestStreamingLoadVideoNvdecEquivalence(unittest.TestCase):
+    """`streaming_load_video_nvdec` gives the batches of `NvDecDecoder`."""
+
+    def _check(self, path: str, num_frames: int, **params: int) -> None:
+        device_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        ref = _legacy_batches(path, device_config, num_frames, **params)
+        hyp = list(
+            spdl.io.streaming_load_video_nvdec(
+                path,
+                device_config,
+                num_frames=num_frames,
+                post_processing_params=params,
+            )
+        )
+        self.assertEqual(len(hyp), len(ref))
+        for h, r in zip(hyp, ref, strict=True):
+            self.assertTrue(torch.equal(spdl.io.to_torch(h), spdl.io.to_torch(r)))
+            h_meta, r_meta = h.metadata, r.metadata
+            assert h_meta is not None and r_meta is not None
+            self.assertEqual(h_meta.pts, r_meta.pts)
+            self.assertEqual(h_meta.time_base, r_meta.time_base)
+
+    def test_codecs_and_batch_sizes(self) -> None:
+        """Same batches for each codec and batch size, including batches of
+        one frame and one batch larger than the clip."""
+        for codec, encode in _EQUIVALENCE_CLIPS:
+            clip = _make_clip("320x240", encode)
+            for num_frames in (1, 7, 32, 200):
+                with self.subTest(codec=codec, num_frames=num_frames):
+                    self._check(clip.path, num_frames)
+
+    def test_portrait(self) -> None:
+        """Same batches for a portrait clip."""
+        clip = _make_clip("240x320", _EQUIVALENCE_CLIPS[0][1])
+        self._check(clip.path, 16)
+
+    def test_crop_and_scale(self) -> None:
+        """Same batches with cropping, scaling, and both."""
+        clip = _make_clip("320x240", _EQUIVALENCE_CLIPS[0][1])
+        crop = {"crop_left": 100, "crop_top": 40, "crop_right": 50, "crop_bottom": 80}
+        scale = {"scale_width": 160, "scale_height": 120}
+        for params in (crop, scale, {**crop, **scale}):
+            with self.subTest(params=params):
+                self._check(clip.path, 25, **params)
+
+    def test_errors(self) -> None:
+        """Invalid crop and scale raise the same errors, and a size of 0
+        keeps the cropped size."""
+        clip = _make_clip("320x240", _EQUIVALENCE_CLIPS[0][1])
+        device_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        for params in (
+            {"crop_left": -2},
+            {"scale_width": 161},
+            {"crop_left": 200, "crop_right": 200},
+            {"crop_top": 120, "crop_bottom": 120},
+        ):
+            with self.subTest(params=params):
+                with self.assertRaises(RuntimeError) as ref:
+                    _legacy_batches(clip.path, device_config, 8, **params)
+                with self.assertRaises(RuntimeError) as hyp:
+                    list(
+                        spdl.io.streaming_load_video_nvdec(
+                            clip.path,
+                            device_config,
+                            num_frames=8,
+                            post_processing_params=params,
+                        )
+                    )
+                self.assertIs(type(hyp.exception), type(ref.exception))
+        self._check(clip.path, 8, scale_width=0, scale_height=0)
+
+    def test_custom_allocator(self) -> None:
+        """The batches are allocated with the allocator of the config."""
+        h264 = _get_h264_sample()
+        allocated = []
+
+        def allocate(size: int, device: int, stream: int) -> int:
+            ptr = torch.cuda.caching_allocator_alloc(size, device, stream)
+            allocated.append(ptr)
+            return ptr
+
+        device_config = spdl.io.cuda_config(
+            device_index=DEFAULT_CUDA,
+            allocator=(allocate, torch.cuda.caching_allocator_delete),
+        )
+        batches = list(
+            spdl.io.streaming_load_video_nvdec(h264.path, device_config, num_frames=32)
+        )
+        self.assertEqual(len(batches), 4)
+        self.assertEqual(
+            [b.__cuda_array_interface__["data"][0] for b in batches], allocated
+        )
