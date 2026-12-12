@@ -4,7 +4,10 @@
 set -ex
 
 source .github/scripts/helper.sh
-install_uv curl
+# The Windows runner images no longer have `unzip`, which `install.sh` needs.
+# `pwsh`, not `powershell`: the job step runs in `pwsh`, whose `PSModulePath`
+# breaks module loading in Windows PowerShell 5.1.
+pwsh -NoProfile -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
 export PATH="${PATH}:${HOME}/.local/bin/"
 
 setup_build_python "${1}" "${2}"
