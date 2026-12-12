@@ -162,29 +162,29 @@ def run(output_dir: Path) -> None:
     print(f"Output directory: {output_dir}")
 
     core = cast(_LazilyImportedModule, _libspdl)
-    cuda = cast(_LazilyImportedModule, _libspdl_cuda)
-    rocm = cast(_LazilyImportedModule, _libspdl_rocm)
     core._import_once()
-    cuda._import_once()
     assert core.module is not None
-    assert cuda.module is not None
 
-    modules = [
-        (core.module, "_libspdl"),
-        (cuda.module, "_libspdl_cuda"),
+    modules = [(core.module, "_libspdl")]
+    # The GPU extensions are built only for their GPU (the fbcode AMD GPU build
+    # has no `_spdl_cuda`), and the ROCm library needs the HIP runtime.
+    for ext, output_name in [
+        (_libspdl_cuda, "_libspdl_cuda"),
+        (_libspdl_rocm, "_libspdl_rocm"),
+    ]:
+        gpu = cast(_LazilyImportedModule, ext)
+        try:
+            gpu._import_once()
+        except RuntimeError as e:
+            print(f"Skipping {output_name}: {e}")
+        else:
+            assert gpu.module is not None
+            modules.append((gpu.module, output_name))
+    modules += [
         (importlib.import_module("spdl.io.lib._spdl_core"), "_spdl_core"),
         (_archive, "_archive"),
         (_wav, "_wav"),
     ]
-    # The AMD GPU extension is built only with `SPDL_USE_ROCM`, and its
-    # library needs the HIP runtime.
-    try:
-        rocm._import_once()
-    except RuntimeError as e:
-        print(f"Skipping _libspdl_rocm: {e}")
-    else:
-        assert rocm.module is not None
-        modules.insert(2, (rocm.module, "_libspdl_rocm"))
 
     patterns = _deprecated_patterns()
     for module, output_name in modules:

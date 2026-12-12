@@ -93,7 +93,7 @@ def hip_runtime_path() -> str: ...
 
 class _RocmFuture:
     """
-    The result of one clip, completed by a decoding thread without the GIL.
+    The result of one clip, or of one chunk of a stream, completed by a decoding thread without the GIL.
 
     Implements ``result``, ``exception`` and ``done`` of :py:class:`concurrent.futures.Future`.
     """
