@@ -269,6 +269,12 @@ PooledDecoder DecoderPool::lease(
 }
 
 void DecoderPool::release(PooledDecoder decoder) {
+  // An adaptive deinterlacer keeps the fields of the frames it output, which
+  // would change the first frames of the next clip or stream.
+  if (decoder.info.DeinterlaceMode != cudaVideoDeinterlaceMode_Weave) {
+    discard(std::move(decoder));
+    return;
+  }
   std::lock_guard<std::mutex> lock{mutex_};
   --leased_;
   leased_bytes_ -= decoder.bytes;

@@ -281,6 +281,29 @@ class TestStreamingLoadVideoNvdec(unittest.TestCase):
         spdl.io._cuda_decoders._wait_background_shutdowns()
         self.assertEqual(num_frames(), 100)
 
+    def test_interlaced_output_does_not_depend_on_earlier_decoding(self) -> None:
+        """An interlaced clip gives the same frames whatever was decoded before
+        and whatever the batch size (adaptive deinterlacing keeps history)."""
+        clip = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size=320x240,format=yuv420p "
+            "-frames:v 40 -c:v libx264 -g 30 -bf 3 -flags +ildct+ilme sample.mp4"
+        )
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+
+        def decode(num_frames: int) -> torch.Tensor:
+            return torch.cat(
+                [
+                    spdl.io.to_torch(b)
+                    for b in spdl.io.streaming_load_video_nvdec(
+                        clip.path, cuda_config, num_frames=num_frames
+                    )
+                ]
+            )
+
+        ref = decode(1)
+        for num_frames in (1, 7, 32):
+            self.assertTrue(torch.equal(decode(num_frames), ref))
+
 
 # (codec, ffmpeg encoding options): clips with B-frames, so that the decoder
 # holds frames back across chunks.
