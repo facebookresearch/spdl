@@ -50,7 +50,9 @@ std::shared_ptr<CudaDecoders> shared_cuda_decoders(int device_index) {
   static std::map<int, std::shared_ptr<CudaDecoders>> decoders;
   std::lock_guard<std::mutex> lock{mutex};
   auto& ret = decoders[device_index];
-  if (!ret) {
+  // A shut-down instance (e.g. by the exit hook of a test) is replaced, so
+  // that SPDL's functions keep working.
+  if (!ret || ret->is_shut_down()) {
     ret = std::make_shared<CudaDecoders>(
         CUDAConfig{
             .device_index = device_index,

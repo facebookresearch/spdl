@@ -263,6 +263,24 @@ class TestStreamingLoadVideoNvdec(unittest.TestCase):
         print(f"{ref.shape=}")
         torch.testing.assert_close(hyp, ref)
 
+    def test_streaming_load_video_nvdec_after_exit_hook(self) -> None:
+        """The shared decoders keep working after the exit hook (which tests
+        call) shut them down."""
+        h264 = _get_h264_sample()
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+
+        def num_frames() -> int:
+            return sum(
+                b.__cuda_array_interface__["shape"][0]
+                for b in spdl.io.streaming_load_video_nvdec(
+                    h264.path, cuda_config, num_frames=32
+                )
+            )
+
+        self.assertEqual(num_frames(), 100)
+        spdl.io._cuda_decoders._wait_background_shutdowns()
+        self.assertEqual(num_frames(), 100)
+
 
 # (codec, ffmpeg encoding options): clips with B-frames, so that the decoder
 # holds frames back across chunks.

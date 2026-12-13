@@ -650,6 +650,11 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
   }
 
   // Returns whether the caller should run the teardown.
+  bool is_shut_down() {
+    std::lock_guard<std::mutex> lock{start_mutex_};
+    return shut_down_;
+  }
+
   bool begin_shutdown() {
     std::lock_guard<std::mutex> lock{start_mutex_};
     if (shut_down_) {
@@ -776,6 +781,10 @@ bool CudaDecoders::supports(const spdl::core::VideoCodec& codec) {
 
 spdl::core::DecodersStats CudaDecoders::stats() const {
   return impl_->stats();
+}
+
+bool CudaDecoders::is_shut_down() const {
+  return impl_->is_shut_down();
 }
 
 void CudaDecoders::shutdown(bool wait) {

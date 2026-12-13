@@ -657,7 +657,10 @@ def _shared_decoders(device_config: CUDAConfig) -> CudaDecoders:
     intermediate: callers copy them into buffers of their own config."""
     index = _libspdl_cuda._device_index(device_config)  # type: ignore[attr-defined]
     with _shared_lock:
-        if (decoders := _shared.get(index)) is None:
+        decoders = _shared.get(index)
+        # Once shut down (e.g. by the exit hook, which tests call), the
+        # native side creates a new one.
+        if decoders is None or decoders._native.is_shut_down():
             native = _libspdl_cuda._shared_cuda_decoders(device_config)  # type: ignore[attr-defined]
             decoders = _shared[index] = CudaDecoders(native)
         return decoders
