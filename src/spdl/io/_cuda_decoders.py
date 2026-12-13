@@ -644,3 +644,88 @@ def cuda_decoders(
         num_lanes,
     )
     return CudaDecoders(native)
+
+
+_shared_lock = threading.Lock()
+_shared: dict[int, CudaDecoders] = {}
+
+
+def _shared_decoders(device_config: CUDAConfig) -> CudaDecoders:
+    """Private. The :py:class:`CudaDecoders` of the device of ``device_config``
+    that SPDL functions share (``shared_cuda_decoders`` in C++), wrapped once
+    so that it is shut down at exit like any other. Its outputs are
+    intermediate: callers copy them into buffers of their own config."""
+    index = _libspdl_cuda._device_index(device_config)  # type: ignore[attr-defined]
+    with _shared_lock:
+        if (decoders := _shared.get(index)) is None:
+            native = _libspdl_cuda._shared_cuda_decoders(device_config)  # type: ignore[attr-defined]
+            decoders = _shared[index] = CudaDecoders(native)
+        return decoders
+
+
+def _legacy_post_processing(
+    codec: VideoCodec,
+    *,
+    crop_left: int = 0,
+    crop_top: int = 0,
+    crop_right: int = 0,
+    crop_bottom: int = 0,
+    scale_width: int = -1,
+    scale_height: int = -1,
+) -> dict[str, int]:
+    """Private. Check the crop and scale of the functions that keep the
+    behavior of the per-thread ``NvDecDecoder``: invalid values raise
+    ``RuntimeError`` with its messages, and a non-positive size keeps the
+    cropped size. Returns the options for :py:class:`CudaDecoders`."""
+    crop = {
+        "left": crop_left,
+        "top": crop_top,
+        "right": crop_right,
+        "bottom": crop_bottom,
+    }
+    for side, v in crop.items():
+        if v < 0:
+            raise RuntimeError(f"crop.{side} must be non-negative. Found: {v}")
+    for name, v in (("width", scale_width), ("height", scale_height)):
+        if v > 0 and v % 2:
+            raise RuntimeError(f"{name} must be positive and even. Found: {v}")
+    width = codec.width - crop_left - crop_right
+    if width <= 0:
+        raise RuntimeError(
+            f"Invalid image width: {width} (source width: {codec.width}, "
+            f"crop.left: {crop_left}, crop.right: {crop_right})"
+        )
+    height = codec.height - crop_top - crop_bottom
+    if height <= 0:
+        raise RuntimeError(
+            f"Invalid image height: {height} (source height: {codec.height}, "
+            f"crop.top: {crop_top}, crop.bottom: {crop_bottom})"
+        )
+    return {
+        "crop_left": crop_left,
+        "crop_top": crop_top,
+        "crop_right": crop_right,
+        "crop_bottom": crop_bottom,
+        "scale_width": scale_width if scale_width > 0 else -1,
+        "scale_height": scale_height if scale_height > 0 else -1,
+    }
+
+
+def _streaming_decode_batches(
+    device_config: CUDAConfig,
+    codec: VideoCodec,
+    packets: Iterable[VideoPackets],
+    num_frames: int,
+    **post_processing: int,
+) -> Iterator[CUDABuffer]:
+    """Private. Decode a stream to NV12 batches of exactly ``num_frames`` frames
+    (the last one holds the rest), allocated with the allocator of
+    ``device_config`` and complete when yielded, as
+    ``NvDecDecoder.streaming_decode_packets`` and ``flush`` do."""
+    options = _legacy_post_processing(codec, **post_processing)
+    batcher = _libspdl_cuda._FrameBatcher(device_config, num_frames)  # type: ignore[attr-defined]
+    decoders = _shared_decoders(device_config)
+    for buffer in decoders._streaming_decode(codec, packets, pix_fmt="nv12", **options):
+        yield from batcher.push(buffer)
+    if (last := batcher.flush()) is not None:
+        yield last

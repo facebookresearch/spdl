@@ -34,6 +34,7 @@ set(srcs
 
 if (SPDL_USE_NVCODEC)
   list(APPEND srcs
+    nvdec/batcher.cpp
     nvdec/decoder.cpp
     nvdec/decoders.cpp
     nvdec/detail/buffer.cpp
@@ -44,6 +45,7 @@ if (SPDL_USE_NVCODEC)
     nvdec/detail/stream.cpp
     nvdec/detail/utils.cpp
     nvdec/detail/wrapper.cpp
+    nvdec/shared.cpp
     )
   list(APPEND deps nvcuvid-stub)
 endif()
