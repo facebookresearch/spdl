@@ -216,6 +216,9 @@ class CudaDecoders {
   /// started the shutdown.
   void shutdown(bool wait = true);
 
+  /// Whether `shutdown` has been called.
+  bool is_shut_down() const;
+
   /// Wait for the background teardowns of every `CudaDecoders` of the
   /// process (`shutdown(false)`, also from the destructor). Returns `false`
   /// if some are still running after `timeout_seconds`.

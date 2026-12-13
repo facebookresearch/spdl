@@ -194,6 +194,10 @@ void register_cuda_decoders(nb::module_& m) {
       },
       nb::arg("codec"),
       nb::arg("options"));
+  decoders.def(
+      "is_shut_down",
+      &CudaDecoders::is_shut_down,
+      "Whether `shutdown` has been called.");
   nb::class_<FrameBatcher>(
       m,
       "_FrameBatcher",
