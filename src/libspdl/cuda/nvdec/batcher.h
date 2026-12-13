@@ -27,9 +27,8 @@ CUDABuffer copy_frames(const CUDABuffer& frames, const CUDAConfig& config);
 /// number of frames varies) into batches of exactly `num_frames` frames.
 ///
 /// The batches are allocated with the allocator of `config`, and the frames
-/// are copied into them on its stream. Like the batches of
-/// `NvDecDecoder::streaming_decode_packets`, a returned batch is complete: the
-/// copies have finished.
+/// are copied into them on its stream. A returned batch is complete: the copies
+/// have finished.
 class FrameBatcher {
   CUDAConfig config_;
   size_t num_frames_;

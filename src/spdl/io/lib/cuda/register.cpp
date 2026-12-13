@@ -38,7 +38,6 @@ NB_MODULE(SPDL_CUDA_EXT_NAME, m) {
   m.attr("_CompletionQueue") = core.attr("_CompletionQueue");
   spdl::cuda::register_types(m);
   spdl::cuda::register_buffers(m);
-  spdl::cuda::register_decoding_nvdec(m);
   spdl::cuda::register_cuda_decoders(m);
   spdl::cuda::register_decoding_nvjpeg(m);
   spdl::cuda::register_storage(m);

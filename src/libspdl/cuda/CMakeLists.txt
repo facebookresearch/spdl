@@ -35,17 +35,13 @@ set(srcs
 if (SPDL_USE_NVCODEC)
   list(APPEND srcs
     nvdec/batcher.cpp
-    nvdec/decoder.cpp
     nvdec/decoders.cpp
-    nvdec/detail/buffer.cpp
     nvdec/detail/codec.cpp
     nvdec/detail/create_info.cpp
-    nvdec/detail/decoder.cpp
     nvdec/detail/decoder_pool.cpp
     nvdec/detail/job.cpp
     nvdec/detail/lane.cpp
     nvdec/detail/stream.cpp
-    nvdec/detail/utils.cpp
     nvdec/detail/wrapper.cpp
     nvdec/detail/write_frame.cpp
     nvdec/shared.cpp

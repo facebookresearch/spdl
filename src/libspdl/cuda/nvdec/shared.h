@@ -28,9 +28,8 @@ std::shared_ptr<CudaDecoders> shared_cuda_decoders(int device_index);
 /// buffer allocated with its allocator, on its stream. The buffer is complete
 /// on return.
 ///
-/// Keeps the behavior of the per-thread `NvDecDecoder` its callers used
-/// before: invalid options raise `std::runtime_error`, and a non-positive size
-/// keeps the cropped size.
+/// Keeps the behavior that `decode_packets_nvdec` documents: invalid options
+/// raise `std::runtime_error`, and a non-positive size keeps the cropped size.
 CUDABuffer decode_clip(
     const CUDAConfig& config,
     spdl::core::VideoPacketsPtr packets,
