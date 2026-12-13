@@ -228,7 +228,7 @@ jobs:
       - name: Unit test
         # Backstop so a hung test fails the job in minutes instead of stalling
         # until the global Actions limit. The per-test --timeout below fires first.
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: |
           source .github/scripts/helper.sh
           set -ex
@@ -236,9 +236,8 @@ jobs:
           nvidia-smi
 
           python .github/scripts/check_gpu.py "${{inputs.use-nvdec}}" "${{inputs.use-rocm}}"
-          run_python_tests "${{ inputs.test-concurrency }}" \
-              tests/cuda/ \
-              tests/io/
+          run_python_tests 0 tests/cuda/
+          run_python_tests "${{ inputs.test-concurrency }}" tests/io/
 
   test-cpu:
     if: "${{ inputs.run-test == 'true' }}"
