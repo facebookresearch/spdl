@@ -38,6 +38,8 @@ if (SPDL_USE_NVCODEC)
     nvdec/decoder.cpp
     nvdec/decoders.cpp
     nvdec/detail/buffer.cpp
+    nvdec/detail/codec.cpp
+    nvdec/detail/create_info.cpp
     nvdec/detail/decoder.cpp
     nvdec/detail/decoder_pool.cpp
     nvdec/detail/job.cpp
@@ -45,6 +47,7 @@ if (SPDL_USE_NVCODEC)
     nvdec/detail/stream.cpp
     nvdec/detail/utils.cpp
     nvdec/detail/wrapper.cpp
+    nvdec/detail/write_frame.cpp
     nvdec/shared.cpp
     )
   list(APPEND deps nvcuvid-stub)

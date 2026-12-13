@@ -15,11 +15,11 @@
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/event.h"
 #include "libspdl/cuda/detail/utils.h"
+#include "libspdl/cuda/nvdec/detail/codec.h"
 #include "libspdl/cuda/nvdec/detail/decoder_pool.h"
 #include "libspdl/cuda/nvdec/detail/job.h"
 #include "libspdl/cuda/nvdec/detail/lane.h"
 #include "libspdl/cuda/nvdec/detail/stream.h"
-#include "libspdl/cuda/nvdec/detail/utils.h"
 
 #include <charconv>
 #include <chrono>

@@ -15,6 +15,8 @@
 #include "libspdl/core/detail/tracing.h"
 
 #include "libspdl/cuda/detail/utils.h"
+#include "libspdl/cuda/nvdec/detail/codec.h"
+#include "libspdl/cuda/nvdec/detail/create_info.h"
 #include "libspdl/cuda/nvdec/detail/decoder.h"
 #include "libspdl/cuda/nvdec/detail/utils.h"
 
@@ -477,7 +479,7 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
 
   // Check if the input video is supported.
   CUVIDDECODECAPS caps = check_capacity(video_fmt, cap_cache_);
-  auto output_fmt = get_output_sufrace_format(video_fmt, &caps);
+  auto output_fmt = get_output_surface_format(video_fmt, &caps);
 
   if (output_fmt != cudaVideoSurfaceFormat_NV12) {
     SPDL_FAIL(
@@ -523,7 +525,7 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
   // Update decoder
   [&]() {
     if (!decoder_) {
-      decoder_.reset(get_decoder(&new_decoder_param));
+      decoder_.reset(create_decoder(&new_decoder_param));
       return;
     }
     switch (update_type(decoder_param_, new_decoder_param)) {
@@ -535,7 +537,7 @@ int NvDecDecoderCore::handle_video_sequence(CUVIDEOFORMAT* video_fmt) {
         break;
       case RECREATE:
         mapped_frames_.unmap_all();
-        decoder_.reset(get_decoder(&new_decoder_param));
+        decoder_.reset(create_decoder(&new_decoder_param));
         break;
     }
   }();

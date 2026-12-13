@@ -13,7 +13,7 @@
 #include <libspdl/core/future.h>
 #include <libspdl/core/packets.h>
 #include <libspdl/cuda/buffer.h>
-#include <libspdl/cuda/nvdec/decoder.h>
+#include <libspdl/cuda/nvdec/types.h>
 #include <libspdl/cuda/types.h>
 
 #include <cstddef>

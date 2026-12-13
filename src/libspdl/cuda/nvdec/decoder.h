@@ -9,6 +9,7 @@
 #pragma once
 
 #include <libspdl/cuda/buffer.h>
+#include <libspdl/cuda/nvdec/types.h>
 #include <libspdl/cuda/storage.h>
 
 #include <libspdl/core/generator.h>
@@ -51,16 +52,6 @@ struct NvDecOptions {
   /// and parsers (one per codec) kept alive for reuse. When exceeded, the least
   /// recently used one is destroyed.
   unsigned int max_cached_decoders = 4;
-};
-
-/// Pixel format of the buffers returned by NVDEC decoding.
-enum class NvDecOutputFormat {
-  /// NV12, shape `[num_frames, height*1.5, width]`.
-  NV12,
-  /// Planar RGB (BT.709), shape `[num_frames, 3, height, width]`.
-  RGB,
-  /// Planar BGR (BT.709), shape `[num_frames, 3, height, width]`.
-  BGR,
 };
 
 /// Generator type for yielding decoded frame batches.

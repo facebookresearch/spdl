@@ -9,7 +9,7 @@
 #pragma once
 
 #include <libspdl/cuda/buffer.h>
-#include <libspdl/cuda/nvdec/decoder.h>
+#include <libspdl/cuda/nvdec/types.h>
 #include <libspdl/cuda/types.h>
 
 #include <cuda.h>
@@ -17,19 +17,6 @@
 #include <deque>
 
 namespace spdl::cuda::detail {
-
-/// Enqueues the copy (NV12) or the color conversion (RGB/BGR) of one decoded
-/// NV12 frame of `width` x `height` pixels at `src` (with `pitch` bytes per
-/// row) into `dst`, on `stream`. The destination layout is `[height*1.5,
-/// width]` for NV12 and `[3, height, width]` for RGB/BGR.
-void write_frame(
-    CUstream stream,
-    NvDecOutputFormat format,
-    const void* src,
-    size_t pitch,
-    void* dst,
-    size_t width,
-    size_t height);
 
 /// Batches decoded video frames into contiguous CUDA buffers.
 ///

@@ -15,8 +15,9 @@
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
-#include "libspdl/cuda/nvdec/detail/buffer.h"
-#include "libspdl/cuda/nvdec/detail/utils.h"
+#include "libspdl/cuda/nvdec/detail/codec.h"
+#include "libspdl/cuda/nvdec/detail/create_info.h"
+#include "libspdl/cuda/nvdec/detail/write_frame.h"
 
 #include <algorithm>
 #include <chrono>
@@ -597,7 +598,7 @@ int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
   auto caps = device_.get_caps(
       fmt->codec, fmt->chroma_format, fmt->bit_depth_luma_minus8);
   check_supported(*fmt, caps);
-  auto output_format = get_output_sufrace_format(fmt, &caps);
+  auto output_format = get_output_surface_format(fmt, &caps);
   if (output_format != cudaVideoSurfaceFormat_NV12) {
     throw NvDecUnsupportedStreamError(
         core::detail::format(
