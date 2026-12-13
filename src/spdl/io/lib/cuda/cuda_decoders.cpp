@@ -10,12 +10,15 @@
 
 #ifdef SPDL_USE_NVCODEC
 #include <libspdl/core/packets.h>
+#include <libspdl/cuda/nvdec/batcher.h>
 #include <libspdl/cuda/nvdec/decoders.h>
+#include <libspdl/cuda/nvdec/shared.h>
 
 #include "spdl/io/lib/async_decoders/bind.h"
 
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/unique_ptr.h>
@@ -191,6 +194,34 @@ void register_cuda_decoders(nb::module_& m) {
       },
       nb::arg("codec"),
       nb::arg("options"));
+  nb::class_<FrameBatcher>(
+      m,
+      "_FrameBatcher",
+      "Collects buffers of frames into batches of a fixed number of frames.")
+      .def(
+          nb::init<const CUDAConfig&, size_t>(),
+          nb::arg("device_config"),
+          nb::arg("num_frames"))
+      .def(
+          "push",
+          &FrameBatcher::push,
+          nb::call_guard<nb::gil_scoped_release>(),
+          nb::arg("frames"))
+      .def(
+          "flush",
+          &FrameBatcher::flush,
+          nb::call_guard<nb::gil_scoped_release>());
+  m.def(
+      "_shared_cuda_decoders",
+      [](const CUDAConfig& config) {
+        return shared_cuda_decoders(config.device_index);
+      },
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("device_config"));
+  m.def(
+      "_device_index",
+      [](const CUDAConfig& config) { return config.device_index; },
+      nb::arg("device_config"));
   m.def(
       "_wait_background_shutdowns",
       &CudaDecoders::wait_background_shutdowns,

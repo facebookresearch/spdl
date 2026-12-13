@@ -23,7 +23,7 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import overload, TYPE_CHECKING
 
-from . import _config, _core, _fuse, _preprocessing
+from . import _config, _core, _cuda_decoders, _fuse, _preprocessing
 from ._common import _resolve_src
 from ._core import _FILTER_DESC_DEFAULT, TimeWindow
 from .lib import _libspdl, _libspdl_cuda
@@ -609,8 +609,8 @@ def streaming_load_video_nvdec(
         post_processing_params: The post processing parameters
             passed to :py:class:`NvDecDecoder.init`.
 
-        use_cache: If ``True`` (default), the decoder instance cached in thread
-            local storage is used. Otherwise a new decoder instance is created.
+        use_cache: Has no effect. The decoders are shared per device and
+            reused across calls.
 
     Yields:
         CUDA buffers in batches of ``num_frames``.
@@ -631,16 +631,13 @@ def streaming_load_video_nvdec(
     _core.log_api_usage_once("spdl.io.streaming_load_video_nvdec")
 
     demuxer = _core.Demuxer(src)
-    decoder = _core.nvdec_decoder(
+    yield from _cuda_decoders._streaming_decode_batches(
         device_config,
         demuxer.video_codec,
-        use_cache=use_cache,
+        _packet_stream(demuxer, num_frames),
+        num_frames,
         **(post_processing_params if post_processing_params is not None else {}),
     )
-    decoder.init_buffer(num_frames)
-    for packets in _packet_stream(demuxer, num_frames):
-        yield from decoder.streaming_decode_packets(packets)
-    yield from decoder.flush()
 
 
 ################################################################################
