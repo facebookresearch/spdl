@@ -31,6 +31,17 @@ extract_packets_at_indices(
     std::vector<size_t> indices,
     bool h264_idr_split = true);
 
+/// Split video packets into decoding groups, each starting with a keyframe
+/// that decoding can start from (for H.264, a verified IDR access unit).
+///
+/// Each group is `(start, end, num_invalid)`: the packets `[start, end)`,
+/// which include the packets after the next group's keyframe whose
+/// presentation timestamp is earlier than it (e.g. leading pictures), and the
+/// number of packets of the group whose timestamp is earlier than its
+/// keyframe (decoded only with the previous group).
+std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_groups(
+    const VideoPackets& packets);
+
 /// Get packet timestamps in seconds.
 ///
 /// By default, applies user-specified window filtering and sorts timestamps

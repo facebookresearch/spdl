@@ -19,6 +19,7 @@
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
 #include <algorithm>
+#include <bitset>
 #include <cassert>
 #include <concepts>
 #include <cstring>
@@ -34,7 +35,44 @@ extern "C" {
 namespace spdl::core {
 
 namespace {
-std::optional<bool> h264_idr(
+// What an H.264 access unit tells about splitting: whether it is an IDR
+// access unit, and the ids of the parameter sets it carries in band.
+struct H264AccessUnit {
+  bool idr = false;
+  std::bitset<32> sps;
+  std::bitset<256> pps;
+};
+
+// The `skip`-th byte onward of a NAL unit payload (after its header), read as
+// an unsigned Exp-Golomb code. Emulation prevention bytes are skipped.
+std::optional<uint32_t> read_ue(const uint8_t* data, size_t size, size_t skip) {
+  uint64_t bits = 0;
+  int num_bits = 0;
+  int zeros = 0;
+  for (size_t i = 0, kept = 0; i < size && num_bits <= 56; ++i) {
+    if (zeros >= 2 && data[i] == 3) {
+      zeros = 0;
+      continue;
+    }
+    zeros = data[i] ? 0 : zeros + 1;
+    if (kept++ >= skip) {
+      bits = (bits << 8) | data[i];
+      num_bits += 8;
+    }
+  }
+  int leading = 0;
+  while (leading < num_bits && !((bits >> (num_bits - 1 - leading)) & 1)) {
+    ++leading;
+  }
+  if (leading > 31 || 2 * leading + 1 > num_bits) {
+    return std::nullopt;
+  }
+  const auto value = (bits >> (num_bits - 2 * leading - 1)) &
+      ((uint64_t{1} << (leading + 1)) - 1);
+  return static_cast<uint32_t>(value - 1);
+}
+
+std::optional<H264AccessUnit> h264_access_unit(
     const AVPacket& packet,
     const AVCodecParameters& codec) {
   if (!packet.data || packet.size <= 0) {
@@ -42,28 +80,54 @@ std::optional<bool> h264_idr(
   }
   const auto* data = packet.data;
   const auto size = static_cast<size_t>(packet.size);
-  bool idr = false;
+  H264AccessUnit unit;
   bool other_vcl = false;
   const auto accept_nal = [&](size_t offset, size_t length) {
     if (length < 2 || (data[offset] & 0x80)) {
       return false;
     }
     const auto type = data[offset] & 31;
-    if (!type || type == 7 || type == 8 || type > 12) {
+    if (type == 7 || type == 8) {
+      // In-band parameter sets (e.g. Annex B) are accepted only before the
+      // slices of the access unit; see `result`. The SPS id follows
+      // profile_idc, the constraint flags and level_idc.
+      if (unit.idr || other_vcl) {
+        return false;
+      }
+      const auto id = read_ue(data + offset + 1, length - 1, type == 7 ? 3 : 0);
+      if (!id || *id >= (type == 7 ? 32u : 256u)) {
+        return false;
+      }
+      if (type == 7) {
+        unit.sps.set(*id);
+      } else {
+        unit.pps.set(*id);
+      }
+      return true;
+    }
+    if (!type || type > 12) {
       return false;
     }
     if (type == 5) {
       if (!(data[offset] & 0x60) || other_vcl) {
         return false;
       }
-      idr = true;
+      unit.idr = true;
     } else if (type <= 4) {
-      if (idr) {
+      if (unit.idr) {
         return false;
       }
       other_vcl = true;
     }
     return true;
+  };
+  // In-band parameter sets outside an IDR access unit may update the stream:
+  // uncertain.
+  const auto result = [&]() -> std::optional<H264AccessUnit> {
+    if ((unit.sps.any() || unit.pps.any()) && !unit.idr) {
+      return std::nullopt;
+    }
+    return unit;
   };
   if (codec.extradata && codec.extradata_size >= 5 && codec.extradata[0] == 1) {
     const size_t length_size = (codec.extradata[4] & 3) + 1;
@@ -81,7 +145,7 @@ std::optional<bool> h264_idr(
       }
       offset += length;
     }
-    return idr;
+    return result();
   }
   std::optional<size_t> start;
   for (size_t i = 0; i + 3 < size; ++i) {
@@ -110,7 +174,7 @@ std::optional<bool> h264_idr(
   if (!start || *start >= size || !accept_nal(*start, size - *start)) {
     return std::nullopt;
   }
-  return idr;
+  return result();
 }
 
 std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_indices(
@@ -164,6 +228,11 @@ std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_indices(
   std::vector<std::tuple<size_t, int64_t>> keyframe_pts;
   keyframe_pts.emplace_back(0, packets[0]->pts);
   bool can_split_h264 = true;
+  // The parameter sets defined in band so far. An IDR access unit starts a
+  // group only if it re-sends all of them, so that the group has every
+  // parameter set its slices can refer to.
+  std::bitset<32> sps;
+  std::bitset<256> pps;
   for (size_t i = 0; i < packets.size(); ++i) {
     auto pkt = packets[i];
     bool independent = true;
@@ -173,9 +242,15 @@ std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_indices(
           can_split_h264 = false;
         }
       }
-      const auto idr = can_split_h264 ? h264_idr(*pkt, *codec) : std::nullopt;
-      can_split_h264 = can_split_h264 && idr.has_value();
-      independent = idr.value_or(false);
+      const auto unit =
+          can_split_h264 ? h264_access_unit(*pkt, *codec) : std::nullopt;
+      can_split_h264 = can_split_h264 && unit.has_value();
+      independent = unit && unit->idr && (sps & ~unit->sps).none() &&
+          (pps & ~unit->pps).none();
+      if (unit) {
+        sps |= unit->sps;
+        pps |= unit->pps;
+      }
     }
     if (i && (pkt->flags & AV_PKT_FLAG_KEY) && independent) {
       keyframe_pts.emplace_back(i, pkt->pts);
@@ -229,6 +304,16 @@ extract_packets(const VideoPacketsPtr& src, size_t start, size_t end) {
 }
 
 } // namespace
+
+std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_groups(
+    const VideoPackets& packets) {
+  const auto& pkts = detail::get_packets(packets.pkts);
+  if (pkts.empty()) {
+    return {};
+  }
+  return get_keyframe_indices(
+      pkts, packets.codec ? detail::get_codecpar(*packets.codec) : nullptr);
+}
 
 std::vector<std::tuple<VideoPacketsPtr, std::vector<size_t>>>
 extract_packets_at_indices(

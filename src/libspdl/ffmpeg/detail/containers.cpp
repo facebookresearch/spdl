@@ -13,6 +13,7 @@
 #include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
+#include "libspdl/ffmpeg/packet_utils.h"
 
 #include <string_view>
 #include <utility>
@@ -72,6 +73,7 @@ constexpr ContainerOps container_ops{
     .get_packet_data = get_packet_data,
     .copy_codec_parameters = copy_codec_parameters,
     .free_codec_parameters = free_codec_parameters,
+    .get_decoding_groups = get_keyframe_groups,
 };
 
 void register_container_ops() {

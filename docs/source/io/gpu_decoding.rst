@@ -85,12 +85,29 @@ one thread with :py:meth:`~spdl.io.CudaDecoders.decode_future` or
 
 When a clip only needs some of its frames, for example 16 frames sampled from a window of 64 for
 training, pass their indices as ``frame_indices``.
-The other frames are still decoded, because later frames can refer to them, but they are not
-converted or copied, and the output holds only the selected frames:
+The output holds only the selected frames, the same as decoding all the frames and selecting them:
 
 .. code-block:: python
 
    buffer = decoders.decode(packets, pix_fmt="rgb", frame_indices=range(0, 64, 4))
+
+Only what the selected frames need is decoded.
+The packets are split at the keyframes that decoding can start from (H.264 and HEVC IDR pictures,
+VP9 and AV1 keyframes), and the parts that hold no selected frame are skipped.
+Within a part, the frames that later frames refer to are decoded, and the other frames are not
+decoded where the codec allows it (H.264), and are not converted or copied.
+So taking a few frames from a long video costs about one group of pictures per selected frame:
+
+.. code-block:: python
+
+   packets = spdl.io.demux_video("long_video.mp4", bsf="h264_mp4toannexb")
+   num_frames = len(packets.get_timestamps())
+   indices = sorted({i * num_frames // 8 for i in range(8)})  # up to 8 frames spread over the video
+   buffer = decoders.decode(packets, frame_indices=indices)
+
+Videos encoded with open groups of pictures (the default of libx265, and of libx264 with
+``open_gop=1``) have frames that refer to the group before them, so their parts are longer and
+decoding them saves less.
 
 .. _cuda-decoders-vs-nvdec-decoder:
 

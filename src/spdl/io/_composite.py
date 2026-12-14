@@ -866,9 +866,12 @@ def sample_decode_video(
     specified by ``indices``. Internally, it splits the packets into
     smaller set of packets and decode the minimum number of frames to
     retrieve the specified frames. H.264 recovery-point keyframes retain
-    their preceding dependencies; only verified IDR packets start a new
-    decoding group. Uncertain framing or parameter-set updates retain a
-    larger group. Filters operate within each decoding group.
+    their preceding dependencies; only verified IDR packets (with their
+    parameter sets, when the packets carry them in band) start a new decoding
+    group. Uncertain framing or parameter-set updates retain a larger group.
+    Leading pictures, which are decoded after a keyframe but presented before
+    it (e.g. the RASL pictures of HEVC open GOPs), are decoded with the group
+    before the keyframe. Filters operate within each decoding group.
 
     Within a group, decoding stops after the last selected frame, and H.264
     pictures that are neither selected nor referenced by another picture are

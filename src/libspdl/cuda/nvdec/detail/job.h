@@ -24,6 +24,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace spdl::cuda::detail {
@@ -64,6 +65,12 @@ struct DecodeJob {
   // The frames of the time window to output (strictly increasing); all if
   // empty.
   std::vector<int64_t> frame_indices;
+  // Set when `frame_indices` needs only some decoding groups: the packet
+  // ranges to decode (sorted, disjoint, each starting at a keyframe decoding
+  // can start from), and the presentation timestamps of the selected frames,
+  // which identify them since the frames of the other groups are not output.
+  std::vector<std::pair<size_t, size_t>> ranges;
+  std::vector<int64_t> selected_pts;
   // Crop and scale of the output; see `CudaDecodeOptions`.
   CropArea crop{};
   int scale_width = -1;

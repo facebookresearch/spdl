@@ -314,11 +314,17 @@ class CudaDecoders:
             frame_indices: The frames of the time window to output, as
                 indices from its first frame (in presentation order),
                 non-negative and strictly increasing. ``None`` outputs all
-                frames. The other frames are still decoded, because later
-                frames can refer to them, but they are not mapped, converted
-                or copied. When a clip samples a few of its frames (e.g. 16 of
-                64 for training), this saves GPU work and CUDA calls, and the
-                output holds only ``len(frame_indices)`` frames.
+                frames. Only what the selected frames need is decoded: the
+                packets are split at the keyframes that decoding can start
+                from (H.264 and HEVC IDR pictures, VP9 and AV1 keyframes), and
+                the parts with no selected frame are skipped. Within a part,
+                the frames that later frames refer to are decoded, and the
+                other frames are not mapped, converted or copied. So decoding
+                a few frames of a long video costs about one group of pictures
+                per frame, and when a clip samples a few of its frames (e.g.
+                16 of 64 for training), this saves GPU work and CUDA calls.
+                The output holds only ``len(frame_indices)`` frames, the same
+                as decoding all frames and selecting them.
             crop_left, crop_top, crop_right, crop_bottom: Pixels removed from
                 each side of the frame by the decoder, before scaling.
             scale_width, scale_height: Size of the output frames, after
