@@ -34,6 +34,8 @@ if TYPE_CHECKING:
 
 PixFmt = Literal["nv12", "rgb", "bgr"]
 OddSize = Literal["crop", "error"]
+ColorMatrix = Literal["auto", "bt601", "bt709", "bt2020"]
+ColorRange = Literal["auto", "limited", "full"]
 
 _LG: logging.Logger = logging.getLogger(__name__)
 
@@ -81,6 +83,8 @@ def _options(
     scale_width: int,
     scale_height: int,
     odd_size: str,
+    color_matrix: str = "auto",
+    color_range: str = "auto",
 ) -> Any:
     """The native per-clip options. Raises ``ValueError`` for invalid ones the
     native side cannot represent."""
@@ -93,6 +97,8 @@ def _options(
         scale_width,
         scale_height,
         odd_size,
+        color_matrix,
+        color_range,
     )
 
 
@@ -103,12 +109,21 @@ def _stream_options(
     scale_height: int,
     max_frames: int | None,
     odd_size: str = "crop",
+    color_matrix: str = "auto",
+    color_range: str = "auto",
 ) -> Any:
     """The native options of a stream."""
     if max_frames is not None and max_frames <= 0:
         raise ValueError(f"`max_frames` must be positive or None. Found: {max_frames}")
     return _libspdl_cuda._CudaStreamOptions(  # type: ignore[attr-defined]
-        pix_fmt, crop, scale_width, scale_height, max_frames or 0, odd_size
+        pix_fmt,
+        crop,
+        scale_width,
+        scale_height,
+        max_frames or 0,
+        odd_size,
+        color_matrix,
+        color_range,
     )
 
 
@@ -269,6 +284,8 @@ class CudaDecoders:
         scale_width: int = -1,
         scale_height: int = -1,
         odd_size: OddSize = "crop",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
     ) -> CUDABuffer:
         """Decode one clip and wait for it.
 
@@ -288,8 +305,9 @@ class CudaDecoders:
                 - ``"nv12"``: ``uint8`` ``[num_frames, height * 3 // 2, width]``.
                   10/12-bit 4:2:0 streams are converted to 8 bits.
                 - ``"rgb"``, ``"bgr"``: planar ``uint8``
-                  ``[num_frames, 3, height, width]`` (BT.709), converted
-                  directly from the decoder output.
+                  ``[num_frames, 3, height, width]``, converted directly from
+                  the decoder output with ``color_matrix`` and
+                  ``color_range``.
 
                 The format is chosen per clip; the decoders are shared by all
                 formats.
@@ -321,6 +339,20 @@ class CudaDecoders:
                 An explicit odd ``scale_width`` or ``scale_height`` always
                 raises. (Before this option, odd sizes were output with a
                 corrupted last row and column.)
+            color_matrix: The matrix of the RGB/BGR conversion: ``"bt601"``,
+                ``"bt709"`` or ``"bt2020"`` (non-constant luminance).
+                ``"auto"`` follows the stream's tags: the container's, else
+                the bitstream's. An untagged stream uses BT.601, like FFmpeg
+                (and so SPDL's CPU decoding), and other matrices (e.g. FCC or
+                YCgCo) use BT.601 with a warning logged once.
+            color_range: The range of the YUV samples: ``"limited"`` (16-235)
+                or ``"full"`` (0-255). ``"auto"`` follows the stream's tags,
+                and is limited when untagged.
+
+                Only the matrix and the range are applied: HDR transfer
+                functions (PQ, HLG) are not, and there is no tone mapping.
+                (Before these options, the conversion always used BT.709
+                limited range, with chroma scaled slightly too much.)
 
         Returns:
             The decoded frames. ``buffer.metadata``
@@ -332,8 +364,9 @@ class CudaDecoders:
             ValueError: The packets are not in Annex B format,
                 ``frame_indices`` is empty, negative or not strictly
                 increasing, the crop is negative or leaves no pixels, the
-                scale is not positive and even, or ``odd_size="error"`` and
-                the cropped size is odd.
+                scale is not positive and even, ``odd_size="error"`` and the
+                cropped size is odd, or ``color_matrix`` or ``color_range``
+                is not one of the values above.
             RuntimeError: Decoding failed, e.g. an index in ``frame_indices``
                 is beyond the frames of the time window.
 
@@ -349,6 +382,8 @@ class CudaDecoders:
             scale_width,
             scale_height,
             odd_size,
+            color_matrix,
+            color_range,
         )
         return self._native.decode(packets, options)
 
@@ -365,6 +400,8 @@ class CudaDecoders:
         scale_width: int = -1,
         scale_height: int = -1,
         odd_size: OddSize = "crop",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
     ) -> _NativeFuture[CUDABuffer]:
         """Like :py:meth:`decode`, but return a future without waiting.
 
@@ -377,7 +414,7 @@ class CudaDecoders:
             frame_indices: See :py:meth:`decode`.
             crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
             scale_width, scale_height: See :py:meth:`decode`.
-            odd_size: See :py:meth:`decode`.
+            odd_size, color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
             The future of the clip. It implements
@@ -397,6 +434,8 @@ class CudaDecoders:
             scale_width,
             scale_height,
             odd_size,
+            color_matrix,
+            color_range,
         )
         return self._native.decode_future(packets, options, None)
 
@@ -413,6 +452,8 @@ class CudaDecoders:
         scale_width: int = -1,
         scale_height: int = -1,
         odd_size: OddSize = "crop",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
     ) -> asyncio.Future[CUDABuffer]:
         """Like :py:meth:`decode`, but return an asyncio future.
 
@@ -433,7 +474,7 @@ class CudaDecoders:
             frame_indices: See :py:meth:`decode`.
             crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
             scale_width, scale_height: See :py:meth:`decode`.
-            odd_size: See :py:meth:`decode`.
+            odd_size, color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
             An awaitable future of the decoded frames.
@@ -445,6 +486,8 @@ class CudaDecoders:
             scale_width,
             scale_height,
             odd_size,
+            color_matrix,
+            color_range,
         )
         return self._loops.submit(
             lambda queue: self._native.decode_future(packets, options, queue)
@@ -464,6 +507,8 @@ class CudaDecoders:
         scale_width: int = -1,
         scale_height: int = -1,
         odd_size: OddSize = "crop",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
         chunks_in_flight: int = 2,
     ) -> Iterator[CUDABuffer]:
         """Private. Decode the chunks of one stream in order, yielding buffers.
@@ -491,6 +536,8 @@ class CudaDecoders:
                 scale_height,
                 max_frames,
                 odd_size,
+                color_matrix,
+                color_range,
             ),
         )
         pending: deque[_NativeFuture[list[CUDABuffer]]] = deque()
@@ -516,6 +563,8 @@ class CudaDecoders:
         scale_width: int = -1,
         scale_height: int = -1,
         odd_size: OddSize = "crop",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
         chunks_in_flight: int = 2,
     ) -> AsyncIterator[CUDABuffer]:
         """Private. :py:meth:`_streaming_decode` as an asynchronous generator.
@@ -534,6 +583,8 @@ class CudaDecoders:
                 scale_height,
                 max_frames,
                 odd_size,
+                color_matrix,
+                color_range,
             ),
         )
         pending: deque[asyncio.Future[list[CUDABuffer]]] = deque()

@@ -154,6 +154,7 @@ StreamChunk::StreamChunk(
 StreamState::StreamState(
     spdl::core::CodecID codec_id_,
     std::string codec_name_,
+    spdl::core::ColorTags container_color_,
     const CudaStreamOptions& options,
     std::shared_ptr<const CUDAConfig> config_,
     std::function<void(PooledDecoder)> give_back_)
@@ -165,6 +166,9 @@ StreamState::StreamState(
       scale_width(options.scale_width),
       scale_height(options.scale_height),
       odd_size(options.odd_size),
+      color_matrix(options.color_matrix),
+      color_range(options.color_range),
+      container_color(container_color_),
       max_frames(options.max_frames),
       config(std::move(config_)),
       give_back(std::move(give_back_)) {}

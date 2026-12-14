@@ -8,6 +8,7 @@
 
 #include "register_spdl_cuda_extensions.h"
 
+#include <libspdl/core/color.h>
 #include <libspdl/cuda/buffer.h>
 
 #ifdef SPDL_USE_CUDA
@@ -15,6 +16,7 @@
 #endif
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/string.h>
 #include <nanobind/stl/unique_ptr.h>
 
 namespace nb = nanobind;
@@ -24,18 +26,34 @@ void register_color_conversion(nb::module_& m) {
   m.def(
       "nv12_to_planar_rgb",
 #ifndef SPDL_USE_CUDA
-      [](const CUDABuffer&, const CUDAConfig&, int, bool) -> CUDABufferPtr {
+      [](const CUDABuffer&,
+         const CUDAConfig&,
+         const std::string&,
+         const std::string&,
+         bool) -> CUDABufferPtr {
         throw std::runtime_error("SPDL is not built with CUDA support.");
       },
 #else
-      &nv12_to_planar_rgb,
+      [](const CUDABuffer& buffer,
+         const CUDAConfig& config,
+         const std::string& color_matrix,
+         const std::string& color_range,
+         bool sync) {
+        return nv12_to_planar_rgb(
+            buffer,
+            config,
+            core::to_color_matrix(color_matrix),
+            core::to_color_range(color_range),
+            sync);
+      },
 #endif
       R"(Convert batched NV12 frames to planar RGB.
 
 Args:
     buffer: 3D buffer with shape ``[num_frames, height*1.5, width]``.
     device_config: The CUDA device configuration.
-    matrix_coeff: Color matrix coefficients for conversion (default: ``BT.709``).
+    color_matrix: ``"bt601"``, ``"bt709"`` (default) or ``"bt2020"``.
+    color_range: ``"limited"`` (default) or ``"full"``.
     sync: If ``True``, synchronizes the stream before returning.
 
 Returns:
@@ -45,23 +63,40 @@ Returns:
       nb::arg("buffer"),
       nb::kw_only(),
       nb::arg("device_config"),
-      nb::arg("matrix_coeff") = 1,
+      nb::arg("color_matrix") = "bt709",
+      nb::arg("color_range") = "limited",
       nb::arg("sync") = true);
   m.def(
       "nv12_to_planar_bgr",
 #ifndef SPDL_USE_CUDA
-      [](const CUDABuffer&, const CUDAConfig&, int, bool) -> CUDABufferPtr {
+      [](const CUDABuffer&,
+         const CUDAConfig&,
+         const std::string&,
+         const std::string&,
+         bool) -> CUDABufferPtr {
         throw std::runtime_error("SPDL is not built with CUDA support.");
       },
 #else
-      &nv12_to_planar_bgr,
+      [](const CUDABuffer& buffer,
+         const CUDAConfig& config,
+         const std::string& color_matrix,
+         const std::string& color_range,
+         bool sync) {
+        return nv12_to_planar_bgr(
+            buffer,
+            config,
+            core::to_color_matrix(color_matrix),
+            core::to_color_range(color_range),
+            sync);
+      },
 #endif
       R"(Convert batched NV12 frames to planar BGR.
 
 Args:
     buffer: 3D buffer with shape ``[num_frames, height*1.5, width]``.
     device_config: The CUDA device configuration.
-    matrix_coeff: Color matrix coefficients for conversion (default: ``BT.709``).
+    color_matrix: ``"bt601"``, ``"bt709"`` (default) or ``"bt2020"``.
+    color_range: ``"limited"`` (default) or ``"full"``.
     sync: If ``True``, synchronizes the stream before returning.
 
 Returns:
@@ -71,7 +106,8 @@ Returns:
       nb::arg("buffer"),
       nb::kw_only(),
       nb::arg("device_config"),
-      nb::arg("matrix_coeff") = 1,
+      nb::arg("color_matrix") = "bt709",
+      nb::arg("color_range") = "limited",
       nb::arg("sync") = true);
 }
 } // namespace spdl::cuda

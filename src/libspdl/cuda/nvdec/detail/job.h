@@ -69,6 +69,11 @@ struct DecodeJob {
   int scale_width = -1;
   int scale_height = -1;
   OddSize odd_size = OddSize::Crop;
+  // The RGB/BGR conversion; see `CudaDecodeOptions`. `container_color` holds
+  // the tags of the clip's (or the stream's) codec.
+  spdl::core::ColorMatrix color_matrix = spdl::core::ColorMatrix::Auto;
+  spdl::core::ColorRange color_range = spdl::core::ColorRange::Auto;
+  spdl::core::ColorTags container_color{};
   // When the job entered the queue of the lanes.
   std::chrono::steady_clock::time_point queued_at{};
   // Set for a chunk of a stream, whose result is the chunk's future instead

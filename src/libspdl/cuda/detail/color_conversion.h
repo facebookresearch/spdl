@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <libspdl/core/color.h>
+
 #include <cstdint>
 
 struct CUstream_st;
@@ -25,7 +27,7 @@ void nv12_to_planar_rgb(
     int width,
     int height,
     int num_frames,
-    int matrix_coefficients);
+    const core::YuvToRgb& coefficients);
 
 void nv12_to_planar_bgr(
     CUstream stream,
@@ -36,6 +38,6 @@ void nv12_to_planar_bgr(
     int width,
     int height,
     int num_frames,
-    int matrix_coefficients);
+    const core::YuvToRgb& coefficients);
 
 } // namespace spdl::cuda::detail

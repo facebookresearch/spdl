@@ -13,11 +13,6 @@
 #include "libspdl/cuda/detail/utils.h"
 
 namespace spdl::cuda::detail {
-namespace {
-// Matrix coefficients of the RGB/BGR conversion. (BT.709, the default of
-// `nv12_to_planar_rgb`.)
-constexpr int kMatrixCoefficients = 1;
-} // namespace
 
 void write_frame(
     CUstream stream,
@@ -26,7 +21,8 @@ void write_frame(
     size_t pitch,
     void* dst,
     size_t width,
-    size_t height) {
+    size_t height,
+    const spdl::core::YuvToRgb& yuv_to_rgb) {
   switch (format) {
     case NvDecOutputFormat::NV12: {
       CUDA_MEMCPY2D cfg{
@@ -65,7 +61,7 @@ void write_frame(
          static_cast<int>(width),
          static_cast<int>(height),
          1,
-         kMatrixCoefficients);
+         yuv_to_rgb);
       break;
     }
   }

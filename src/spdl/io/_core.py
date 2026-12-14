@@ -37,6 +37,7 @@ __all__ = [
 
 import logging
 import threading
+import warnings
 from collections.abc import Iterator, Sequence
 from decimal import Decimal
 from fractions import Fraction
@@ -830,6 +831,8 @@ def decode_packets_nvdec(
     scale_width: int = -1,
     scale_height: int = -1,
     odd_size: str = "crop",
+    color_matrix: str = "auto",
+    color_range: str = "auto",
 ) -> "CUDABuffer":
     """**[Experimental]** Decode packets with NVDEC.
 
@@ -894,8 +897,20 @@ def decode_packets_nvdec(
             ``RuntimeError``. Before this option, odd sizes were output with
             a corrupted last row and column.
 
+        color_matrix (str): *Optional:* The matrix of the RGB/BGR conversion:
+            ``"auto"`` (default), ``"bt601"``, ``"bt709"`` or ``"bt2020"``.
+            See :py:meth:`CudaDecoders.decode`.
+
+        color_range (str): *Optional:* The range of the YUV samples:
+            ``"auto"`` (default), ``"limited"`` or ``"full"``.
+            See :py:meth:`CudaDecoders.decode`.
+
     Returns:
         A CUDABuffer object with shape [num_frames, 3, height, width].
+
+    .. versionchanged:: 0.10.0
+       The RGB conversion follows the video's color tags (``color_matrix``
+       and ``color_range``). It used BT.709 limited range for all videos.
     """
     log_api_usage_once("spdl.io.decode_packets_nvdec")
     packets = _fuse._unwrap_materialized(packets)
@@ -920,6 +935,8 @@ def decode_packets_nvdec(
                 scale_width,
                 scale_height,
                 odd_size,
+                color_matrix,
+                color_range,
             ),
             "packets",
             media="video",
@@ -970,6 +987,8 @@ def decode_packets_nvdec(
         scale_width,
         scale_height,
         odd_size,
+        color_matrix,
+        color_range,
     )
 
 
@@ -1337,89 +1356,135 @@ def transfer_buffer_cpu(buffer: "CUDABuffer | Tensor") -> "CPUBuffer":
 ################################################################################
 # Color conversion
 ################################################################################
-def nv12_to_rgb(
+# The H.273 matrix codes of the deprecated ``coeff`` argument. Unspecified
+# (2) and reserved (3) keep their previous meaning, BT.709.
+_COEFF_MATRIX: dict[int, str] = {
+    1: "bt709",
+    2: "bt709",
+    3: "bt709",
+    5: "bt601",
+    6: "bt601",
+    9: "bt2020",
+    10: "bt2020",
+}
+
+
+def _nv12_convert(
     buffers: "CUDABuffer",
-    *,
     device_config: "CUDAConfig",
-    coeff: int = 1,
-    sync: bool = False,
+    bgr: bool,
+    coeff: int | None,
+    color_matrix: str | None,
+    color_range: str | None,
+    sync: bool,
 ) -> "CUDABuffer":
-    """Given a batched CUDA buffer of NV12 images, convert them to (planar) RGB.
-
-    The pixel values are converted with the following formula;
-
-    .. code-block::
-
-       ┌ R ┐   ┌     ┐   ┌ Y - 16  ┐
-       │ G │ = │  M  │ * │ U - 128 │
-       └ B ┘   └     ┘   └ V - 128 ┘
-
-    The value of 3x3 matrix ``M`` can be changed with the argument ``coeff``.
-    By default, it uses BT709 conversion.
-
-    Args:
-        buffers: A batched buffer with shape ``[num_frames, H*1.5, W]`` where H*1.5
-            accounts for NV12 format.
-        device_config: Specifies the target CUDA device, and stream to use.
-        coeff: Select the matrix coefficient used for color conversion.
-            The following values are supported.
-
-            - ``1``: BT709 (default)
-            - ``4``: FCC
-            - ``5``: BT470
-            - ``6``: BT601
-            - ``7``: SMPTE240M
-            - ``8``: YCgCo
-            - ``9``: BT2020
-            - ``10``: BT2020C
-
-            If other values are provided, they are silently mapped to ``1``.
-
-        sync: If True, the function waits for the completion after launching the kernel.
-
-    Returns:
-        A CUDA buffer object with the shape ``(num_frames, 3, height, width)``.
-    """
+    if coeff is not None:
+        warnings.warn(
+            "`coeff` is deprecated. Use `color_matrix` instead.",
+            DeprecationWarning,
+            stacklevel=3,
+        )
+        if color_matrix is not None or color_range is not None:
+            raise ValueError(
+                "`coeff` cannot be combined with `color_matrix` or `color_range`."
+            )
+        if coeff not in _COEFF_MATRIX:
+            raise ValueError(
+                f"`coeff={coeff}` is not supported. Use `color_matrix` "
+                '("bt601", "bt709" or "bt2020").'
+            )
+        color_matrix = _COEFF_MATRIX[coeff]
+    color_matrix = color_matrix or "bt709"
+    color_range = color_range or "limited"
     buffers = _fuse._unwrap_materialized(buffers)
     if (
         _fuse._is_symbol(buffers)
         and (factory := getattr(_libspdl_cuda, "_fused_nv12_convert", None)) is not None
     ):
         return _fuse._record_cuda(
-            buffers, factory(device_config, False, coeff, sync), "cuda_buffer"
+            buffers,
+            factory(device_config, bgr, color_matrix, color_range, sync),
+            "cuda_buffer",
         )
-    ret = _libspdl_cuda.nv12_to_planar_rgb(
+    convert = (
+        _libspdl_cuda.nv12_to_planar_bgr if bgr else _libspdl_cuda.nv12_to_planar_rgb
+    )
+    return convert(
         _fuse._actual(buffers, unrecorded=True),
         device_config=device_config,
-        matrix_coeff=coeff,
+        color_matrix=color_matrix,
+        color_range=color_range,
         sync=sync,
     )
-    return ret
+
+
+def nv12_to_rgb(
+    buffers: "CUDABuffer",
+    *,
+    device_config: "CUDAConfig",
+    color_matrix: str | None = None,
+    color_range: str | None = None,
+    coeff: int | None = None,
+    sync: bool = False,
+) -> "CUDABuffer":
+    """Given a batched CUDA buffer of NV12 images, convert them to (planar) RGB.
+
+    The pixel values are converted with the following formula, where
+    ``Y0`` is 16 for limited range and 0 for full range;
+
+    .. code-block::
+
+       ┌ R ┐   ┌     ┐   ┌ Y - Y0  ┐
+       │ G │ = │  M  │ * │ U - 128 │
+       └ B ┘   └     ┘   └ V - 128 ┘
+
+    The buffers carry no color tags, so the matrix ``M`` and the range are
+    given: BT.709 limited range by default. Only the matrix and the range are
+    applied: HDR transfer functions (PQ, HLG) are not, and there is no tone
+    mapping. To follow a video's tags, decode it to RGB directly, e.g. with
+    :py:meth:`CudaDecoders.decode`.
+
+    Args:
+        buffers: A batched buffer with shape ``[num_frames, H*1.5, W]`` where H*1.5
+            accounts for NV12 format.
+        device_config: Specifies the target CUDA device, and stream to use.
+        color_matrix: ``"bt601"``, ``"bt709"`` (``None``, the default) or
+            ``"bt2020"`` (non-constant luminance).
+        color_range: ``"limited"`` (``None``, the default; 16-235) or
+            ``"full"`` (0-255).
+        coeff: *Deprecated:* use ``color_matrix``. The H.273 code of the
+            matrix: ``1``, ``2`` and ``3`` (BT.709, as before), ``5`` and
+            ``6`` (BT.601), ``9`` and ``10`` (BT.2020), with limited range.
+            Other values, or giving ``color_matrix`` or ``color_range`` too,
+            raise ``ValueError``. Warns with ``DeprecationWarning``.
+        sync: If True, the function waits for the completion after launching the kernel.
+
+    Returns:
+        A CUDA buffer object with the shape ``(num_frames, 3, height, width)``.
+
+    .. versionchanged:: 0.10.0
+       Added ``color_matrix`` and ``color_range``, and deprecated ``coeff``.
+       The chroma of the conversion was scaled slightly too much, so the
+       output of saturated colors changes slightly.
+    """
+    return _nv12_convert(
+        buffers, device_config, False, coeff, color_matrix, color_range, sync
+    )
 
 
 def nv12_to_bgr(
     buffers: "CUDABuffer",
     *,
     device_config: "CUDAConfig",
-    coeff: int = 1,
+    color_matrix: str | None = None,
+    color_range: str | None = None,
+    coeff: int | None = None,
     sync: bool = False,
 ) -> "CUDABuffer":
     """Same as :py:func:`nv12_to_rgb`, but the order of the color channel is BGR."""
-    buffers = _fuse._unwrap_materialized(buffers)
-    if (
-        _fuse._is_symbol(buffers)
-        and (factory := getattr(_libspdl_cuda, "_fused_nv12_convert", None)) is not None
-    ):
-        return _fuse._record_cuda(
-            buffers, factory(device_config, True, coeff, sync), "cuda_buffer"
-        )
-    ret = _libspdl_cuda.nv12_to_planar_bgr(
-        _fuse._actual(buffers, unrecorded=True),
-        device_config=device_config,
-        matrix_coeff=coeff,
-        sync=sync,
+    return _nv12_convert(
+        buffers, device_config, True, coeff, color_matrix, color_range, sync
     )
-    return ret
 
 
 ################################################################################

@@ -149,6 +149,10 @@ class StreamState {
   const int scale_width;
   const int scale_height;
   const OddSize odd_size;
+  const spdl::core::ColorMatrix color_matrix;
+  const spdl::core::ColorRange color_range;
+  // The color tags of the stream's codec.
+  const spdl::core::ColorTags container_color;
   // The most frames of one output; 0 for one output per chunk.
   const size_t max_frames;
   // Owned by the decoders, which outlive their lanes, so a lane never releases
@@ -185,6 +189,7 @@ class StreamState {
   StreamState(
       spdl::core::CodecID codec_id,
       std::string codec_name,
+      spdl::core::ColorTags container_color,
       const CudaStreamOptions& options,
       std::shared_ptr<const CUDAConfig> config,
       std::function<void(PooledDecoder)> give_back);

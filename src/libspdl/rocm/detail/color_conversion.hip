@@ -15,15 +15,6 @@
 namespace spdl::rocm::detail {
 namespace {
 
-// BT.709, limited range; the same coefficients and arithmetic as
-// libspdl_cuda's `nv12_to_planar_rgb`, so that the two produce the same RGB
-// from the same NV12.
-__constant__ float kBt709[3][3] = {
-    {1.1644f, 0.0000f, 1.8337f},
-    {1.1644f, -0.2181f, -0.5451f},
-    {1.1644f, 2.1606f, 0.0000f},
-};
-
 __device__ inline uint8_t clamp8(float x) {
   return x < 0.0f ? 0 : (x > 255.0f ? 255 : static_cast<uint8_t>(x));
 }
@@ -53,7 +44,8 @@ __global__ void nv12_to_planar_rgb_kernel(
     size_t uv_pitch,
     uint8_t* dst,
     int width,
-    int height) {
+    int height,
+    core::YuvToRgb c) {
   const int x = (threadIdx.x + blockIdx.x * blockDim.x) * 2;
   const int y = (threadIdx.y + blockIdx.y * blockDim.y) * 2;
   if (x + 1 >= width || y + 1 >= height) {
@@ -74,10 +66,14 @@ __global__ void nv12_to_planar_rgb_kernel(
   uint8_t* out = dst + size_t(y) * size_t(width) + size_t(x);
   // R, G and B are computed the same way for both orders; only the planes
   // they are stored to differ.
-  for (int c = 0; c < 3; ++c) {
-    uint8_t* p = out + size_t(kBgr ? 2 - c : c) * plane;
+  // The same coefficients and arithmetic as libspdl_cuda's
+  // `nv12_to_planar_rgb`, so that the two produce the same RGB from the same
+  // NV12.
+  for (int ch = 0; ch < 3; ++ch) {
+    uint8_t* p = out + size_t(kBgr ? 2 - ch : ch) * plane;
     for (int i = 0; i < 4; ++i) {
-      p[offset[i]] = yuv_to_channel(kBt709[c], (int)luma[i] - 16, fu, fv);
+      p[offset[i]] =
+          yuv_to_channel(c.m[ch], float(luma[i]) - c.y_offset, fu, fv);
     }
   }
 }
@@ -91,13 +87,14 @@ void launch(
     size_t uv_pitch,
     uint8_t* dst,
     int width,
-    int height) {
+    int height,
+    const core::YuvToRgb& c) {
   const dim3 block{32, 2};
   const dim3 grid{
       static_cast<unsigned>((width + 63) / 64),
       static_cast<unsigned>((height + 3) / 4)};
   nv12_to_planar_rgb_kernel<T, kBgr><<<grid, block, 0, stream>>>(
-      y_plane, y_pitch, uv_plane, uv_pitch, dst, width, height);
+      y_plane, y_pitch, uv_plane, uv_pitch, dst, width, height, c);
 }
 
 } // namespace
@@ -112,7 +109,8 @@ void nv12_to_planar_rgb(
     uint8_t* dst,
     int width,
     int height,
-    bool bgr) {
+    bool bgr,
+    const core::YuvToRgb& yuv_to_rgb) {
   using Fn = void (*)(
       hipStream_t,
       const uint8_t*,
@@ -121,11 +119,20 @@ void nv12_to_planar_rgb(
       size_t,
       uint8_t*,
       int,
-      int);
+      int,
+      const core::YuvToRgb&);
   const Fn fn = high_bit_depth
       ? (bgr ? launch<uint16_t, true> : launch<uint16_t, false>)
       : (bgr ? launch<uint8_t, true> : launch<uint8_t, false>);
-  fn(stream, y_plane, y_pitch, uv_plane, uv_pitch, dst, width, height);
+  fn(stream,
+     y_plane,
+     y_pitch,
+     uv_plane,
+     uv_pitch,
+     dst,
+     width,
+     height,
+     yuv_to_rgb);
   check_hip(hipGetLastError(), "nv12_to_planar_rgb");
 }
 

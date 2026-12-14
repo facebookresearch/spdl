@@ -50,6 +50,7 @@ set(test_sources
   buffer_test.cpp
   bytes_test.cpp
   codec_test.cpp
+  color_test.cpp
   encoder_test.cpp
   frames_test.cpp
   muxer_test.cpp

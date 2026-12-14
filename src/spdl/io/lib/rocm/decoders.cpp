@@ -8,6 +8,7 @@
 
 #include "register_spdl_rocm_extensions.h"
 
+#include <libspdl/core/color.h>
 #include <libspdl/core/future.h>
 #include <libspdl/rocm/decoders.h>
 
@@ -81,13 +82,19 @@ void register_decoders(nb::module_& m) {
           "__init__",
           [](RocmDecodeOptions* self,
              const std::string& pix_fmt,
-             std::vector<int64_t> frame_indices) {
+             std::vector<int64_t> frame_indices,
+             const std::string& color_matrix,
+             const std::string& color_range) {
             new (self) RocmDecodeOptions{
                 .format = to_output_format(pix_fmt),
-                .frame_indices = std::move(frame_indices)};
+                .frame_indices = std::move(frame_indices),
+                .color_matrix = core::to_color_matrix(color_matrix),
+                .color_range = core::to_color_range(color_range)};
           },
           nb::arg("pix_fmt"),
-          nb::arg("frame_indices"));
+          nb::arg("frame_indices"),
+          nb::arg("color_matrix"),
+          nb::arg("color_range"));
 
   nb::class_<RocmDecoders> decoders(
       m, "_RocmDecoders", "The native implementation of `RocmDecoders`.");

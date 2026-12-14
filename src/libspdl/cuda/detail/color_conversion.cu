@@ -14,71 +14,17 @@
 
 namespace spdl::cuda::detail {
 namespace {
-// YUV to RGB conversion matrix.
-// They correspond to
-// CUVIDEOFORMAT::video_signal_description.matrix_coefficients
-__constant__ __device__ float yuv2rgb[10][3][3] = {
-    // 1. BT709
-    {{1.1644, 0.0000, 1.8337},
-     {1.1644, -0.2181, -0.5451},
-     {1.1644, 2.1606, 0.0000}},
-
-    // 2. Unspecified
-    {{1.1644, 0.0000, 1.8337},
-     {1.1644, -0.2181, -0.5451},
-     {1.1644, 2.1606, 0.0000}},
-
-    // 3. Reserved
-    {{1.1644, 0.0000, 1.8337},
-     {1.1644, -0.2181, -0.5451},
-     {1.1644, 2.1606, 0.0000}},
-
-    // 4. FCC
-    {{1.1644, 0.0000, 1.6301},
-     {1.1644, -0.3864, -0.8289},
-     {1.1644, 2.0726, 0.0000}},
-
-    // 5. BT470
-    {{1.1644, 0.0000, 1.6325},
-     {1.1644, -0.4007, -0.8315},
-     {1.1644, 2.0633, 0.0000}},
-
-    // 6. BT601
-    {{1.1644, 0.0000, 1.6325},
-     {1.1644, -0.4007, -0.8315},
-     {1.1644, 2.0633, 0.0000}},
-
-    // 7. SMPTE240M
-    {{1.1644, 0.0000, 1.8351},
-     {1.1644, -0.2639, -0.5550},
-     {1.1644, 2.1262, 0.0000}},
-
-    // 8. YCgCo
-    {{1.1644, 0.0000, 1.8337},
-     {1.1644, -0.2181, -0.5451},
-     {1.1644, 2.1606, 0.0000}},
-
-    // 9. BT2020
-    {{1.1689, 0.0000, 1.7237},
-     {1.1689, -0.1924, -0.6679},
-     {1.1689, 2.1992, 0.0000}},
-
-    // 10. BT2020C
-    {{1.1689, 0.0000, 1.7237},
-     {1.1689, -0.1924, -0.6679},
-     {1.1689, 2.1992, 0.0000}},
-};
-
 __device__ static uint8_t clamp8(float x) {
   return x < 0.0f ? 0 : (x > 255.0f ? 255 : static_cast<uint8_t>(x));
 }
 
 template <class COLOR24>
 __device__ inline COLOR24
-yuv_to_rgb_pixel(uint8_t y, uint8_t u, uint8_t v, float mat[3][3]) {
-  const int low = 16, mid = 128;
-  float fy = static_cast<int>(y) - low, fu = static_cast<int>(u) - mid,
-        fv = static_cast<int>(v) - mid;
+yuv_to_rgb_pixel(uint8_t y, uint8_t u, uint8_t v, const core::YuvToRgb& c) {
+  const auto& mat = c.m;
+  float fy = static_cast<float>(y) - c.y_offset,
+        fu = static_cast<float>(static_cast<int>(u) - 128),
+        fv = static_cast<float>(static_cast<int>(v) - 128);
   COLOR24 rgb{};
   rgb.c.r = clamp8(mat[0][0] * fy + mat[0][1] * fu + mat[0][2] * fv);
   rgb.c.g = clamp8(mat[1][0] * fy + mat[1][1] * fu + mat[1][2] * fv);
@@ -95,7 +41,7 @@ __global__ static void nv12_to_planar_rgb24(
     int rgb_pitch,
     int width,
     int height,
-    int matrix_coefficients) {
+    core::YuvToRgb coefficients) {
   int x = (threadIdx.x + blockIdx.x * blockDim.x) * 2;
   int y = (threadIdx.y + blockIdx.y * blockDim.y) * 2;
   auto frame_idx = blockIdx.z;
@@ -118,15 +64,11 @@ __global__ static void nv12_to_planar_rgb24(
   const uint8_t* u = frame_yuv + ((height + y / 2) * yuv_pitch) + x;
   const uint8_t* v = u + 1;
 
-  if (matrix_coefficients <= 0 || 10 < matrix_coefficients) {
-    matrix_coefficients = 1;
-  }
-  auto mat = yuv2rgb[matrix_coefficients - 1];
-
-  auto rgb00 = yuv_to_rgb_pixel<COLOR24>(*y00, *u, *v, mat),
-       rgb01 = yuv_to_rgb_pixel<COLOR24>(*y01, *u, *v, mat),
-       rgb10 = yuv_to_rgb_pixel<COLOR24>(*y10, *u, *v, mat),
-       rgb11 = yuv_to_rgb_pixel<COLOR24>(*y11, *u, *v, mat);
+  const auto& c = coefficients;
+  auto rgb00 = yuv_to_rgb_pixel<COLOR24>(*y00, *u, *v, c),
+       rgb01 = yuv_to_rgb_pixel<COLOR24>(*y01, *u, *v, c),
+       rgb10 = yuv_to_rgb_pixel<COLOR24>(*y10, *u, *v, c),
+       rgb11 = yuv_to_rgb_pixel<COLOR24>(*y11, *u, *v, c);
 
   frame_rgb += x + y * rgb_pitch;
   for (int i = 0; i < 3; ++i) {
@@ -162,12 +104,12 @@ void nv12_to_planar_rgb(
     int width,
     int height,
     int num_frames,
-    int matrix_coefficients) {
+    const core::YuvToRgb& coefficients) {
   auto dimGrid = dim3((width + 63) / 64, (height + 3) / 4, num_frames);
   auto dimBlock = dim3(32, 2);
   TRACE_EVENT("nvdec", "nv12_to_planar_rgb");
   nv12_to_planar_rgb24<RGB24><<<dimGrid, dimBlock, 0, stream>>>(
-      src, src_pitch, dst, dst_pitch, width, height, matrix_coefficients);
+      src, src_pitch, dst, dst_pitch, width, height, coefficients);
   CHECK_CUDA(
       cudaPeekAtLastError(),
       "Failed to launch kernel nv12_to_planar_rgb<RGB24>");
@@ -182,12 +124,12 @@ void nv12_to_planar_bgr(
     int width,
     int height,
     int num_frames,
-    int matrix_coefficients) {
+    const core::YuvToRgb& coefficients) {
   auto dimGrid = dim3((width + 63) / 64, (height + 3) / 4, num_frames);
   auto dimBlock = dim3(32, 2);
   TRACE_EVENT("nvdec", "nv12_to_planar_bgr");
   nv12_to_planar_rgb24<BGR24><<<dimGrid, dimBlock, 0, stream>>>(
-      src, src_pitch, dst, dst_pitch, width, height, matrix_coefficients);
+      src, src_pitch, dst, dst_pitch, width, height, coefficients);
   CHECK_CUDA(
       cudaPeekAtLastError(),
       "Failed to launch kernel nv12_to_planar_bgr<BGR24>");

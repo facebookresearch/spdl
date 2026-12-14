@@ -126,6 +126,35 @@ Use :py:class:`~spdl.io.CudaDecoders` directly to decode many clips:
 
 The design behind these characteristics is described in :doc:`../notes/gpu_video_decoding`.
 
+Color Conversion
+----------------
+
+The decoder outputs YUV frames (NV12). With ``pix_fmt="rgb"`` or ``"bgr"``, SPDL converts them to RGB on
+the GPU. The conversion needs the color matrix that the video was encoded with (BT.601, BT.709 or
+BT.2020) and the range of its samples (limited, 16-235, or full, 0-255).
+
+By default (``color_matrix="auto"`` and ``color_range="auto"``), the conversion follows the tags of the
+video: those of the container, else those of the bitstream.
+A video without tags is converted as BT.601 limited range, like FFmpeg does, so the GPU output matches
+SPDL's CPU decoding of the same file.
+To override the tags, pass the matrix or the range:
+
+.. code-block:: python
+
+   buffer = decoders.decode(packets, pix_fmt="rgb", color_matrix="bt709", color_range="limited")
+
+:py:func:`~spdl.io.nv12_to_rgb` converts NV12 buffers, which carry no tags, so it takes the matrix and the
+range as arguments, BT.709 limited range by default.
+
+Only the matrix and the range are applied. HDR transfer functions (PQ, HLG) are not applied, and there is
+no tone mapping.
+
+.. note::
+
+   Before version 0.10.0, the GPU conversion always used BT.709 limited range, with chroma scaled slightly
+   too much. The RGB output of BT.601, untagged and full-range videos changed, and that of BT.709 videos
+   changed slightly in saturated colors.
+
 Hardware-Accelerated Resize and Crop
 -------------------------------------
 

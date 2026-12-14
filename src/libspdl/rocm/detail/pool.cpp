@@ -337,7 +337,9 @@ RocmFuture Pool::submit(
     core::VideoPacketsPtr packets,
     RocmOutputFormat format,
     std::optional<core::CompletionQueue> queue,
-    std::vector<int64_t> frame_indices) {
+    std::vector<int64_t> frame_indices,
+    core::ColorMatrix color_matrix,
+    core::ColorRange color_range) {
   if (!packets) {
     throw std::invalid_argument("`packets` must not be None.");
   }
@@ -354,6 +356,9 @@ RocmFuture Pool::submit(
     const auto c = check_supported(codec);
     job.codec = c;
     job.format = format;
+    job.color_matrix = color_matrix;
+    job.color_range = color_range;
+    job.container_color = codec.get_color_tags();
     const auto high = high_bit_depth(codec.get_pix_fmt());
     const int w = codec.get_width();
     const int h = codec.get_height();

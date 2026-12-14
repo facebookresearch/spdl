@@ -51,6 +51,8 @@ struct ClipState {
   int width = 0;
   int height = 0;
   bool high_bit_depth = false;
+  // The RGB/BGR conversion, resolved at the sequence.
+  core::YuvToRgb yuv_to_rgb{};
   size_t num_frames = 0;
   // Presentation timestamps of the output frames, in output order.
   std::vector<int64_t> pts;
@@ -647,7 +649,8 @@ void Lane::copy_out(size_t surface_index) {
         out + c.num_frames * frame,
         job.width,
         job.height,
-        job.format == RocmOutputFormat::BGR);
+        job.format == RocmOutputFormat::BGR,
+        c.yuv_to_rgb);
   }
   surface.copied->record(stream);
   surface.copy_pending = true;
@@ -736,6 +739,17 @@ int Lane::on_sequence(void* format) {
     c.width = a.right - a.left;
     c.height = a.bottom - a.top;
     c.high_bit_depth = high;
+    // The container's tags come first; the parser reports the bitstream's.
+    const auto& signal = f.video_signal_description;
+    const auto [matrix, range] = core::resolve_color(
+        c.job.color_matrix,
+        c.job.color_range,
+        c.job.container_color,
+        core::ColorTags{
+            .matrix =
+                signal.matrix_coefficients ? signal.matrix_coefficients : 2,
+            .range = signal.video_full_range_flag ? 2 : 1});
+    c.yuv_to_rgb = core::get_yuv_to_rgb(matrix, range);
     ensure_output(round_up_even(c.width), round_up_even(c.height), high);
     c.setup += Clock::now() - t0;
     return pool_.surfaces_per_set;

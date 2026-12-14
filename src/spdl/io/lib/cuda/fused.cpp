@@ -10,6 +10,7 @@
 #include "register_spdl_cuda_extensions.h"
 #include "spdl/io/lib/fused/external.h"
 
+#include <libspdl/core/color.h>
 #include <libspdl/cuda/buffer.h>
 #include <libspdl/cuda/transfer.h>
 #include <libspdl/cuda/types.h>
@@ -74,11 +75,17 @@ struct TransferOp : fused::ExternalOp {
 struct ColorOp : fused::ExternalOp {
   CUDAConfig config;
   bool bgr;
-  int coeff;
+  core::ColorMatrix matrix;
+  core::ColorRange range;
   bool sync;
 
-  ColorOp(const CUDAConfig& cfg, bool bgr_, int coeff_, bool sync_)
-      : config{cfg}, bgr{bgr_}, coeff{coeff_}, sync{sync_} {}
+  ColorOp(
+      const CUDAConfig& cfg,
+      bool bgr_,
+      core::ColorMatrix matrix_,
+      core::ColorRange range_,
+      bool sync_)
+      : config{cfg}, bgr{bgr_}, matrix{matrix_}, range{range_}, sync{sync_} {}
 
   fused::ExternalValuePtr run(
       const std::vector<fused::ExternalInput>& inputs) const override {
@@ -89,8 +96,8 @@ struct ColorOp : fused::ExternalOp {
           "Expected a CUDA buffer for NV12 conversion.");
     }
     return std::make_shared<CUDAValue>(
-        bgr ? nv12_to_planar_bgr(*value->buffer, config, coeff, sync)
-            : nv12_to_planar_rgb(*value->buffer, config, coeff, sync));
+        bgr ? nv12_to_planar_bgr(*value->buffer, config, matrix, range, sync)
+            : nv12_to_planar_rgb(*value->buffer, config, matrix, range, sync));
   }
 };
 
@@ -102,6 +109,8 @@ struct DecodeOp : fused::ExternalOp {
   int width;
   int height;
   OddSize odd_size;
+  core::ColorMatrix matrix;
+  core::ColorRange range;
 
   DecodeOp(
       const CUDAConfig& cfg,
@@ -109,13 +118,17 @@ struct DecodeOp : fused::ExternalOp {
       CropArea crop_,
       int w,
       int h,
-      OddSize odd_size_)
+      OddSize odd_size_,
+      core::ColorMatrix matrix_,
+      core::ColorRange range_)
       : config{cfg},
         bgr{bgr_},
         crop{crop_},
         width{w},
         height{h},
-        odd_size{odd_size_} {}
+        odd_size{odd_size_},
+        matrix{matrix_},
+        range{range_} {}
 
   std::optional<std::string> get_packets_bsf(
       const std::string& codec_name) const override {
@@ -138,7 +151,9 @@ struct DecodeOp : fused::ExternalOp {
         crop,
         width,
         height,
-        odd_size)));
+        odd_size,
+        matrix,
+        range)));
   }
 };
 #endif
@@ -163,18 +178,25 @@ void register_fused(nb::module_& m) {
       "_fused_nv12_convert",
       [](const CUDAConfig& cfg [[maybe_unused]],
          bool bgr [[maybe_unused]],
-         int coeff [[maybe_unused]],
+         const std::string& color_matrix [[maybe_unused]],
+         const std::string& color_range [[maybe_unused]],
          bool sync [[maybe_unused]]) -> nb::object {
 #ifdef SPDL_USE_CUDA
         return fused::to_capsule(
-            std::make_shared<ColorOp>(cfg, bgr, coeff, sync));
+            std::make_shared<ColorOp>(
+                cfg,
+                bgr,
+                core::to_color_matrix(color_matrix),
+                core::to_color_range(color_range),
+                sync));
 #else
         throw std::runtime_error("SPDL is not built with CUDA support");
 #endif
       },
       nb::arg("device_config"),
       nb::arg("bgr"),
-      nb::arg("coeff"),
+      nb::arg("color_matrix"),
+      nb::arg("color_range"),
       nb::arg("sync"));
   m.def(
       "_fused_decode_nvdec",
@@ -186,7 +208,9 @@ void register_fused(nb::module_& m) {
          int bottom [[maybe_unused]],
          int width [[maybe_unused]],
          int height [[maybe_unused]],
-         const std::string& odd_size [[maybe_unused]]) -> nb::object {
+         const std::string& odd_size [[maybe_unused]],
+         const std::string& color_matrix [[maybe_unused]],
+         const std::string& color_range [[maybe_unused]]) -> nb::object {
 #if defined(SPDL_USE_CUDA) && defined(SPDL_USE_NVCODEC)
         return fused::to_capsule(
             std::make_shared<DecodeOp>(
@@ -195,7 +219,9 @@ void register_fused(nb::module_& m) {
                 to_crop_area(left, top, right, bottom),
                 width,
                 height,
-                to_odd_size(odd_size)));
+                to_odd_size(odd_size),
+                core::to_color_matrix(color_matrix),
+                core::to_color_range(color_range)));
 #else
         throw std::runtime_error("SPDL is not built with NVCODEC support.");
 #endif
@@ -208,6 +234,8 @@ void register_fused(nb::module_& m) {
       nb::arg("crop_bottom"),
       nb::arg("scale_width"),
       nb::arg("scale_height"),
-      nb::arg("odd_size"));
+      nb::arg("odd_size"),
+      nb::arg("color_matrix"),
+      nb::arg("color_range"));
 }
 } // namespace spdl::cuda

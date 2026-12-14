@@ -72,13 +72,17 @@ def _convert_nv12(
     device_config: spdl.io.CUDAConfig,
     *,
     bgr: bool = False,
-    coeff: int = 1,
     sync: bool = False,
 ) -> Any:
     cpu = _nv12_cpu(src)
     cuda = spdl.io.transfer_buffer(cpu, device_config=device_config)
     convert = spdl.io.nv12_to_bgr if bgr else spdl.io.nv12_to_rgb
-    return convert(cuda, device_config=device_config, coeff=coeff, sync=sync)
+    # A string argument of a fused function would be a source, so the matrix
+    # follows `bgr`.
+    color_matrix = "bt601" if bgr else "bt709"
+    return convert(
+        cuda, device_config=device_config, color_matrix=color_matrix, sync=sync
+    )
 
 
 class _FuseCudaTest(unittest.TestCase):
@@ -392,14 +396,13 @@ class FuseCudaVideoTest(_FuseCudaTest):
     def test_nv12_conversions(self) -> None:
         """Transferred NV12 converts to planar RGB and BGR with eager pixel parity."""
         self._require_nv12()
-        for bgr, coeff, sync in ((False, 1, False), (True, 6, True)):
-            with self.subTest(bgr=bgr, coeff=coeff, sync=sync):
+        for bgr, sync in ((False, False), (True, True)):
+            with self.subTest(bgr=bgr, sync=sync):
                 self._assert_modes(
                     _convert_nv12,
                     self.video_data,
                     self.device_config,
                     bgr=bgr,
-                    coeff=coeff,
                     sync=sync,
                 )
 
