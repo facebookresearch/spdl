@@ -384,10 +384,13 @@ void plan_ranges(DecodeJob& job) {
     keys.push_back(pts[start]);
   }
   std::vector<bool> needed(groups.size());
+  // The group of each selected frame (sorted, as `selected` is).
+  std::vector<size_t> selected_groups;
   for (int64_t p : selected) {
-    needed
-        [std::upper_bound(keys.begin() + 1, keys.end(), p) -
-         (keys.begin() + 1)] = true;
+    const size_t g =
+        std::upper_bound(keys.begin() + 1, keys.end(), p) - (keys.begin() + 1);
+    needed[g] = true;
+    selected_groups.push_back(g);
   }
   // Decoding a group that cannot start at its keyframe starts at an earlier
   // group's keyframe.
@@ -409,6 +412,8 @@ void plan_ranges(DecodeJob& job) {
     }
   }
   std::vector<std::pair<size_t, size_t>> ranges;
+  // The last group of each range.
+  std::vector<size_t> last_groups;
   for (size_t g = 0; g < groups.size(); ++g) {
     if (!decoded[g]) {
       continue;
@@ -416,8 +421,17 @@ void plan_ranges(DecodeJob& job) {
     const auto [start, end, num_invalid] = groups[g];
     if (!ranges.empty() && start <= ranges.back().second) {
       ranges.back().second = (std::max)(ranges.back().second, end);
+      last_groups.back() = g;
     } else {
       ranges.emplace_back(start, end);
+      last_groups.push_back(g);
+    }
+  }
+  std::vector<size_t> range_frames(ranges.size());
+  for (size_t r = 0, k = 0; r < ranges.size(); ++r) {
+    for (; k < selected_groups.size() && selected_groups[k] <= last_groups[r];
+         ++k) {
+      ++range_frames[r];
     }
   }
   if (ranges.size() == 1 && ranges[0].first == 0 &&
@@ -425,7 +439,69 @@ void plan_ranges(DecodeJob& job) {
     return;
   }
   job.ranges = std::move(ranges);
+  job.range_frames = std::move(range_frames);
   job.selected_pts = std::move(selected);
+}
+
+// Split a clip whose ranges can be decoded independently into at most
+// `max_parts` parts, one per lane, each with consecutive ranges and about the
+// same number of packets. The parts write their frames into the clip's output
+// at their slots, so the output is the same as decoding the clip on one lane.
+std::vector<DecodeJobPtr> split_clip(DecodeJobPtr clip, size_t max_parts) {
+  const auto& ranges = clip->ranges;
+  const size_t num_parts = (std::min)(ranges.size(), max_parts);
+  size_t total = 0;
+  for (const auto& [start, end] : ranges) {
+    total += end - start;
+  }
+  auto split = std::make_shared<SplitClip>();
+  split->pts.resize(clip->selected_pts.size());
+  std::vector<DecodeJobPtr> parts;
+  size_t r = 0, slot = 0, packets = 0;
+  for (size_t p = 0; p < num_parts; ++p) {
+    // Take ranges until this part has its share of the packets, leaving at
+    // least one range for each later part.
+    const size_t target = total * (p + 1) / num_parts;
+    const size_t r0 = r;
+    size_t frames = 0;
+    do {
+      packets += ranges[r].second - ranges[r].first;
+      frames += clip->range_frames[r];
+      ++r;
+    } while (r < ranges.size() - (num_parts - p - 1) && packets < target);
+    auto part = std::make_shared<DecodeJob>(
+        nullptr,
+        clip->format,
+        clip->consumer_stream,
+        clip->width,
+        clip->height,
+        frames,
+        std::nullopt);
+    part->ranges.assign(ranges.begin() + r0, ranges.begin() + r);
+    part->range_frames.assign(
+        clip->range_frames.begin() + r0, clip->range_frames.begin() + r);
+    part->selected_pts.assign(
+        clip->selected_pts.begin() + slot,
+        clip->selected_pts.begin() + slot + frames);
+    part->frame_indices.assign(
+        clip->frame_indices.begin() + slot,
+        clip->frame_indices.begin() + slot + frames);
+    part->crop = clip->crop;
+    part->scale_width = clip->scale_width;
+    part->scale_height = clip->scale_height;
+    part->odd_size = clip->odd_size;
+    part->color_matrix = clip->color_matrix;
+    part->color_range = clip->color_range;
+    part->container_color = clip->container_color;
+    part->alloc_event = clip->alloc_event;
+    part->split = split;
+    part->first_slot = slot;
+    slot += frames;
+    parts.push_back(std::move(part));
+  }
+  split->remaining = parts.size();
+  split->clip = std::move(clip);
+  return parts;
 }
 
 // Throws for codecs NVDEC cannot decode.
@@ -780,7 +856,15 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
       job->alloc_event->record(reinterpret_cast<CUstream>(config_.stream));
     }
     auto future = job->future;
-    if (!queue_.push(std::move(job))) {
+    // Spread the ranges of a clip over idle lanes, only when no clip waits.
+    JobQueue::Split split;
+    if (job->ranges.size() > 1) {
+      split = [this](DecodeJobPtr clip, size_t idle) {
+        ++counters_.split;
+        return split_clip(std::move(clip), idle);
+      };
+    }
+    if (!queue_.push(std::move(job), split)) {
       throw std::runtime_error("The decoders have been shut down.");
     }
     return future;
@@ -918,6 +1002,7 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
         .failed = counters_.failed,
         .unsupported = counters_.unsupported,
         .skipped_pictures = counters_.skipped,
+        .split_clips = counters_.split,
         .idle_ns = idle_ns,
         .queue_wait_ns = counters_.queue_wait_ns,
         .busy_ns = counters_.busy_ns,

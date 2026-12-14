@@ -406,6 +406,12 @@ driver (CPU).
           "non-reference pictures outside the time window or not selected by "
           "``frame_indices`` (H.264).\n\n.. versionadded:: 0.10.0")
       .def_ro(
+          "split_clips",
+          &DecodersStats::split_clips,
+          "Clips whose selected frames were decoded as several parts on idle "
+          "lanes in parallel. A clip is split only when no other clip waits "
+          "for a lane.\n\n.. versionadded:: 0.10.0")
+      .def_ro(
           "idle_ns",
           &DecodersStats::idle_ns,
           "Time the lanes waited for a clip.")

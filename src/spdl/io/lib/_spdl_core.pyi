@@ -170,6 +170,14 @@ class DecodersStats:
         """
 
     @property
+    def split_clips(self) -> int:
+        """
+        Clips whose selected frames were decoded as several parts on idle lanes in parallel. A clip is split only when no other clip waits for a lane.
+
+        .. versionadded:: 0.10.0
+        """
+
+    @property
     def idle_ns(self) -> int:
         """Time the lanes waited for a clip."""
 

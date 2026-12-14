@@ -21,6 +21,7 @@
 #include <cstdint>
 #include <deque>
 #include <exception>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -30,6 +31,7 @@
 namespace spdl::cuda::detail {
 
 struct StreamChunk;
+struct SplitClip;
 
 // The size of one output frame in `format`, and the shape of `num_frames`
 // frames: `[N, H*3/2, W]` for NV12, `[N, 3, H, W]` for RGB and BGR.
@@ -71,6 +73,13 @@ struct DecodeJob {
   // which identify them since the frames of the other groups are not output.
   std::vector<std::pair<size_t, size_t>> ranges;
   std::vector<int64_t> selected_pts;
+  // The number of selected frames each range outputs.
+  std::vector<size_t> range_frames;
+  // Set for a part of a clip whose ranges are decoded on several lanes: the
+  // state shared by the parts, and the output slot of the part's first frame.
+  // The packets, the output and the future are those of the clip.
+  std::shared_ptr<SplitClip> split;
+  size_t first_slot = 0;
   // Crop and scale of the output; see `CudaDecodeOptions`.
   CropArea crop{};
   int scale_width = -1;
@@ -99,16 +108,42 @@ struct DecodeJob {
 
 using DecodeJobPtr = std::shared_ptr<DecodeJob>;
 
+// A clip decoded as several parts, on several lanes. The lane that completes
+// the last part completes the clip.
+struct SplitClip {
+  // The clip: its packets, output and future. It is not queued.
+  DecodeJobPtr clip;
+  std::mutex mutex;
+  size_t remaining = 0;
+  std::exception_ptr error;
+  // The pts of the output frames, by slot.
+  std::vector<int64_t> pts;
+  // Recorded on each lane's stream after its part is written.
+  std::vector<std::shared_ptr<ReadyEvent>> done;
+};
+
+// The packets and the output of a clip, or of the clip of a part.
+const spdl::core::VideoPackets& get_packets(const DecodeJob& job);
+uint8_t* get_output_data(const DecodeJob& job);
+
 // FIFO of submitted jobs, shared by the lanes.
 class JobQueue {
   mutable std::mutex mutex_;
   std::condition_variable cv_;
   std::deque<DecodeJobPtr> jobs_;
   bool closed_ = false;
+  // The lanes blocked in `pop` for a job.
+  size_t waiting_ = 0;
 
  public:
-  // Return false if the queue is closed.
-  bool push(DecodeJobPtr job);
+  // A function that splits a job into at most the given number of parts.
+  using Split = std::function<std::vector<DecodeJobPtr>(DecodeJobPtr, size_t)>;
+
+  // Push `job`, or the parts `split` returns, when the queue is empty and two
+  // or more lanes wait for a job. The check and the push are atomic, so
+  // concurrent callers do not split for the same idle lanes. Return false if
+  // the queue is closed.
+  bool push(DecodeJobPtr job, const Split& split = nullptr);
   // Block until a job is available. Return nullptr when the queue is closed
   // and empty.
   DecodeJobPtr pop();

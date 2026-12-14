@@ -53,22 +53,48 @@ DecodeJob::DecodeJob(
 // JobQueue
 ////////////////////////////////////////////////////////////////////////////////
 
-bool JobQueue::push(DecodeJobPtr job) {
+const spdl::core::VideoPackets& get_packets(const DecodeJob& job) {
+  return job.split ? *job.split->clip->packets : *job.packets;
+}
+
+uint8_t* get_output_data(const DecodeJob& job) {
+  const auto& output = job.split ? job.split->clip->output : job.output;
+  return static_cast<uint8_t*>(output->data());
+}
+
+bool JobQueue::push(DecodeJobPtr job, const Split& split) {
+  size_t num_jobs = 1;
   {
     std::lock_guard<std::mutex> lock{mutex_};
     if (closed_) {
       return false;
     }
-    job->queued_at = std::chrono::steady_clock::now();
-    jobs_.push_back(std::move(job));
+    const auto now = std::chrono::steady_clock::now();
+    if (split && jobs_.empty() && waiting_ > 1) {
+      auto parts = split(std::move(job), waiting_);
+      num_jobs = parts.size();
+      for (auto& part : parts) {
+        part->queued_at = now;
+        jobs_.push_back(std::move(part));
+      }
+    } else {
+      job->queued_at = now;
+      jobs_.push_back(std::move(job));
+    }
   }
-  cv_.notify_one();
+  if (num_jobs > 1) {
+    cv_.notify_all();
+  } else {
+    cv_.notify_one();
+  }
   return true;
 }
 
 DecodeJobPtr JobQueue::pop() {
   std::unique_lock<std::mutex> lock{mutex_};
+  ++waiting_;
   cv_.wait(lock, [this] { return closed_ || !jobs_.empty(); });
+  --waiting_;
   if (jobs_.empty()) {
     return nullptr;
   }

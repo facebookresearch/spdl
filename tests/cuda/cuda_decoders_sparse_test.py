@@ -5,6 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 import unittest
+from typing import Any
 
 import spdl.io
 import spdl.io.utils
@@ -134,3 +135,80 @@ class TestSparseFrameIndices(unittest.TestCase):
                         actual = spdl.io.to_torch(buffer).cpu()
                         self.assertTrue(torch.equal(actual, frames[indices]))
                         self.assertEqual(_pts(buffer), [pts[i] for i in indices])
+
+
+class TestSplitOverLanes(unittest.TestCase):
+    """The decoding groups of one clip are decoded on idle lanes in
+    parallel, with the same output, and only when no clip waits."""
+
+    @parameterized.expand(
+        [
+            ("h264", True),
+            ("hevc", True),
+            ("vp9", True),
+            # Every CRA group needs the group before it: one range, no split.
+            ("hevc_open_gop", False),
+        ]
+    )
+    def test_same_frames_when_split(self, name: str, split: bool) -> None:
+        cmd, bsf = CLIPS[name]
+        src = get_sample(cmd)
+        cfg = spdl.io.cuda_config(device_index=0)
+        indices = [7, 58, 59, 100, 101, 177, 178, 240, 241, 241, 298]
+        with spdl.io.cuda_decoders(cfg, num_lanes=4) as decoders:
+            full = decoders.decode(_demux(src, bsf))
+            frames, pts = spdl.io.to_torch(full).cpu(), _pts(full)
+            before = decoders.stats().split_clips
+            buffer = decoders.sample_decode(_demux(src, bsf), indices)
+            stats = decoders.stats()
+        self.assertEqual(stats.split_clips, before + int(split))
+        self.assertTrue(torch.equal(spdl.io.to_torch(buffer).cpu(), frames[indices]))
+        self.assertEqual(_pts(buffer), [pts[i] for i in indices])
+
+    def test_options_apply_to_parts(self) -> None:
+        """The output options (RGB with an explicit matrix, an odd crop) apply
+        to every part of a split clip."""
+        cmd, bsf = CLIPS["h264"]
+        src = get_sample(cmd)
+        cfg = spdl.io.cuda_config(device_index=0)
+        indices = [7, 100, 177, 298]
+        options: dict[str, Any] = {
+            "pix_fmt": "rgb",
+            "color_matrix": "bt2020",
+            "color_range": "full",
+            "crop_right": 1,
+            "crop_bottom": 1,
+        }
+        with spdl.io.cuda_decoders(cfg, num_lanes=4) as decoders:
+            full = spdl.io.to_torch(decoders.decode(_demux(src, bsf), **options)).cpu()
+            before = decoders.stats().split_clips
+            buffer = decoders.sample_decode(_demux(src, bsf), indices, **options)
+            self.assertEqual(decoders.stats().split_clips, before + 1)
+        self.assertTrue(torch.equal(spdl.io.to_torch(buffer).cpu(), full[indices]))
+
+    def test_no_split_when_clips_wait(self) -> None:
+        cmd, bsf = CLIPS["h264"]
+        src = get_sample(cmd)
+        cfg = spdl.io.cuda_config(device_index=0)
+        with spdl.io.cuda_decoders(cfg, num_lanes=2) as decoders:
+            busy = [decoders.decode_future(_demux(src, bsf)) for _ in range(8)]
+            sparse = [
+                decoders.sample_decode_future(_demux(src, bsf), [7, 100, 298])
+                for _ in range(4)
+            ]
+            for future in busy + sparse:
+                future.result()
+            self.assertEqual(decoders.stats().split_clips, 0)
+
+    def test_failure_does_not_stop_the_decoders(self) -> None:
+        """An index beyond the frames fails the clip, and the next clip
+        decodes. (Such a clip is not split: the index matches no frame, so it
+        is decoded whole.)"""
+        cmd, bsf = CLIPS["h264"]
+        src = get_sample(cmd)
+        cfg = spdl.io.cuda_config(device_index=0)
+        with spdl.io.cuda_decoders(cfg, num_lanes=4) as decoders:
+            with self.assertRaises(RuntimeError):
+                decoders.sample_decode(_demux(src, bsf), [7, 100, 300])
+            buffer = decoders.sample_decode(_demux(src, bsf), [7, 100])
+            self.assertEqual(spdl.io.to_torch(buffer).shape[0], 2)

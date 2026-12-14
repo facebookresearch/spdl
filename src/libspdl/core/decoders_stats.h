@@ -36,6 +36,7 @@ struct DecodersStats {
   int64_t failed = 0;
   int64_t unsupported = 0;
   int64_t skipped_pictures = 0;
+  int64_t split_clips = 0;
 
   //---------------------------------------------------------------------------
   // Lane time

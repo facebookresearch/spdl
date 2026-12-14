@@ -45,6 +45,7 @@ struct LaneCounters {
   std::atomic<int64_t> copy_wait_ns{0};
   std::atomic<int64_t> setup_ns{0};
   std::atomic<int64_t> skipped{0};
+  std::atomic<int64_t> split{0};
 };
 
 int64_t steady_now_ns();
@@ -165,6 +166,11 @@ class Lane {
   // did not report an unchanged sequence for a new clip.
   int handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser = true);
   int handle_decode_picture(CUVIDPICPARAMS* params);
+  void count_failure(const std::exception_ptr& error);
+  void complete_part(
+      DecodeJob& part,
+      std::shared_ptr<ReadyEvent> done,
+      std::exception_ptr error);
   int handle_display_picture(CUVIDPARSERDISPINFO* info);
   const spdl::core::YuvToRgb& get_yuv_to_rgb();
 
