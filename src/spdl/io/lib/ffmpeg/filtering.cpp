@@ -237,5 +237,14 @@ Returns:
       &make_filter_graph,
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("filter_desc"));
+
+  m.def(
+      "_get_buffer_color_options",
+      &get_buffer_color_options<MediaType::Video>,
+      nb::arg("codec"));
+  m.def(
+      "_get_buffer_color_options",
+      &get_buffer_color_options<MediaType::Image>,
+      nb::arg("codec"));
 }
 } // namespace spdl::core

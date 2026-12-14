@@ -395,10 +395,18 @@ def get_buffer_desc(
             filter graph with multiple input nodes.
             Without this argument, FFmpeg will construct a name like
             ``Parsed_buffer_0``.
-        pix_fmt: If provided, override the pixel format.
+        pix_fmt: If provided, override the pixel format (and omit the color
+            matrix and range of the codec).
 
     Returns
         The resulting ``buffer`` filter expression.
+
+    .. versionchanged:: 0.10.0
+       With FFmpeg 7.0 and later, the expression includes the color matrix
+       and range of the codec (``colorspace`` and ``range``), if it has them.
+       Without them, FFmpeg 8 and later convert tagged frames to an untagged
+       color matrix when converting between YUV formats, which changed the
+       colors.
     """
     name = "buffer" if label is None else f"buffer@{label}"
     args = ":".join(
@@ -409,4 +417,7 @@ def get_buffer_desc(
             f"pixel_aspect={codec.sample_aspect_ratio[0]}/{codec.sample_aspect_ratio[1]}",
         ]
     )
-    return f"{name}={args}"
+    # The color matrix and range of the codec's frames, so that FFmpeg (8 and
+    # later) does not convert them to an untagged color matrix.
+    color = "" if pix_fmt else _libspdl._get_buffer_color_options(codec)  # type: ignore[attr-defined]
+    return f"{name}={args}{color}"

@@ -8,9 +8,11 @@
 
 #pragma once
 
+#include <libspdl/core/codec.h>
 #include <libspdl/ffmpeg/frames.h>
 
 #include <memory>
+#include <string>
 #include <variant>
 
 namespace spdl::core {
@@ -78,5 +80,16 @@ using FilterGraphPtr = std::unique_ptr<FilterGraph>;
 /// @param filter_desc FFmpeg filter description string.
 /// @return FilterGraph instance.
 [[nodiscard]] FilterGraphPtr make_filter_graph(const std::string& filter_desc);
+
+/// The options of the `buffer` filter that give the codec's color matrix and
+/// range (`":colorspace=N:range=N"`), or an empty string if the codec has no
+/// such tags or FFmpeg's `buffer` filter has no such options (before FFmpeg
+/// 7.0).
+///
+/// Without them, the filter graph's input is untagged, and from FFmpeg 8, a
+/// conversion between YUV formats (e.g. 10-bit to 8-bit) also converts tagged
+/// frames to the untagged color matrix.
+template <MediaType media>
+std::string get_buffer_color_options(const Codec<media>& codec);
 
 } // namespace spdl::core
