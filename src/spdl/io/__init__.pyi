@@ -59,7 +59,6 @@ from spdl.io._core import (
     nv12_to_bgr as nv12_to_bgr,
     nv12_to_rgb as nv12_to_rgb,
     nvdec_decoder as nvdec_decoder,
-    NvDecDecoder as NvDecDecoder,
     transfer_buffer as transfer_buffer,
     transfer_buffer_cpu as transfer_buffer_cpu,
 )
@@ -68,6 +67,7 @@ from spdl.io._cuda_decoders import (
     CudaDecoders as CudaDecoders,
 )
 from spdl.io._fuse import fuse as fuse
+from spdl.io._nvdec_decoder import NvDecDecoder as NvDecDecoder
 from spdl.io._preprocessing import (
     get_abuffer_desc as get_abuffer_desc,
     get_audio_filter_desc as get_audio_filter_desc,
@@ -118,7 +118,6 @@ from spdl.io.lib._libspdl import (
 from spdl.io.lib._libspdl_cuda import (
     CUDABuffer as CUDABuffer,
     CUDAConfig as CUDAConfig,
-    NvDecDecoder as NvDecDecoder,
     NvDecUnsupportedStreamError as NvDecUnsupportedStreamError,
 )
 
