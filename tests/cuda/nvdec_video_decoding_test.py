@@ -7,14 +7,12 @@
 import gc
 import threading
 import unittest
-from typing import Any
 from unittest.mock import MagicMock, patch
 
 import spdl.io
 import spdl.io.utils
 import torch
 from parameterized import parameterized
-from spdl.io.lib import _libspdl_cuda
 
 from ..fixture import FFMPEG_CLI, get_sample, load_ref_video
 
@@ -922,51 +920,67 @@ class TestNvdecHighBitDepth(unittest.TestCase):
         self.assertLess((hyp.float() - ref.float()).abs().mean().item(), 1.0)
 
 
-def _legacy_decode_packets_nvdec(
+def _cpu_rgb(
     packets: spdl.io.VideoPackets,
-    cuda_config: spdl.io.CUDAConfig,
     pix_fmt: str,
-    **params: int,
-) -> spdl.io.CUDABuffer:
-    """The previous implementation of `decode_packets_nvdec`, on `NvDecDecoder`."""
-    assert packets.codec is not None
-    if packets.codec.name in ("h264", "hevc"):
-        filtered = spdl.io.apply_bsf(packets, f"{packets.codec.name}_mp4toannexb")
-        assert filtered is not None
-        packets = filtered
-    assert packets.codec is not None
-    decoder: Any = _libspdl_cuda.make_nvdec_decoder()  # type: ignore[attr-defined]
-    decoder.init_decoder(cuda_config, packets.codec, **params)
-    return decoder._decode_packets_planar(packets, bgr=pix_fmt == "bgr")
+    crop_left: int = 0,
+    crop_top: int = 0,
+    crop_right: int = 0,
+    crop_bottom: int = 0,
+) -> torch.Tensor:
+    """FFmpeg's CPU decoding to NV12 (exact for 8-bit H.264, HEVC and VP9),
+    cropped and converted with `nv12_to_rgb` or `nv12_to_bgr`."""
+    frames = spdl.io.decode_packets(packets, filter_desc="format=nv12")
+    nv12 = spdl.io.to_torch(spdl.io.convert_frames(frames))
+    nv12 = nv12.reshape(nv12.shape[0], -1, nv12.shape[-1])
+    h, w = nv12.shape[1] * 2 // 3, nv12.shape[2]
+    y = nv12[:, crop_top : h - crop_bottom, crop_left : w - crop_right]
+    uv = nv12[
+        :, h + crop_top // 2 : h + (h - crop_bottom) // 2, crop_left : w - crop_right
+    ]
+    cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+    nv12 = spdl.io.transfer_buffer(
+        torch.cat([y, uv], dim=1).contiguous().numpy(), device_config=cuda_config
+    )
+    convert = spdl.io.nv12_to_rgb if pix_fmt == "rgb" else spdl.io.nv12_to_bgr
+    return spdl.io.to_torch(convert(nv12, device_config=cuda_config, sync=True)).cpu()
 
 
-class TestDecodePacketsNvdecEquivalence(unittest.TestCase):
-    """`decode_packets_nvdec` gives the output of `NvDecDecoder`."""
+class TestDecodePacketsNvdecReference(unittest.TestCase):
+    """`decode_packets_nvdec` against FFmpeg's decoding on the CPU."""
 
     def _check(
         self,
         src: str,
         pix_fmt: str = "rgb",
         window: tuple[float, float] | None = None,
-        **params: Any,
+        **crop: int,
     ) -> None:
         cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
-        ref = _legacy_decode_packets_nvdec(
-            spdl.io.demux_video(src, timestamp=window), cuda_config, pix_fmt, **params
-        )
         hyp = spdl.io.decode_packets_nvdec(
             spdl.io.demux_video(src, timestamp=window),
             device_config=cuda_config,
             pix_fmt=pix_fmt,
-            **params,
+            crop_left=crop.get("crop_left", 0),
+            crop_top=crop.get("crop_top", 0),
+            crop_right=crop.get("crop_right", 0),
+            crop_bottom=crop.get("crop_bottom", 0),
         )
-        self.assertTrue(torch.equal(spdl.io.to_torch(hyp), spdl.io.to_torch(ref)))
-        h_meta, r_meta = hyp.metadata, ref.metadata
-        assert h_meta is not None and r_meta is not None
-        self.assertEqual(h_meta.pts, r_meta.pts)
+        ref = _cpu_rgb(spdl.io.demux_video(src, timestamp=window), pix_fmt, **crop)
+        torch.testing.assert_close(spdl.io.to_torch(hyp).cpu(), ref, rtol=0, atol=0)
+        meta = hyp.metadata
+        assert meta is not None
+        self.assertEqual(len(meta.timestamps), ref.shape[0])
+        self.assertEqual(meta.timestamps, sorted(meta.timestamps))
+        if window is None:
+            expected = sorted(spdl.io.demux_video(src).get_timestamps())
+            torch.testing.assert_close(meta.timestamps, expected)
+        else:
+            self.assertTrue(all(window[0] <= t <= window[1] for t in meta.timestamps))
 
     def test_codecs(self) -> None:
-        """Same frames for H.264 and HEVC with B-frames, and VP9, in RGB and BGR."""
+        """The frames and timestamps of the CPU decoding, for H.264 and HEVC
+        with B-frames and VP9, in RGB and BGR."""
         for encode in (
             "-c:v libx264 -g 30 -bf 3 sample.mp4",
             "-c:v libx265 -x265-params bframes=4 sample.mp4",
@@ -980,41 +994,54 @@ class TestDecodePacketsNvdecEquivalence(unittest.TestCase):
                 with self.subTest(encode=encode, pix_fmt=pix_fmt):
                     self._check(src.path, pix_fmt)
 
-    def test_window_crop_and_scale(self) -> None:
-        """Same frames for a time window, cropping, scaling, and a size of 0."""
+    def test_window_and_crop(self) -> None:
+        """The frames of a time window, and cropped frames."""
         h264 = _get_h264_sample()
-        cases: list[tuple[tuple[float, float] | None, dict[str, Any]]] = [
-            ((1.0, 2.0), {}),
-            (
-                None,
-                {"crop_left": 100, "crop_top": 40, "crop_right": 50, "crop_bottom": 80},
-            ),
-            (None, {"scale_width": 160, "scale_height": 120}),
-            (None, {"scale_width": 0, "scale_height": 0}),
-        ]
-        for window, params in cases:
-            with self.subTest(window=window, params=params):
-                self._check(h264.path, window=window, **params)
+        self._check(h264.path, window=(1.0, 2.0))
+        self._check(
+            h264.path, crop_left=100, crop_top=40, crop_right=50, crop_bottom=80
+        )
 
-    def test_errors(self) -> None:
-        """Invalid crop and scale raise the same error type."""
+    def test_scale(self) -> None:
+        """Scaled frames are those of `CudaDecoders`, and a size of 0 keeps
+        the cropped size."""
         h264 = _get_h264_sample()
         cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
-        invalid: list[dict[str, Any]] = [
-            {"crop_left": -2},
-            {"scale_width": 161},
-            {"crop_left": 200, "crop_right": 200},
-        ]
-        for params in invalid:
-            with self.subTest(params=params):
-                with self.assertRaises(RuntimeError) as ref:
-                    _legacy_decode_packets_nvdec(
-                        spdl.io.demux_video(h264.path), cuda_config, "rgb", **params
-                    )
-                with self.assertRaises(RuntimeError) as hyp:
+        hyp = spdl.io.decode_packets_nvdec(
+            spdl.io.demux_video(h264.path),
+            device_config=cuda_config,
+            scale_width=160,
+            scale_height=120,
+        )
+        with spdl.io.cuda_decoders(cuda_config) as decoders:
+            ref = decoders.decode(
+                spdl.io.demux_video(h264.path, bsf="h264_mp4toannexb"),
+                pix_fmt="rgb",
+                scale_width=160,
+                scale_height=120,
+            )
+        torch.testing.assert_close(
+            spdl.io.to_torch(hyp).cpu(), spdl.io.to_torch(ref).cpu(), rtol=0, atol=0
+        )
+        same = spdl.io.decode_packets_nvdec(
+            spdl.io.demux_video(h264.path),
+            device_config=cuda_config,
+            scale_width=0,
+            scale_height=0,
+        )
+        self.assertEqual(spdl.io.to_torch(same).shape[1:], (3, 240, 320))
+
+    def test_errors(self) -> None:
+        """Invalid crop and scale raise `RuntimeError`."""
+        h264 = _get_h264_sample()
+        cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        for left, right, width in ((-2, 0, -1), (0, 0, 161), (200, 200, -1)):
+            with self.subTest(left=left, right=right, width=width):
+                with self.assertRaises(RuntimeError):
                     spdl.io.decode_packets_nvdec(
                         spdl.io.demux_video(h264.path),
                         device_config=cuda_config,
-                        **params,
+                        crop_left=left,
+                        crop_right=right,
+                        scale_width=width,
                     )
-                self.assertIs(type(hyp.exception), type(ref.exception))

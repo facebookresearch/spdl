@@ -89,10 +89,11 @@ def _exit_code(path: str, shutdown: bool) -> int | None:
 
 
 def _reference_nv12(packets: spdl.io.VideoPackets) -> torch.Tensor:
-    """NV12 frames decoded by a fresh `NvDecDecoder`."""
-    assert packets.codec is not None
-    decoder = spdl.io.nvdec_decoder(_cuda_config(), packets.codec, use_cache=False)
-    return spdl.io.to_torch(decoder.decode_packets(packets)).cpu()
+    """NV12 frames decoded by FFmpeg on the CPU, the exact reference for the
+    8-bit clips of these tests."""
+    frames = spdl.io.decode_packets(packets, filter_desc="format=nv12")
+    nv12 = spdl.io.to_torch(spdl.io.convert_frames(frames))
+    return nv12.reshape(nv12.shape[0], -1, nv12.shape[-1])
 
 
 async def submit_one(
@@ -116,8 +117,9 @@ class TestCudaDecoders(unittest.TestCase):
     def _demux(self, i: int) -> spdl.io.VideoPackets:
         return spdl.io.demux_video(self.srcs[i].path, bsf=_CLIPS[i][3])
 
-    def test_nv12_matches_nvdec_decoder(self) -> None:
-        """Mixed codecs and sizes, on shared decoders, match fresh decoders bit for bit."""
+    def test_nv12_matches_cpu_decoding(self) -> None:
+        """Mixed codecs and sizes, on shared decoders, match FFmpeg's CPU
+        decoding bit for bit."""
         order = [0, 1, 2, 3, 4, 0, 2, 1, 3, 4]
         refs = [_reference_nv12(self._demux(i)) for i in order]
 
