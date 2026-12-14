@@ -45,7 +45,9 @@ class _AttachedSharedMemory(shared_memory.SharedMemory):
                 "Non-owning shared-memory attachments must not unlink names"
             )
 
-    def __reduce__(self):
+    def __reduce__(
+        self,
+    ) -> tuple[Callable[[str], shared_memory.SharedMemory], tuple[str]]:
         return _attach, (self.name,)
 
 
