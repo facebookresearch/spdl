@@ -31,6 +31,7 @@ set(srcs
   logging.cpp
   packets.cpp
   rational_utils.cpp
+  sample_plan.cpp
   storage.cpp
   tracing.cpp
   )

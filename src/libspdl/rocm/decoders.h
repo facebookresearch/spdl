@@ -49,7 +49,8 @@ struct RocmDecodeOptions {
   /// Pixel format of the output.
   RocmOutputFormat format = RocmOutputFormat::NV12;
   /// If not empty, only these frames of the time window (indices from its
-  /// first frame, strictly increasing) are copied out.
+  /// first frame, non-decreasing) are output, and only the decoding groups
+  /// they need are decoded; a repeated index outputs a copy of its frame.
   std::vector<int64_t> frame_indices{};
   /// The matrix and the range of the RGB/BGR conversion. `Auto` follows the
   /// stream's tags (see `core::resolve_color`).

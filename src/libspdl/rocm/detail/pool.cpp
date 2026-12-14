@@ -17,6 +17,7 @@
 #include "libspdl/rocm/detail/va.h"
 
 #include <libspdl/core/rational_utils.h>
+#include <libspdl/core/sample_plan.h>
 
 #include <algorithm>
 #include <limits>
@@ -369,13 +370,14 @@ RocmFuture Pool::submit(
     }
     for (size_t i = 0; i < frame_indices.size(); ++i) {
       if (frame_indices[i] < 0 ||
-          (i > 0 && frame_indices[i] <= frame_indices[i - 1])) {
+          (i > 0 && frame_indices[i] < frame_indices[i - 1])) {
         throw std::invalid_argument(
-            "The frame indices must be non-negative and strictly increasing.");
+            "The frame indices must be non-negative and non-decreasing.");
       }
     }
     if (!frame_indices.empty()) {
-      job.capacity = std::min(job.capacity, frame_indices.size());
+      // A repeated index outputs its frame again.
+      job.capacity = frame_indices.size();
     }
     job.frame_indices = std::move(frame_indices);
     if ((c == Codec::H264 || c == Codec::HEVC) && !annex_b) {
@@ -404,6 +406,12 @@ RocmFuture Pool::submit(
       // The memory may still be in use on the allocation stream.
       job.allocated = std::make_shared<Event>();
       job.allocated->record(reinterpret_cast<hipStream_t>(config.stream));
+    }
+    if (!job.frame_indices.empty()) {
+      if (auto plan = core::plan_sample_decode(*packets, job.frame_indices)) {
+        job.ranges = std::move(plan->ranges);
+        job.selected_pts = std::move(plan->selected_pts);
+      }
     }
   } catch (...) {
     counters.fail(std::current_exception());
