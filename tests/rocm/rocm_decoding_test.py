@@ -326,9 +326,7 @@ class RocmDecodingTest(_GpuTestCase):
         window_timestamps = packets.get_timestamps()
         part = self.decoders.decode(packets)
         indices = [0, 3, 4, part.shape[0] - 1]
-        selected = self.decoders.decode(
-            _demux(path, "h264", window), frame_indices=indices
-        )
+        selected = self.decoders.sample_decode(_demux(path, "h264", window), indices)
         meta, part_meta, selected_meta = full.metadata, part.metadata, selected.metadata
         assert meta is not None and part_meta is not None and selected_meta is not None
         self.assertEqual(len(meta.pts), full.shape[0])
@@ -355,24 +353,35 @@ class RocmDecodingTest(_GpuTestCase):
         self.assertEqual(meta.pts, cpu.pts)
         torch.testing.assert_close(meta.timestamps, cpu.timestamps)
 
-    def test_frame_indices(self) -> None:
-        """Only the selected frames of the time window are returned."""
+    def test_sample_decode(self) -> None:
+        """Only the selected frames of the time window are returned, through
+        each sample decoding method; a repeated index repeats its frame."""
         path = _encode("h264", 320, 240, seconds=2)
         window = (0.5, 1.5)
         ref = torch.from_dlpack(
             self.decoders.decode(_demux(path, "h264", window))
         ).cpu()
-        indices = [0, 3, 4, ref.shape[0] - 1]
-        hyp = torch.from_dlpack(
-            self.decoders.decode(_demux(path, "h264", window), frame_indices=indices)
-        ).cpu()
-        torch.testing.assert_close(hyp, ref[indices], rtol=0, atol=0)
-        with self.assertRaises(ValueError):
-            self.decoders.decode(_demux(path, "h264", window), frame_indices=[2, 1])
-        with self.assertRaises(ValueError):
-            self.decoders.decode(_demux(path, "h264", window), frame_indices=[])
+        indices = [0, 3, 3, 4, ref.shape[0] - 1]
+
+        async def decode_async() -> Any:
+            return await self.decoders.sample_decode_async(
+                _demux(path, "h264", window), indices
+            )
+
+        for buffer in (
+            self.decoders.sample_decode(_demux(path, "h264", window), indices),
+            self.decoders.sample_decode_future(
+                _demux(path, "h264", window), indices
+            ).result(),
+            asyncio.run(decode_async()),
+        ):
+            hyp = torch.from_dlpack(buffer).cpu()
+            torch.testing.assert_close(hyp, ref[indices], rtol=0, atol=0)
+        for indices in ([2, 1], []):
+            with self.subTest(indices=indices), self.assertRaises(ValueError):
+                self.decoders.sample_decode(_demux(path, "h264", window), indices)
         with self.assertRaisesRegex(RuntimeError, "out of range"):
-            self.decoders.decode(_demux(path, "h264", window), frame_indices=[0, 999])
+            self.decoders.sample_decode(_demux(path, "h264", window), [0, 999])
 
     @parameterized.expand(["h264", "hevc"])
     def test_skip_non_reference(self, codec: str) -> None:
@@ -404,8 +413,11 @@ class RocmDecodingTest(_GpuTestCase):
             window: tuple[float, float] | None = None,
             frame_indices: list[int] | None = None,
         ) -> tuple[torch.Tensor, list[int]]:
-            buffer = self.decoders.decode(
-                _demux(path, codec, window), frame_indices=frame_indices
+            packets = _demux(path, codec, window)
+            buffer = (
+                self.decoders.decode(packets)
+                if frame_indices is None
+                else self.decoders.sample_decode(packets, frame_indices)
             )
             meta = buffer.metadata
             assert meta is not None
@@ -764,3 +776,73 @@ class RocmOwnSizeTest(_GpuTestCase):
         stats = self.decoders.stats()
         self.assertEqual(stats.decoders, 1)
         self.assertEqual(stats.evictions, 3)
+
+
+# 300 frames at 30 fps, keyframes every 60 frames.
+_GROUP_CLIPS: dict[str, tuple[str, str]] = {
+    "h264": ("h264", ""),
+    "hevc": ("hevc", "open-gop=0"),
+    # Open GOPs (the x265 default): CRA keyframes followed by RASL pictures,
+    # which are presented before the CRA and reference the previous group.
+    "hevc_open_gop": ("hevc", ""),
+    "vp9": ("vp9", ""),
+    "av1": ("av1", ""),
+}
+
+
+@_requires_rocm
+class TestSampleDecodeGroups(_GpuTestCase):
+    """``sample_decode`` decodes only the keyframe groups of the selected
+    frames, and outputs the same frames and timestamps as a full decoding;
+    ``timestamps`` selects the frame displayed at each time."""
+
+    def _full(self, path: str, codec: str) -> tuple[torch.Tensor, list[float]]:
+        buffer = self.decoders.decode(_demux(path, codec))
+        meta = buffer.metadata
+        assert meta is not None
+        return torch.from_dlpack(buffer).cpu(), list(meta.timestamps)
+
+    @parameterized.expand(list(_GROUP_CLIPS))
+    def test_same_frames_as_full_decoding(self, name: str) -> None:
+        codec, x265 = _GROUP_CLIPS[name]
+        path = _encode(codec, 320, 240, seconds=10, gop=60, x265_params=x265)
+        full, seconds = self._full(path, codec)
+        for case, indices in (
+            ("sparse", [7, 100, 298]),
+            ("around_keyframes", [57, 58, 59, 60, 61, 177, 178, 179, 180, 181]),
+            ("after_keyframes", [120, 121, 240, 241]),
+            ("repeated", [5, 5, 130, 130, 130]),
+            ("first", [0, 1]),
+        ):
+            with self.subTest(case=case):
+                buffer = self.decoders.sample_decode(_demux(path, codec), indices)
+                meta = buffer.metadata
+                assert meta is not None
+                hyp = torch.from_dlpack(buffer).cpu()
+                torch.testing.assert_close(hyp, full[indices], rtol=0, atol=0)
+                self.assertEqual(list(meta.timestamps), [seconds[i] for i in indices])
+
+    def test_timestamps(self) -> None:
+        path = _encode("h264", 320, 240, seconds=10, gop=60)
+        full, seconds = self._full(path, "h264")
+        times = [0.0, seconds[10], seconds[10] + 0.01, 4.0, 4.0, 9.99]
+        indices = [
+            max(i for i, s in enumerate(seconds) if s <= t + 1e-9) for t in times
+        ]
+        buffer = self.decoders.sample_decode(_demux(path, "h264"), timestamps=times)
+        torch.testing.assert_close(
+            torch.from_dlpack(buffer).cpu(), full[indices], rtol=0, atol=0
+        )
+        cpu = spdl.io.sample_decode_video(
+            _demux(path, "h264"), timestamps=times, filter_desc=None
+        )
+        self.assertEqual(len(cpu), len(times))
+        cases: list[tuple[type[Exception], dict[str, Any]]] = [
+            (IndexError, {"timestamps": [-0.1]}),
+            (IndexError, {"timestamps": [10.0]}),
+            (ValueError, {"timestamps": [2.0, 1.0]}),
+            (ValueError, {"indices": [0], "timestamps": [0.0]}),
+        ]
+        for error, kwargs in cases:
+            with self.subTest(kwargs=kwargs), self.assertRaises(error):
+                self.decoders.sample_decode(_demux(path, "h264"), **kwargs)

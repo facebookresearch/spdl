@@ -24,6 +24,7 @@
 #include <optional>
 #include <stop_token>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace spdl::rocm::detail {
@@ -44,9 +45,13 @@ struct Job {
   // was not known at submission.
   ROCmBufferPtr output;
   std::shared_ptr<Event> allocated;
-  // The frames of the time window to output (strictly increasing); all if
-  // empty.
+  // The frames of the time window to output (non-decreasing); all if empty.
   std::vector<int64_t> frame_indices;
+  // Set when `frame_indices` needs only some decoding groups: the packet
+  // ranges to decode, each decoded as a new bitstream, and the pts of the
+  // selected frames, which identify them (see `core::plan_sample_decode`).
+  std::vector<std::pair<size_t, size_t>> ranges;
+  std::vector<int64_t> selected_pts;
   // The RGB/BGR conversion, and the color tags of the clip's codec.
   core::ColorMatrix color_matrix = core::ColorMatrix::Auto;
   core::ColorRange color_range = core::ColorRange::Auto;

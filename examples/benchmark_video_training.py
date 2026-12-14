@@ -118,8 +118,7 @@ remove most of it:
   CUDA IPC (:py:mod:`torch.multiprocessing`).
 - ``--gpu-select-frames`` passes the sampled frame indices to the decoder,
   which then outputs only those 16 frames instead of the 64 of the window
-  (``CudaDecoders.sample_decode``, or ``frame_indices`` of
-  ``RocmDecoders.decode``).
+  (``sample_decode`` of ``CudaDecoders`` and ``RocmDecoders``).
 
 VideoMAE ViT-B/16, NVIDIA H100 host, ``cuda_decoders`` with 14 lanes (the
 default) and 32 decoding threads per rank, 300 measured steps per run:
@@ -470,9 +469,8 @@ class BenchmarkConfig:
     """``cuda_decoders``, ``rocm_decoders`` output: ``"rgb"`` or ``"nv12"``."""
     gpu_select_frames: bool = False
     """``cuda_decoders``, ``rocm_decoders``: pass the sampled frame indices to
-    the decoder, so that it outputs only those frames
-    (``CudaDecoders.sample_decode``, ``frame_indices`` of
-    ``RocmDecoders.decode``)."""
+    the decoder, so that it outputs only those frames (``sample_decode`` of
+    ``CudaDecoders`` and ``RocmDecoders``)."""
     gpu_decode_in_subprocess: bool = False
     """``cuda_decoders``: decode and post-process in the loader subprocess (on
     the rank's GPU) instead of the trainer process; the clips are handed to the
@@ -638,7 +636,7 @@ def _crop_box(clip: Clip, cfg: BenchmarkConfig) -> tuple[int, int]:
 def _selection(
     timestamps: Sequence[float], clip: Clip, cfg: BenchmarkConfig
 ) -> tuple[list[int], list[int]]:
-    """With frame selection: the frames to output (``frame_indices``, among the
+    """With frame selection: the frames to output (``sample_decode`` indices, among the
     frames of the clip's window) and the position of each sampled frame in
     that output."""
     n = sum(clip.start <= t < clip.end for t in timestamps)
@@ -772,7 +770,7 @@ def _cpu_decode_nv12(
     item: tuple[bytes, Clip], *, cfg: BenchmarkConfig
 ) -> tuple[torch.Tensor, list[int], Clip]:
     """Hybrid decoding, CPU path: decode the clip's window with FFmpeg and
-    return what the GPU decoders would decode with ``frame_indices``, as NV12:
+    return what the GPU decoders would decode with ``sample_decode``, as NV12:
     ``[k, H*3/2, W]`` uint8, and the position of each sampled frame in it. As
     the GPU decoders, it does not decode the pictures that are neither selected
     nor referenced. H.264 decoding is exact, so the GPU's RGB conversion of
@@ -893,8 +891,6 @@ class _GpuDecoders:
         if not self.cfg.gpu_select_frames:
             return "decode", self._kwargs, None
         unique, idx = _selection(packets.get_timestamps(), clip, self.cfg)
-        if self.cfg.arm == "rocm_decoders":
-            return "decode", {**self._kwargs, "frame_indices": unique}, idx
         return "sample_decode", {**self._kwargs, "indices": unique}, idx
 
     def _output(

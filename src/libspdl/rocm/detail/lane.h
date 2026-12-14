@@ -85,7 +85,7 @@ class Lane {
   void ensure_context(VAProfile profile, int width, int height);
   void destroy_context();
   void ensure_output(int width, int height, bool high_bit_depth);
-  void copy_out(size_t surface_index);
+  void copy_out(size_t surface_index, size_t repeats);
   void finish(Job& job);
   void abort(Job& job, std::exception_ptr error);
 };

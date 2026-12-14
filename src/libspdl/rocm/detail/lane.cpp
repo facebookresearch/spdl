@@ -588,14 +588,14 @@ void Lane::ensure_output(int width, int height, bool high_bit_depth) {
   job.high_bit_depth = high_bit_depth;
 }
 
-void Lane::copy_out(size_t surface_index) {
+void Lane::copy_out(size_t surface_index, size_t repeats) {
   auto& c = *clip_;
   auto& job = c.job;
   if (surface_index >= c.set->surfaces.size()) {
     throw std::runtime_error("Picture index exceeds the surface pool.");
   }
   auto& surface = c.set->surfaces[surface_index];
-  if (c.num_frames >= job.capacity) {
+  if (c.num_frames + repeats >= job.capacity) {
     throw std::runtime_error(
         core::detail::format(
             "The clip has more frames than packets in its time window ({}).",
@@ -611,6 +611,9 @@ void Lane::copy_out(size_t surface_index) {
   const uint8_t* uv = surface.plane[1] + size_t(c.top / 2) * surface.pitch[1] +
       size_t(c.left) * bps;
   auto* out = static_cast<uint8_t*>(job.output->data());
+  const size_t frame_bytes = job.format == RocmOutputFormat::NV12
+      ? size_t(job.width) * bps * size_t(job.height) * 3 / 2
+      : 3 * size_t(job.width) * size_t(job.height);
   if (job.format == RocmOutputFormat::NV12) {
     const size_t row = size_t(job.width) * bps;
     const size_t luma = row * size_t(job.height);
@@ -652,9 +655,21 @@ void Lane::copy_out(size_t surface_index) {
         job.format == RocmOutputFormat::BGR,
         c.yuv_to_rgb);
   }
+  // A repeated index outputs the frame again: copy it within the output.
+  auto* src = out + c.num_frames * frame_bytes;
+  for (size_t i = 1; i <= repeats; ++i) {
+    check_hip(
+        hipMemcpyAsync(
+            src + i * frame_bytes,
+            src,
+            frame_bytes,
+            hipMemcpyDeviceToDevice,
+            stream),
+        "hipMemcpyAsync");
+  }
   surface.copied->record(stream);
   surface.copy_pending = true;
-  ++c.num_frames;
+  c.num_frames += 1 + repeats;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -856,22 +871,33 @@ int Lane::on_display(void* info) {
         return 1;
       }
     }
-    // Frames that are not selected are not copied out.
+    // Frames that are not selected are not copied out. A repeated index
+    // outputs the frame again.
+    size_t repeats = 0;
     if (const auto& indices = c.job.frame_indices; !indices.empty()) {
       const int64_t frame = c.window_index++;
-      if (c.next_index >= indices.size() || indices[c.next_index] != frame) {
+      const auto pts = static_cast<int64_t>(d.pts);
+      // With `ranges`, only the selected frames' groups are decoded: match by
+      // pts.
+      const auto& selected = c.job.selected_pts;
+      const auto matches = [&](size_t i) {
+        return selected.empty() ? indices[i] == frame : selected[i] == pts;
+      };
+      if (c.next_index >= indices.size() || !matches(c.next_index)) {
         return 1;
       }
-      ++c.next_index;
+      while (++c.next_index < indices.size() && matches(c.next_index)) {
+        ++repeats;
+      }
     }
     if (skipped) {
       throw std::runtime_error(
           "A picture selected for output was not decoded (internal error).");
     }
-    copy_out(idx);
+    copy_out(idx, repeats);
     // The pts of the packet the picture came from (each packet is passed with
     // its timestamp).
-    c.pts.push_back(static_cast<int64_t>(d.pts));
+    c.pts.insert(c.pts.end(), 1 + repeats, static_cast<int64_t>(d.pts));
     return 1;
   } catch (...) {
     c.error = std::current_exception();
@@ -909,7 +935,34 @@ void Lane::decode(Job& job) {
       }
     } guard{p};
     state.setup += Clock::now() - t0;
+    // With `ranges`, only those packets are parsed, each range as a separate
+    // bitstream (it starts at a keyframe decoding can start from).
+    const auto parse_eos = [&] {
+      rd::RocdecSourceDataPacket eos{};
+      eos.flags = rd::ROCDEC_PKT_ENDOFSTREAM;
+      const auto st = rd::rocDecParseVideoData(p, &eos);
+      if (state.error) {
+        std::rethrow_exception(state.error);
+      }
+      if (st != rd::ROCDEC_SUCCESS) {
+        throw std::runtime_error(
+            core::detail::format(
+                "Failed to flush the bitstream parser ({}).", int(st)));
+      }
+    };
+    const auto& ranges = job.ranges;
+    size_t next_packet = 0;
+    size_t range = 0;
     for (auto pkt : job.packets->pkts.iter_data()) {
+      const size_t i = next_packet++;
+      if (!ranges.empty()) {
+        if (range == ranges.size()) {
+          break;
+        }
+        if (i < ranges[range].first) {
+          continue;
+        }
+      }
       rd::RocdecSourceDataPacket packet{};
       packet.flags = rd::ROCDEC_PKT_ENDOFPICTURE | rd::ROCDEC_PKT_TIMESTAMP;
       packet.payload_size = static_cast<uint32_t>(pkt.size);
@@ -925,17 +978,13 @@ void Lane::decode(Job& job) {
             core::detail::format(
                 "Failed to parse the bitstream ({}).", int(st)));
       }
+      if (!ranges.empty() && i + 1 == ranges[range].second) {
+        parse_eos();
+        ++range;
+      }
     }
-    rd::RocdecSourceDataPacket eos{};
-    eos.flags = rd::ROCDEC_PKT_ENDOFSTREAM;
-    const auto st = rd::rocDecParseVideoData(p, &eos);
-    if (state.error) {
-      std::rethrow_exception(state.error);
-    }
-    if (st != rd::ROCDEC_SUCCESS) {
-      throw std::runtime_error(
-          core::detail::format(
-              "Failed to flush the bitstream parser ({}).", int(st)));
+    if (ranges.empty()) {
+      parse_eos();
     }
     finish(job);
   } catch (...) {
@@ -946,6 +995,14 @@ void Lane::decode(Job& job) {
 
 void Lane::finish(Job& job) {
   auto& c = *clip_;
+  if (!job.selected_pts.empty() && c.next_index < job.selected_pts.size()) {
+    throw std::runtime_error(
+        core::detail::format(
+            "{} of the {} selected frames were not output by their decoding "
+            "groups (internal error).",
+            job.selected_pts.size() - c.next_index,
+            job.selected_pts.size()));
+  }
   if (const auto& indices = job.frame_indices; c.next_index < indices.size()) {
     throw std::runtime_error(
         core::detail::format(

@@ -21,6 +21,7 @@ from typing import Any, Literal, TYPE_CHECKING
 from spdl._internal import log_api_usage_once
 
 from ._async_decoders import _EventLoops, _NativeFuture
+from ._common import _select_frames
 from .lib import _libspdl_rocm
 
 if TYPE_CHECKING:
@@ -271,7 +272,6 @@ class RocmDecoders:
         packets: "VideoPackets",
         *,
         pix_fmt: PixFmt = "nv12",
-        frame_indices: Sequence[int] | None = None,
         color_matrix: ColorMatrix = "auto",
         color_range: ColorRange = "auto",
     ) -> "ROCmBuffer":
@@ -291,11 +291,6 @@ class RocmDecoders:
                   ``[num_frames, 3, height, width]``, converted on the GPU
                   from the decoder output with ``color_matrix`` and
                   ``color_range``; the conversion of :py:class:`CudaDecoders`.
-            frame_indices: If given, only these frames of the time window
-                (indices from its first frame, strictly increasing) are output.
-                The other frames are still decoded (they can be references),
-                but they are not copied out. ``None`` outputs all frames; an
-                empty list is an error.
             color_matrix: The matrix of the RGB/BGR conversion: ``"auto"``
                 (follow the stream's tags; BT.601 when untagged), ``"bt601"``,
                 ``"bt709"`` or ``"bt2020"``. See
@@ -311,13 +306,12 @@ class RocmDecoders:
 
         Raises:
             RocDecUnsupportedStreamError: The hardware cannot decode the stream.
-            ValueError: ``frame_indices`` is empty, or not strictly
-                increasing, or ``color_matrix`` or ``color_range`` is not one
-                of the values above.
+            ValueError: ``color_matrix`` or ``color_range`` is not one of the
+                values above.
             RuntimeError: Decoding failed.
         """
         return self._impl.decode(
-            packets, _options(pix_fmt, frame_indices, color_matrix, color_range)
+            packets, _options(pix_fmt, None, color_matrix, color_range)
         )
 
     def decode_future(
@@ -325,7 +319,6 @@ class RocmDecoders:
         packets: "VideoPackets",
         *,
         pix_fmt: PixFmt = "nv12",
-        frame_indices: Sequence[int] | None = None,
         color_matrix: ColorMatrix = "auto",
         color_range: ColorRange = "auto",
     ) -> "_NativeFuture[ROCmBuffer]":
@@ -341,7 +334,7 @@ class RocmDecoders:
         Args:
             packets: The packets of one video clip.
             pix_fmt: See :py:meth:`decode`.
-            frame_indices, color_matrix, color_range: See :py:meth:`decode`.
+            color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
             A future of the frames. It implements ``result(timeout)``,
@@ -350,7 +343,7 @@ class RocmDecoders:
             more than once.
         """
         return self._impl.decode_future(
-            packets, _options(pix_fmt, frame_indices, color_matrix, color_range), None
+            packets, _options(pix_fmt, None, color_matrix, color_range), None
         )
 
     def decode_async(
@@ -358,7 +351,6 @@ class RocmDecoders:
         packets: "VideoPackets",
         *,
         pix_fmt: PixFmt = "nv12",
-        frame_indices: Sequence[int] | None = None,
         color_matrix: ColorMatrix = "auto",
         color_range: ColorRange = "auto",
     ) -> "asyncio.Future[ROCmBuffer]":
@@ -378,12 +370,131 @@ class RocmDecoders:
         Args:
             packets: The packets of one video clip. See :py:meth:`decode_future`.
             pix_fmt: See :py:meth:`decode`.
-            frame_indices, color_matrix, color_range: See :py:meth:`decode`.
+            color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
             An awaitable future of the decoded frames.
         """
-        options = _options(pix_fmt, frame_indices, color_matrix, color_range)
+        options = _options(pix_fmt, None, color_matrix, color_range)
+        return self._loops.submit(
+            lambda queue: self._impl.decode_future(packets, options, queue)
+        )
+
+    def sample_decode(
+        self,
+        packets: "VideoPackets",
+        indices: Sequence[int] | None = None,
+        *,
+        timestamps: Sequence[float] | None = None,
+        pix_fmt: PixFmt = "nv12",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
+    ) -> "ROCmBuffer":
+        """Decode the selected frames of one clip and return them.
+
+        The AMD counterpart of :py:meth:`CudaDecoders.sample_decode`, with
+        the same selection: give the frames either by ``indices`` or by
+        ``timestamps``. The output is the same as decoding all the frames
+        with :py:meth:`decode` and selecting them, but only the decoding
+        groups (keyframe to keyframe) of the selected frames are decoded, and
+        within them, H.264 and HEVC pictures that are neither selected nor
+        referenced are skipped.
+
+        Args:
+            packets: The packets of one video clip. See :py:meth:`decode`.
+            indices: The frames of the time window to output, as indices from
+                its first frame (in presentation order), non-negative and
+                non-decreasing. A repeated index outputs its frame again
+                (copied, not decoded again).
+            timestamps: The frames to output by time, instead of ``indices``:
+                for each time (in seconds), the frame displayed at that time,
+                that is, the last frame whose presentation time is at or before
+                it. The times must be non-decreasing.
+            pix_fmt, color_matrix, color_range: See :py:meth:`decode`.
+
+        Returns:
+            One frame per index or time, in order. ``buffer.metadata``
+            (:py:class:`FramesMetadata`) holds the presentation timestamp of
+            each frame.
+
+        Raises:
+            RocDecUnsupportedStreamError: The hardware cannot decode the stream.
+            ValueError: Neither or both of ``indices`` and ``timestamps`` are
+                given, they are empty, an index is negative, they are
+                decreasing, or the options are invalid.
+            IndexError: A time is before the first frame of the time window,
+                or at or after the end of its last frame.
+            RuntimeError: Decoding failed, e.g. an index is beyond the frames
+                of the time window.
+
+        .. versionadded:: 0.10.0
+        """
+        options = _options(
+            pix_fmt,
+            _select_frames(packets, indices, timestamps),
+            color_matrix,
+            color_range,
+        )
+        return self._impl.decode(packets, options)
+
+    def sample_decode_future(
+        self,
+        packets: "VideoPackets",
+        indices: Sequence[int] | None = None,
+        *,
+        timestamps: Sequence[float] | None = None,
+        pix_fmt: PixFmt = "nv12",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
+    ) -> "_NativeFuture[ROCmBuffer]":
+        """Like :py:meth:`sample_decode`, but return a future without
+        waiting, like :py:meth:`decode_future`.
+
+        Args:
+            packets, indices, timestamps: See :py:meth:`sample_decode`.
+            pix_fmt, color_matrix, color_range: See :py:meth:`decode`.
+
+        Returns:
+            A future of the frames. See :py:meth:`decode_future`.
+
+        .. versionadded:: 0.10.0
+        """
+        options = _options(
+            pix_fmt,
+            _select_frames(packets, indices, timestamps),
+            color_matrix,
+            color_range,
+        )
+        return self._impl.decode_future(packets, options, None)
+
+    def sample_decode_async(
+        self,
+        packets: "VideoPackets",
+        indices: Sequence[int] | None = None,
+        *,
+        timestamps: Sequence[float] | None = None,
+        pix_fmt: PixFmt = "nv12",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
+    ) -> "asyncio.Future[ROCmBuffer]":
+        """Like :py:meth:`sample_decode`, but return an asyncio future, like
+        :py:meth:`decode_async`.
+
+        Args:
+            packets, indices, timestamps: See :py:meth:`sample_decode`.
+            pix_fmt, color_matrix, color_range: See :py:meth:`decode`.
+
+        Returns:
+            An awaitable future of the decoded frames.
+
+        .. versionadded:: 0.10.0
+        """
+        options = _options(
+            pix_fmt,
+            _select_frames(packets, indices, timestamps),
+            color_matrix,
+            color_range,
+        )
         return self._loops.submit(
             lambda queue: self._impl.decode_future(packets, options, queue)
         )
