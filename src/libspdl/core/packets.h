@@ -209,4 +209,19 @@ struct Packets {
   ~Packets() = default;
 };
 
+/// Split video packets into decoding groups, each starting with a keyframe
+/// that decoding can start from (for H.264, a verified IDR access unit with
+/// its parameter sets; packets whose framing is uncertain, or that update the
+/// parameter sets, are kept in a larger group).
+///
+/// Each group is `(start, end, num_invalid)`: the packets `[start, end)`,
+/// which include the packets after the next group's keyframe whose
+/// presentation timestamp is earlier than it (e.g. HEVC leading pictures),
+/// and the number of packets of the group whose timestamp is earlier than its
+/// keyframe (decodable only with the previous group).
+///
+/// Requires libspdl_ffmpeg, which created the packets.
+std::vector<std::tuple<size_t, size_t, size_t>> get_decoding_groups(
+    const VideoPackets& packets);
+
 } // namespace spdl::core

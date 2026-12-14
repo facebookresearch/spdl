@@ -277,7 +277,23 @@ void Lane::decode(DecodeJob& job) {
   job.alloc_event->wait_on(stream_);
   plan_skip(job);
 
+  CUVIDSOURCEDATAPACKET eos{};
+  eos.flags = CUVID_PKT_ENDOFSTREAM;
+  // With `ranges`, only those packets are decoded, each range as a separate
+  // bitstream: it starts at a keyframe decoding can start from.
+  const auto& ranges = job.ranges;
+  size_t index = 0;
+  size_t range = 0;
   for (auto pkt : packets.pkts.iter_data()) {
+    const size_t i = index++;
+    if (!ranges.empty()) {
+      if (range == ranges.size()) {
+        break;
+      }
+      if (i < ranges[range].first) {
+        continue;
+      }
+    }
     current_pts_ = pkt.pts;
     parse(
         CUVIDSOURCEDATAPACKET{
@@ -285,13 +301,25 @@ void Lane::decode(DecodeJob& job) {
             .payload_size = static_cast<unsigned long>(pkt.size),
             .payload = pkt.data,
             .timestamp = pkt.pts});
+    if (!ranges.empty() && i + 1 == ranges[range].second) {
+      parse(eos);
+      ++range;
+    }
   }
-  CUVIDSOURCEDATAPACKET eos{};
-  eos.flags = CUVID_PKT_ENDOFSTREAM;
-  parse(eos);
+  if (ranges.empty()) {
+    parse(eos);
+  }
   // Wait for the last copies (normally done already) and return the surfaces.
   mapped_->unmap_all();
 
+  if (!job.selected_pts.empty() && next_index_ < job.selected_pts.size()) {
+    SPDL_FAIL_INTERNAL(
+        core::detail::format(
+            "{} of the {} selected frames were not output by their decoding "
+            "groups.",
+            job.selected_pts.size() - next_index_,
+            job.selected_pts.size()));
+  }
   if (const auto& indices = job.frame_indices; next_index_ < indices.size()) {
     SPDL_FAIL(
         core::detail::format(
@@ -711,7 +739,13 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   // Frames that are not selected stay unmapped: no copy, no conversion.
   if (const auto& indices = job_->frame_indices; !indices.empty()) {
     const int64_t index = window_index_++;
-    if (next_index_ >= indices.size() || indices[next_index_] != index) {
+    if (const auto& selected = job_->selected_pts; !selected.empty()) {
+      // Only the selected frames' groups are decoded: match by timestamp.
+      if (next_index_ >= selected.size() ||
+          selected[next_index_] != info->timestamp) {
+        return 1;
+      }
+    } else if (next_index_ >= indices.size() || indices[next_index_] != index) {
       return 1;
     }
     ++next_index_;

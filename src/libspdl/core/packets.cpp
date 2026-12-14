@@ -163,6 +163,14 @@ Generator<RawPacketData> PacketSeries::iter_data() const {
   }
 }
 
+std::vector<std::tuple<size_t, size_t, size_t>> get_decoding_groups(
+    const VideoPackets& packets) {
+  if (packets.pkts.size() == 0) {
+    return {};
+  }
+  return detail::get_container_ops().get_decoding_groups(packets);
+}
+
 template struct Packets<MediaType::Audio>;
 template struct Packets<MediaType::Video>;
 template struct Packets<MediaType::Image>;

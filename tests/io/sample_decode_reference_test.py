@@ -95,3 +95,58 @@ class TestSampleDecodeSkipsPictures(unittest.TestCase):
                 sample.path, None, None, "format=pix_fmts=rgb24", indices
             )
         np.testing.assert_array_equal(enabled, disabled)
+
+
+_SRC = f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size=64x48:rate=10"
+_GOP_CLIPS: dict[str, str] = {
+    # Open GOPs: the keyframes after the first are non-IDR I frames with a
+    # recovery point, which the following B-frames reference across.
+    "h264_open_gop": (
+        f"{_SRC} -frames:v 300 -c:v libx264 -pix_fmt yuv420p -bf 3 -g 60 "
+        "-sc_threshold 0 -x264-params open_gop=1 sample.mp4"
+    ),
+    # Open GOPs (the libx265 default): CRA keyframes followed by RASL
+    # pictures, which are presented before the CRA and reference the previous
+    # GOP.
+    "hevc_open_gop": (
+        f"{_SRC} -frames:v 300 -c:v libx265 -pix_fmt yuv420p "
+        "-x265-params log-level=error:keyint=60:min-keyint=60:scenecut=0 sample.mp4"
+    ),
+    # Two H.264 streams (IDR every 30 frames) joined in MPEG-TS, which keeps
+    # the parameter sets in band: the second one changes the picture parameter
+    # set.
+    "h264_parameter_change": (
+        f"{_SRC} -frames:v 90 -c:v libx264 -pix_fmt yuv420p -bf 3 -g 30 -crf 18 "
+        "-x264-params repeat-headers=1 a.ts && "
+        f"{_SRC} -frames:v 90 -c:v libx264 -pix_fmt yuv420p -bf 3 -g 30 -crf 35 "
+        "-x264-params repeat-headers=1:weightp=0 b.ts && "
+        "printf 'file a.ts\\nfile b.ts\\n' > list.txt && "
+        f"{FFMPEG_CLI} -hide_banner -y -f concat -i list.txt -c copy sample.ts && "
+        "rm a.ts b.ts list.txt"
+    ),
+}
+
+
+class TestSampleDecodeGroups(unittest.TestCase):
+    """`sample_decode_video` outputs the same frames as a full decoding when
+    the selected frames are leading pictures (presented before a keyframe,
+    decoded after it), right after keyframes, or across a parameter-set
+    change."""
+
+    @parameterized.expand(list(_GOP_CLIPS))
+    def test_selected_frames_match_full_decoding(self, name: str) -> None:
+        sample = get_sample(_GOP_CLIPS[name])
+        full = _full(sample.path, None, None, "format=pix_fmts=rgb24")
+        keyframes = (90,) if name == "h264_parameter_change" else (120, 240)
+        cases = {
+            "leading": [k - 2 for k in keyframes],
+            "around_keyframes": [i for k in keyframes for i in range(k - 3, k + 2)],
+            "after_keyframes": [i for k in keyframes for i in (k, k + 1)],
+            "sparse": [7, 100, len(full) - 2],
+        }
+        for case, indices in cases.items():
+            with self.subTest(case=case):
+                actual = _sampled(
+                    sample.path, None, None, "format=pix_fmts=rgb24", indices
+                )
+                np.testing.assert_array_equal(actual, full[indices])

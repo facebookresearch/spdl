@@ -11,6 +11,7 @@
 #include <libspdl/core/packets.h>
 
 #include <cstddef>
+#include <tuple>
 #include <vector>
 
 struct AVCodecParameters;
@@ -42,6 +43,10 @@ struct ContainerOps {
   AVCodecParameters* (*copy_codec_parameters)(const AVCodecParameters* src);
   // Release codec parameters.
   void (*free_codec_parameters)(AVCodecParameters* codecpar) noexcept;
+  // The decoding groups of video packets; see `get_decoding_groups` in
+  // packets.h.
+  std::vector<std::tuple<size_t, size_t, size_t>> (*get_decoding_groups)(
+      const VideoPackets& packets);
 };
 
 // Register the implementations. Registering the same table again is a no-op.
