@@ -135,9 +135,8 @@ class SampleDecodeSelectionTest(unittest.TestCase):
                 _composite, "_decode_selected", return_value=[mock.sentinel.last]
             ),
         ):
-            for indices in ([49, 0], [49, 49]):
-                with self.assertRaises(ValueError):
-                    spdl.io.sample_decode_video(packets, indices)
+            with self.assertRaises(ValueError):
+                spdl.io.sample_decode_video(packets, [49, 0])
             extract.assert_not_called()
             for _ in range(3):
                 self.assertEqual(
@@ -274,7 +273,6 @@ class SampleDecodeSelectionTest(unittest.TestCase):
         packets.__len__.return_value = 20
         for indices, error in (
             ([], ValueError),
-            ([1, 1], ValueError),
             ([2, 1], ValueError),
             ([-1], IndexError),
             ([20], IndexError),

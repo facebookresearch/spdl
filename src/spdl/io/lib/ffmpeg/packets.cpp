@@ -52,5 +52,13 @@ void register_packets(nb::module_& m, nb::module_& core) {
       nb::arg("packets"),
       nb::arg("indices"),
       nb::arg("h264_idr_split") = true);
+  m.def(
+      "_frame_indices_at",
+      [](const VideoPackets& packets, const std::vector<double>& times) {
+        return get_frame_indices_at(packets, times);
+      },
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("packets"),
+      nb::arg("timestamps"));
 }
 } // namespace spdl::core

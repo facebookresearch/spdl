@@ -62,7 +62,7 @@ struct DecodeJob {
   // if any. The job keeps the result alive until the job is released on a
   // caller thread.
   spdl::core::Future<CUDABuffer> future;
-  // The frames of the time window to output (strictly increasing); all if
+  // The frames of the time window to output (non-decreasing); all if
   // empty.
   std::vector<int64_t> frame_indices;
   // Set when `frame_indices` needs only some decoding groups: the packet

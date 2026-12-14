@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import overload, TYPE_CHECKING
 
 from . import _config, _core, _cuda_decoders, _fuse, _preprocessing
-from ._common import _resolve_src
+from ._common import _resolve_src, _select_frames
 from ._core import _FILTER_DESC_DEFAULT, TimeWindow
 from .lib import _libspdl, _libspdl_cuda
 
@@ -849,21 +849,20 @@ def _decode_selected(
 def _check_indices_order(indices: list[int]) -> None:
     if sorted(indices) != indices:
         raise ValueError("Frame indices must be sorted in ascending order.")
-    if len(set(indices)) != len(indices):
-        raise ValueError("Frame indices must be unique.")
 
 
 def sample_decode_video(
     packets: "VideoPackets",
-    indices: list[int],
+    indices: list[int] | None = None,
     *,
+    timestamps: Sequence[float] | None = None,
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
 ) -> "list[ImageFrames]":
     """Decode specified frames from the packets.
 
     This function decodes the input video packets and returns the frames
-    specified by ``indices``. Internally, it splits the packets into
+    specified by ``indices`` or ``timestamps``. Internally, it splits the packets into
     smaller set of packets and decode the minimum number of frames to
     retrieve the specified frames. H.264 recovery-point keyframes retain
     their preceding dependencies; only verified IDR packets (with their
@@ -954,9 +953,17 @@ def sample_decode_video(
 
     Args:
         packets: The input video packets.
-        indices: Indices of the frames to decode, sorted and unique. They
+        indices: Indices of the frames to decode, non-decreasing. They
             count the frames of the packets' time window (all frames if the
-            packets have no window) in display order.
+            packets have no window) in display order. A repeated index outputs
+            a copy of its frame.
+        timestamps: The frames to decode by time, instead of ``indices``: for
+            each time (in seconds), the frame displayed at that time, that is,
+            the last frame whose presentation time is at or before it. The
+            times must be non-decreasing; two times on the same frame output
+            it twice. A time before the first frame, or at or after the end of
+            the last frame, raises ``IndexError``. The selection is the same
+            as :py:meth:`CudaDecoders.sample_decode`.
         decode_config:
             *Optional:* Decode config.
             See :py:func:`~spdl.io.decode_config`.
@@ -967,14 +974,18 @@ def sample_decode_video(
             if any of the frames failed to decode.
 
     Returns:
-        Decoded frames.
+        Decoded frames, one per index or time.
+
+    .. versionchanged:: 0.10.0
+       Added ``timestamps``, and ``indices`` can repeat an index.
     """
     _core.log_api_usage_once("spdl.io.sample_decode_video")
 
-    if not indices:
-        raise ValueError("Frame indices must be non-empty.")
-
     packets = _fuse._unwrap_materialized(packets)
+    if timestamps is not None or (indices and len(set(indices)) != len(indices)):
+        # The selection needs the packets (and repeated frames are copied).
+        packets = _fuse._actual(packets, unrecorded=True)
+    indices = list(_select_frames(packets, indices, timestamps))
     if _fuse._is_symbol(packets):
         _check_indices_order(indices)
         return _fuse._record_sample_decode(
@@ -993,6 +1004,8 @@ def sample_decode_video(
     if any(not (0 <= i < num_packets) for i in indices):
         raise IndexError(f"Frame index must be [0, {num_packets}).")
     _check_indices_order(indices)
+    # Each frame is decoded once; a repeated index gets a copy.
+    unique = sorted(set(indices))
 
     if filter_desc == _FILTER_DESC_DEFAULT:
         filter_desc = _preprocessing.get_video_filter_desc()
@@ -1000,14 +1013,22 @@ def sample_decode_video(
     enabled = _SAMPLE_DECODE_ENABLED
     ret: "list[ImageFrames]" = []
     for split, idxes in _libspdl._extract_packets_at_indices(  # type: ignore[attr-defined]
-        packets, indices, h264_idr_split=enabled
+        packets, unique, h264_idr_split=enabled
     ):
         if enabled:
             ret.extend(_decode_selected(split, idxes, decode_config, filter_desc))
         else:
             frames = _decode_partial(split, idxes, decode_config, filter_desc)
             ret.extend([frames[i] for i in idxes])  # type: ignore[arg-type]
-    return ret
+    if len(unique) == len(indices):
+        return ret
+    by_index = dict(zip(unique, ret, strict=True))
+    out = []
+    for n, i in enumerate(indices):
+        out.append(
+            by_index[i] if n == 0 or indices[n - 1] != i else by_index[i].clone()
+        )
+    return out
 
 
 def save_image(

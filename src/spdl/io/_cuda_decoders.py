@@ -25,6 +25,7 @@ from typing import Any, Literal, TYPE_CHECKING
 from spdl._internal import log_api_usage_once
 
 from ._async_decoders import _EventLoops, _NativeFuture
+from ._common import _select_frames
 from .lib import _libspdl_cuda
 
 if TYPE_CHECKING:
@@ -276,7 +277,6 @@ class CudaDecoders:
         packets: VideoPackets,
         *,
         pix_fmt: PixFmt = "nv12",
-        frame_indices: Sequence[int] | None = None,
         crop_left: int = 0,
         crop_top: int = 0,
         crop_right: int = 0,
@@ -311,20 +311,6 @@ class CudaDecoders:
 
                 The format is chosen per clip; the decoders are shared by all
                 formats.
-            frame_indices: The frames of the time window to output, as
-                indices from its first frame (in presentation order),
-                non-negative and strictly increasing. ``None`` outputs all
-                frames. Only what the selected frames need is decoded: the
-                packets are split at the keyframes that decoding can start
-                from (H.264 and HEVC IDR pictures, VP9 and AV1 keyframes), and
-                the parts with no selected frame are skipped. Within a part,
-                the frames that later frames refer to are decoded, and the
-                other frames are not mapped, converted or copied. So decoding
-                a few frames of a long video costs about one group of pictures
-                per frame, and when a clip samples a few of its frames (e.g.
-                16 of 64 for training), this saves GPU work and CUDA calls.
-                The output holds only ``len(frame_indices)`` frames, the same
-                as decoding all frames and selecting them.
             crop_left, crop_top, crop_right, crop_bottom: Pixels removed from
                 each side of the frame by the decoder, before scaling.
             scale_width, scale_height: Size of the output frames, after
@@ -367,14 +353,12 @@ class CudaDecoders:
 
         Raises:
             NvDecUnsupportedStreamError: The GPU does not support the stream.
-            ValueError: The packets are not in Annex B format,
-                ``frame_indices`` is empty, negative or not strictly
-                increasing, the crop is negative or leaves no pixels, the
-                scale is not positive and even, ``odd_size="error"`` and the
-                cropped size is odd, or ``color_matrix`` or ``color_range``
-                is not one of the values above.
-            RuntimeError: Decoding failed, e.g. an index in ``frame_indices``
-                is beyond the frames of the time window.
+            ValueError: The packets are not in Annex B format, the crop is
+                negative or leaves no pixels, the scale is not positive and
+                even, ``odd_size="error"`` and the cropped size is odd, or
+                ``color_matrix`` or ``color_range`` is not one of the values
+                above.
+            RuntimeError: Decoding failed.
 
         The frames are ordered on the stream of the CUDA config on the device:
         no host synchronization is needed. If that stream is the per-thread
@@ -383,7 +367,7 @@ class CudaDecoders:
         """
         options = _options(
             pix_fmt,
-            frame_indices,
+            None,
             (crop_left, crop_top, crop_right, crop_bottom),
             scale_width,
             scale_height,
@@ -398,7 +382,6 @@ class CudaDecoders:
         packets: VideoPackets,
         *,
         pix_fmt: PixFmt = "nv12",
-        frame_indices: Sequence[int] | None = None,
         crop_left: int = 0,
         crop_top: int = 0,
         crop_right: int = 0,
@@ -417,7 +400,6 @@ class CudaDecoders:
         Args:
             packets: See :py:meth:`decode`.
             pix_fmt: See :py:meth:`decode`.
-            frame_indices: See :py:meth:`decode`.
             crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
             scale_width, scale_height: See :py:meth:`decode`.
             odd_size, color_matrix, color_range: See :py:meth:`decode`.
@@ -435,7 +417,7 @@ class CudaDecoders:
         """
         options = _options(
             pix_fmt,
-            frame_indices,
+            None,
             (crop_left, crop_top, crop_right, crop_bottom),
             scale_width,
             scale_height,
@@ -450,7 +432,6 @@ class CudaDecoders:
         packets: VideoPackets,
         *,
         pix_fmt: PixFmt = "nv12",
-        frame_indices: Sequence[int] | None = None,
         crop_left: int = 0,
         crop_top: int = 0,
         crop_right: int = 0,
@@ -477,7 +458,6 @@ class CudaDecoders:
         Args:
             packets: See :py:meth:`decode`.
             pix_fmt: See :py:meth:`decode`.
-            frame_indices: See :py:meth:`decode`.
             crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
             scale_width, scale_height: See :py:meth:`decode`.
             odd_size, color_matrix, color_range: See :py:meth:`decode`.
@@ -487,7 +467,172 @@ class CudaDecoders:
         """
         options = _options(
             pix_fmt,
-            frame_indices,
+            None,
+            (crop_left, crop_top, crop_right, crop_bottom),
+            scale_width,
+            scale_height,
+            odd_size,
+            color_matrix,
+            color_range,
+        )
+        return self._loops.submit(
+            lambda queue: self._native.decode_future(packets, options, queue)
+        )
+
+    def sample_decode(
+        self,
+        packets: VideoPackets,
+        indices: Sequence[int] | None = None,
+        *,
+        timestamps: Sequence[float] | None = None,
+        pix_fmt: PixFmt = "nv12",
+        crop_left: int = 0,
+        crop_top: int = 0,
+        crop_right: int = 0,
+        crop_bottom: int = 0,
+        scale_width: int = -1,
+        scale_height: int = -1,
+        odd_size: OddSize = "crop",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
+    ) -> CUDABuffer:
+        """Decode the selected frames of one clip and wait for them.
+
+        The GPU counterpart of :py:func:`sample_decode_video`: give the frames
+        either by ``indices`` or by ``timestamps``. The output is the same as
+        decoding all the frames with :py:meth:`decode` and selecting them, but
+        only what the selected frames need is decoded. The packets are split
+        at the keyframes that decoding can start from (H.264 and HEVC IDR
+        pictures, VP9 and AV1 keyframes), and the parts with no selected frame
+        are skipped. Within a part, the frames that later frames refer to are
+        decoded, and the other frames are not mapped, converted or copied. So
+        decoding a few frames of a long video costs about one group of
+        pictures per frame, and when a clip samples a few of its frames (e.g.
+        16 of 64 for training), this saves GPU work and CUDA calls.
+
+        Args:
+            packets: See :py:meth:`decode`.
+            indices: The frames of the time window to output, as indices from
+                its first frame (in presentation order), non-negative and
+                non-decreasing. A repeated index outputs its frame again
+                (copied, not decoded again).
+            timestamps: The frames to output by time, instead of ``indices``:
+                for each time (in seconds), the frame displayed at that time,
+                that is, the last frame whose presentation time is at or before
+                it. The times must be non-decreasing; two times on the same
+                frame output it twice.
+            pix_fmt: See :py:meth:`decode`.
+            crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
+            scale_width, scale_height: See :py:meth:`decode`.
+            odd_size, color_matrix, color_range: See :py:meth:`decode`.
+
+        Returns:
+            One frame per index or time, in order. ``buffer.metadata``
+            (:py:class:`FramesMetadata`) holds the presentation timestamp of
+            each frame.
+
+        Raises:
+            NvDecUnsupportedStreamError: The GPU does not support the stream.
+            ValueError: Neither or both of ``indices`` and ``timestamps`` are
+                given, they are empty, an index is negative, they are
+                decreasing, or the options are invalid (see
+                :py:meth:`decode`).
+            IndexError: A time is before the first frame of the time window,
+                or at or after the end of its last frame.
+            RuntimeError: Decoding failed, e.g. an index is beyond the frames
+                of the time window.
+
+        .. versionadded:: 0.10.0
+        """
+        options = _options(
+            pix_fmt,
+            _select_frames(packets, indices, timestamps),
+            (crop_left, crop_top, crop_right, crop_bottom),
+            scale_width,
+            scale_height,
+            odd_size,
+            color_matrix,
+            color_range,
+        )
+        return self._native.decode(packets, options)
+
+    def sample_decode_future(
+        self,
+        packets: VideoPackets,
+        indices: Sequence[int] | None = None,
+        *,
+        timestamps: Sequence[float] | None = None,
+        pix_fmt: PixFmt = "nv12",
+        crop_left: int = 0,
+        crop_top: int = 0,
+        crop_right: int = 0,
+        crop_bottom: int = 0,
+        scale_width: int = -1,
+        scale_height: int = -1,
+        odd_size: OddSize = "crop",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
+    ) -> _NativeFuture[CUDABuffer]:
+        """Like :py:meth:`sample_decode`, but return a future without
+        waiting, like :py:meth:`decode_future`.
+
+        Args:
+            packets, indices, timestamps, pix_fmt: See :py:meth:`sample_decode`.
+            crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
+            scale_width, scale_height: See :py:meth:`decode`.
+            odd_size, color_matrix, color_range: See :py:meth:`decode`.
+
+        Returns:
+            The future of the clip. See :py:meth:`decode_future`.
+
+        .. versionadded:: 0.10.0
+        """
+        options = _options(
+            pix_fmt,
+            _select_frames(packets, indices, timestamps),
+            (crop_left, crop_top, crop_right, crop_bottom),
+            scale_width,
+            scale_height,
+            odd_size,
+            color_matrix,
+            color_range,
+        )
+        return self._native.decode_future(packets, options, None)
+
+    def sample_decode_async(
+        self,
+        packets: VideoPackets,
+        indices: Sequence[int] | None = None,
+        *,
+        timestamps: Sequence[float] | None = None,
+        pix_fmt: PixFmt = "nv12",
+        crop_left: int = 0,
+        crop_top: int = 0,
+        crop_right: int = 0,
+        crop_bottom: int = 0,
+        scale_width: int = -1,
+        scale_height: int = -1,
+        odd_size: OddSize = "crop",
+        color_matrix: ColorMatrix = "auto",
+        color_range: ColorRange = "auto",
+    ) -> asyncio.Future[CUDABuffer]:
+        """Like :py:meth:`sample_decode`, but return an asyncio future, like
+        :py:meth:`decode_async`.
+
+        Args:
+            packets, indices, timestamps, pix_fmt: See :py:meth:`sample_decode`.
+            crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
+            scale_width, scale_height: See :py:meth:`decode`.
+            odd_size, color_matrix, color_range: See :py:meth:`decode`.
+
+        Returns:
+            An awaitable future of the decoded frames.
+
+        .. versionadded:: 0.10.0
+        """
+        options = _options(
+            pix_fmt,
+            _select_frames(packets, indices, timestamps),
             (crop_left, crop_top, crop_right, crop_bottom),
             scale_width,
             scale_height,

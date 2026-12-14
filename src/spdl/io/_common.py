@@ -6,9 +6,17 @@
 
 
 import os
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+from .lib import _libspdl
+
+if TYPE_CHECKING:
+    from .lib._spdl_core import VideoPackets
 
 __all__ = [
     "_resolve_src",
+    "_select_frames",
 ]
 
 
@@ -36,3 +44,24 @@ def _resolve_src(obj: object) -> str | memoryview:
                     "The source must be either path-like object or buffer-like object. "
                     f"Found: {type(obj)=}, {dir(obj)=}"
                 ) from e
+
+
+def _select_frames(
+    packets: "VideoPackets",
+    indices: Sequence[int] | None,
+    timestamps: Sequence[float] | None,
+) -> Sequence[int]:
+    """The frame indices selected by ``indices`` or by ``timestamps`` (the
+    frames displayed at the given times): exactly one of them. Shared by the
+    CPU and GPU sample decoding functions."""
+    if timestamps is not None:
+        if indices is not None:
+            raise ValueError("`indices` and `timestamps` are mutually exclusive.")
+        if len(timestamps) == 0:
+            raise ValueError("`timestamps` must not be empty.")
+        return _libspdl._frame_indices_at(packets, list(timestamps))  # type: ignore[attr-defined]
+    if indices is None:
+        raise ValueError("Give `indices` or `timestamps`.")
+    if len(indices) == 0:
+        raise ValueError("`indices` must not be empty.")
+    return indices

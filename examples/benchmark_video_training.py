@@ -118,7 +118,8 @@ remove most of it:
   CUDA IPC (:py:mod:`torch.multiprocessing`).
 - ``--gpu-select-frames`` passes the sampled frame indices to the decoder,
   which then outputs only those 16 frames instead of the 64 of the window
-  (needs a decoder whose ``decode`` accepts ``frame_indices``).
+  (``CudaDecoders.sample_decode``, or ``frame_indices`` of
+  ``RocmDecoders.decode``).
 
 VideoMAE ViT-B/16, NVIDIA H100 host, ``cuda_decoders`` with 14 lanes (the
 default) and 32 decoding threads per rank, 300 measured steps per run:
@@ -469,8 +470,9 @@ class BenchmarkConfig:
     """``cuda_decoders``, ``rocm_decoders`` output: ``"rgb"`` or ``"nv12"``."""
     gpu_select_frames: bool = False
     """``cuda_decoders``, ``rocm_decoders``: pass the sampled frame indices to
-    the decoder, so that it outputs only those frames (needs a ``decode`` that
-    accepts ``frame_indices``)."""
+    the decoder, so that it outputs only those frames
+    (``CudaDecoders.sample_decode``, ``frame_indices`` of
+    ``RocmDecoders.decode``)."""
     gpu_decode_in_subprocess: bool = False
     """``cuda_decoders``: decode and post-process in the loader subprocess (on
     the rank's GPU) instead of the trainer process; the clips are handed to the
@@ -885,13 +887,15 @@ class _GpuDecoders:
 
     def _selection(
         self, packets: Any, clip: Clip
-    ) -> tuple[dict[str, Any], list[int] | None]:
-        """With ``gpu_select_frames``, the frames the decoder outputs and their
-        positions in the clip."""
+    ) -> tuple[str, dict[str, Any], list[int] | None]:
+        """The decoder method and its arguments, and with ``gpu_select_frames``,
+        the positions in the clip of the frames the decoder outputs."""
         if not self.cfg.gpu_select_frames:
-            return self._kwargs, None
+            return "decode", self._kwargs, None
         unique, idx = _selection(packets.get_timestamps(), clip, self.cfg)
-        return {**self._kwargs, "frame_indices": unique}, idx
+        if self.cfg.arm == "rocm_decoders":
+            return "decode", {**self._kwargs, "frame_indices": unique}, idx
+        return "sample_decode", {**self._kwargs, "indices": unique}, idx
 
     def _output(
         self, frames: Any, clip: Clip, idx: list[int] | None = None
@@ -916,17 +920,17 @@ class _GpuDecoders:
         packets, clip = item
         if self._fake is not None:
             return self._output(self._fake, clip)
-        kwargs, idx = self._selection(packets, clip)
-        return self._output(
-            await self.decoders.decode_async(packets, **kwargs), clip, idx
-        )
+        method, kwargs, idx = self._selection(packets, clip)
+        decode = getattr(self.decoders, f"{method}_async")
+        return self._output(await decode(packets, **kwargs), clip, idx)
 
     def decode(self, item: tuple[Any, Clip]) -> tuple[torch.Tensor, int]:
         packets, clip = item
         if self._fake is not None:
             return self._output(self._fake, clip)
-        kwargs, idx = self._selection(packets, clip)
-        return self._output(self.decoders.decode(packets, **kwargs), clip, idx)
+        method, kwargs, idx = self._selection(packets, clip)
+        decode = getattr(self.decoders, method)
+        return self._output(decode(packets, **kwargs), clip, idx)
 
     def finish_cpu_clip(
         self, item: tuple[torch.Tensor, list[int], Clip]
