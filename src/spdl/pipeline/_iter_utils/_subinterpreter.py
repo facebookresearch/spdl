@@ -133,7 +133,11 @@ else:
                     cleanup_thread = threading.Thread(
                         target=self._close_after_worker_exit,
                         name="spdl-subinterpreter-cleanup",
-                        daemon=True,
+                        # Interpreter exit already waits for a non-daemon worker and
+                        # must wait for this close too. A daemon reaper's close races
+                        # the exit-time finalization of the subinterpreter and can
+                        # hang the process.
+                        daemon=self.thread.daemon,
                     )
                     cleanup_thread.start()
                 except BaseException:
