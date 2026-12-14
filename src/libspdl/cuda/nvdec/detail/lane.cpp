@@ -239,22 +239,98 @@ void Lane::process(const DecodeJobPtr& job) {
   frame_pts_.clear();
   try {
     decode(*job);
-    ++counters_.clips;
-    counters_.frames += static_cast<int64_t>(num_frames_);
+    // A split clip is counted once, when its last part completes it.
+    if (!job->split) {
+      ++counters_.clips;
+      counters_.frames += static_cast<int64_t>(num_frames_);
+    }
   } catch (...) {
     auto error = std::current_exception();
     abort_clip();
     // The output may still be written on the device. Wait, so that the
     // caller can free it safely.
     (void)cuStreamSynchronize(stream_);
-    job->packets.reset();
-    ++counters_.failed;
-    if (is_unsupported(error)) {
-      ++counters_.unsupported;
+    if (job->split) {
+      complete_part(*job, nullptr, error);
+    } else {
+      job->packets.reset();
+      count_failure(error);
+      job->future.set_error(error);
     }
-    job->future.set_error(error);
   }
   job_ = nullptr;
+}
+
+void Lane::count_failure(const std::exception_ptr& error) {
+  ++counters_.failed;
+  if (is_unsupported(error)) {
+    ++counters_.unsupported;
+  }
+}
+
+// The lane that completes the last part completes the clip: on success, its
+// stream waits for the other parts, so that the clip's ready event covers
+// all of them; on failure, it waits for the parts that wrote frames, so that
+// the caller can free the output.
+void Lane::complete_part(
+    DecodeJob& part,
+    std::shared_ptr<ReadyEvent> done,
+    std::exception_ptr error) {
+  auto& split = *part.split;
+  {
+    std::lock_guard<std::mutex> lock{split.mutex};
+    if (done) {
+      std::copy(
+          frame_pts_.begin(),
+          frame_pts_.end(),
+          split.pts.begin() + static_cast<std::ptrdiff_t>(part.first_slot));
+      split.done.push_back(std::move(done));
+    }
+    if (error && !split.error) {
+      split.error = error;
+    }
+    if (--split.remaining) {
+      return;
+    }
+  }
+  // Called once per clip. It must not throw: the caller completes the part,
+  // not the clip, on an exception.
+  auto& clip = *split.clip;
+  clip.packets.reset();
+  try {
+    if (split.error) {
+      std::rethrow_exception(split.error);
+    }
+    for (const auto& event : split.done) {
+      event->wait_on(stream_);
+    }
+    auto ready = std::make_shared<ReadyEvent>(device_.device_index());
+    ready->record(stream_);
+    if (clip.consumer_stream != kPerThreadDefaultStream) {
+      ready->wait_on(reinterpret_cast<CUstream>(clip.consumer_stream));
+    }
+    clip.output->shape[0] = split.pts.size();
+    clip.output->ready_event = std::move(ready);
+    clip.output->metadata =
+        std::make_shared<spdl::core::FramesMetadata>(spdl::core::FramesMetadata{
+            .pts = std::move(split.pts), .time_base = time_base_});
+    ++counters_.clips;
+    counters_.frames += static_cast<int64_t>(clip.output->shape[0]);
+    clip.future.set_result(std::move(*clip.output));
+  } catch (...) {
+    // The output may still be written by the parts. Wait, so that the caller
+    // can free it safely.
+    for (const auto& event : split.done) {
+      try {
+        event->synchronize();
+      } catch (...) {
+      }
+    }
+    (void)cuStreamSynchronize(stream_);
+    const auto failure = split.error ? split.error : std::current_exception();
+    count_failure(failure);
+    clip.future.set_error(failure);
+  }
 }
 
 int64_t Lane::pending_idle_ns(int64_t now_ns) const {
@@ -263,7 +339,7 @@ int64_t Lane::pending_idle_ns(int64_t now_ns) const {
 }
 
 void Lane::decode(DecodeJob& job) {
-  auto& packets = *job.packets;
+  const auto& packets = get_packets(job);
   {
     ScopedTimer setup{counters_.setup_ns};
     parser_ = &get_parser(convert_codec_id(packets.codec->get_codec_id()));
@@ -331,6 +407,13 @@ void Lane::decode(DecodeJob& job) {
   if (num_frames_ == 0) {
     SPDL_FAIL("No frames were decoded.");
   }
+  if (job.split) {
+    auto done = std::make_shared<ReadyEvent>(device_.device_index());
+    done->record(stream_);
+    release_decoder();
+    complete_part(job, std::move(done), nullptr);
+    return;
+  }
   // The output stays in the job until it succeeds: on failure, the retired job
   // releases it on a caller thread.
   auto ready = std::make_shared<ReadyEvent>(device_.device_index());
@@ -365,7 +448,7 @@ void Lane::plan_skip(const DecodeJob& job) {
   output_pts_.clear();
   surface_pts_.assign(kMaxSurfaces, kNoPts);
   surface_skipped_.assign(kMaxSurfaces, 0);
-  const auto& packets = *job.packets;
+  const auto& packets = get_packets(job);
   const auto id = packets.codec->get_codec_id();
   if (id != spdl::core::CodecID::H264 ||
       (!window_ && job.frame_indices.empty())) {
@@ -808,8 +891,9 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
     if (chunk_stream_) {
       dst = next_stream_slot(width, height, info->timestamp);
     } else {
-      dst = static_cast<uint8_t*>(job_->output->data()) +
-          num_frames_ * get_frame_bytes(job_->format, width, height);
+      dst = get_output_data(*job_) +
+          (job_->first_slot + num_frames_) *
+              get_frame_bytes(job_->format, width, height);
       frame_pts_.push_back(info->timestamp);
     }
     write_frame(

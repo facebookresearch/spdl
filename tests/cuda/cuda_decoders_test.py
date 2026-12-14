@@ -377,6 +377,7 @@ class TestCudaDecoders(unittest.TestCase):
         expected_keys = {
             *("num_lanes", "engines", "queued", "running"),
             *("clips", "frames", "failed", "unsupported", "skipped_pictures"),
+            "split_clips",
             *("idle_ns", "queue_wait_ns", "busy_ns", "sync_ns", "copy_wait_ns"),
             *("setup_ns", "alloc_ns", "hits", "misses", "evictions"),
             *("decoders", "idle_decoders", "memory_bytes"),
