@@ -19,7 +19,7 @@ __all__ = [
 import builtins
 import logging
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import overload, TYPE_CHECKING
 
@@ -588,7 +588,7 @@ def streaming_load_video_nvdec(
     device_config: "CUDAConfig",
     *,
     num_frames: int,
-    post_processing_params: dict[str, int | bool] | None = None,
+    post_processing_params: Mapping[str, int | bool | str] | None = None,
     use_cache: bool = True,
 ) -> "Iterator[CUDABuffer]":
     """Load video from source chunk by chunk using NVDEC.
@@ -607,7 +607,8 @@ def streaming_load_video_nvdec(
         num_frames: The number of frames per batch.
 
         post_processing_params: The post processing parameters
-            passed to :py:class:`NvDecDecoder.init`.
+            passed to :py:meth:`NvDecDecoder.init_decoder`: crop, scale and
+            ``odd_size``.
 
         use_cache: Has no effect. The decoders are shared per device and
             reused across calls.

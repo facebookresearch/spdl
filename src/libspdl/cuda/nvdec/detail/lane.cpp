@@ -622,7 +622,8 @@ int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
       job_->crop,
       job_->scale_width,
       job_->scale_height,
-      frames_in_flight_);
+      frames_in_flight_,
+      job_->odd_size);
   // `can_decode` guarantees enough surfaces; keep the count it was created
   // with.
   next.ulNumDecodeSurfaces = decoder_->info.ulNumDecodeSurfaces;

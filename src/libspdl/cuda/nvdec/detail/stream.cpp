@@ -164,6 +164,7 @@ StreamState::StreamState(
       crop(options.crop),
       scale_width(options.scale_width),
       scale_height(options.scale_height),
+      odd_size(options.odd_size),
       max_frames(options.max_frames),
       config(std::move(config_)),
       give_back(std::move(give_back_)) {}

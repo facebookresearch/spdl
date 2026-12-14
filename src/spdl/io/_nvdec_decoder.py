@@ -98,7 +98,7 @@ class NvDecDecoder:
     def __init__(self) -> None:
         self._config: CUDAConfig | None = None
         self._codec: VideoCodec | None = None
-        self._options: dict[str, int] = {}
+        self._options: dict[str, Any] = {}
         self._num_frames = 0
         self._batcher: Any = None
         self._stream: Any = None
@@ -120,6 +120,7 @@ class NvDecDecoder:
         crop_bottom: int = 0,
         scale_width: int = -1,
         scale_height: int = -1,
+        odd_size: str = "crop",
     ) -> None:
         """Initialize the decoder.
 
@@ -146,14 +147,21 @@ class NvDecDecoder:
 
             scale_width, scale_height (int): *Optional:* Resize the frame.
                 Resizing is applied after cropping.
+
+            odd_size (str): *Optional:* What to do when the size after
+                cropping, without resizing, is odd. ``"crop"`` (default)
+                drops the last column or row; ``"error"`` raises
+                ``RuntimeError``. Before this option, odd sizes were output
+                with a corrupted last row and column.
         """
-        options = {
+        options: dict[str, Any] = {
             "crop_left": crop_left,
             "crop_top": crop_top,
             "crop_right": crop_right,
             "crop_bottom": crop_bottom,
             "scale_width": scale_width,
             "scale_height": scale_height,
+            "odd_size": odd_size,
         }
         _cuda_decoders._legacy_post_processing(None, **options)
         self._stream = None
@@ -161,7 +169,7 @@ class NvDecDecoder:
         if self._batcher is not None:
             self._batcher = _libspdl_cuda._FrameBatcher(device_config, self._num_frames)  # type: ignore[attr-defined]
 
-    def _checked_options(self) -> dict[str, int]:
+    def _checked_options(self) -> dict[str, Any]:
         if self._config is None or self._codec is None:
             raise RuntimeError(
                 "Decoder is not initialized. Did you call `init_decoder`?"
@@ -218,6 +226,7 @@ class NvDecDecoder:
                     options["scale_width"],
                     options["scale_height"],
                     None,
+                    options["odd_size"],
                 ),
             )
         stream, batcher = self._stream, self._batcher

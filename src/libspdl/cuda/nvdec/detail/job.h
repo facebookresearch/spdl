@@ -68,6 +68,7 @@ struct DecodeJob {
   CropArea crop{};
   int scale_width = -1;
   int scale_height = -1;
+  OddSize odd_size = OddSize::Crop;
   // When the job entered the queue of the lanes.
   std::chrono::steady_clock::time_point queued_at{};
   // Set for a chunk of a stream, whose result is the chunk's future instead

@@ -829,6 +829,7 @@ def decode_packets_nvdec(
     crop_bottom: int = 0,
     scale_width: int = -1,
     scale_height: int = -1,
+    odd_size: str = "crop",
 ) -> "CUDABuffer":
     """**[Experimental]** Decode packets with NVDEC.
 
@@ -887,6 +888,12 @@ def decode_packets_nvdec(
         pix_fmt (str or `None`): *Optional:* Change the format of the pixel.
             Supported value is ``"rgb"`` and ``"bgr"``. Default: ``"rgb"``.
 
+        odd_size (str): *Optional:* What to do when the size after cropping,
+            without resizing, is odd. ``"crop"`` (default) drops the last
+            column or row, so the size is even; ``"error"`` raises
+            ``RuntimeError``. Before this option, odd sizes were output with
+            a corrupted last row and column.
+
     Returns:
         A CUDABuffer object with shape [num_frames, 3, height, width].
     """
@@ -912,6 +919,7 @@ def decode_packets_nvdec(
                 crop_bottom,
                 scale_width,
                 scale_height,
+                odd_size,
             ),
             "packets",
             media="video",
@@ -961,6 +969,7 @@ def decode_packets_nvdec(
         crop_bottom,
         scale_width,
         scale_height,
+        odd_size,
     )
 
 
@@ -1051,6 +1060,7 @@ def nvdec_decoder(
     crop_bottom: int = 0,
     scale_width: int = -1,
     scale_height: int = -1,
+    odd_size: str = "crop",
 ) -> "NvDecDecoder":
     """Instantiate an :py:class:`NvDecDecoder` object.
 
@@ -1073,6 +1083,9 @@ def nvdec_decoder(
 
         scale_width, scale_height (int): *Optional:* Resize the frame.
             Resizing is applied after cropping.
+
+        odd_size (str): *Optional:* What to do when the size after cropping,
+            without resizing, is odd. See :py:meth:`NvDecDecoder.init_decoder`.
 
     .. versionchanged:: 0.2.0
 
@@ -1111,6 +1124,7 @@ def nvdec_decoder(
         crop_bottom=crop_bottom,
         scale_width=scale_width,
         scale_height=scale_height,
+        odd_size=odd_size,
     )
 
     return decoder

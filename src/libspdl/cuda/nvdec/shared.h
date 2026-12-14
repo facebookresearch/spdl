@@ -36,6 +36,7 @@ CUDABuffer decode_clip(
     NvDecOutputFormat format,
     const CropArea& crop,
     int scale_width,
-    int scale_height);
+    int scale_height,
+    OddSize odd_size = OddSize::Crop);
 
 } // namespace spdl::cuda

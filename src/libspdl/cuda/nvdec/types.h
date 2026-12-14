@@ -20,4 +20,13 @@ enum class NvDecOutputFormat {
   BGR,
 };
 
+/// What NVDEC decoding does when the output size, after cropping and without
+/// scaling, is odd. NV12 cannot represent an odd size.
+enum class OddSize {
+  /// Drop the last column or row, so the size is even.
+  Crop,
+  /// Raise an error.
+  Error,
+};
+
 } // namespace spdl::cuda

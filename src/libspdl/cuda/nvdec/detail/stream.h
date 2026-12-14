@@ -148,6 +148,7 @@ class StreamState {
   const CropArea crop;
   const int scale_width;
   const int scale_height;
+  const OddSize odd_size;
   // The most frames of one output; 0 for one output per chunk.
   const size_t max_frames;
   // Owned by the decoders, which outlive their lanes, so a lane never releases
