@@ -37,6 +37,8 @@ CUDABuffer decode_clip(
     const CropArea& crop,
     int scale_width,
     int scale_height,
-    OddSize odd_size = OddSize::Crop);
+    OddSize odd_size = OddSize::Crop,
+    spdl::core::ColorMatrix color_matrix = spdl::core::ColorMatrix::Auto,
+    spdl::core::ColorRange color_range = spdl::core::ColorRange::Auto);
 
 } // namespace spdl::cuda

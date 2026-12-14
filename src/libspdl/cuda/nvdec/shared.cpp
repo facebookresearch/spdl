@@ -73,13 +73,17 @@ CUDABuffer decode_clip(
     const CropArea& crop,
     int scale_width,
     int scale_height,
-    OddSize odd_size) {
+    OddSize odd_size,
+    spdl::core::ColorMatrix color_matrix,
+    spdl::core::ColorRange color_range) {
   CudaDecodeOptions options{
       .format = format,
       .crop = crop,
       .scale_width = scale_width > 0 ? scale_width : -1,
       .scale_height = scale_height > 0 ? scale_height : -1,
-      .odd_size = odd_size};
+      .odd_size = odd_size,
+      .color_matrix = color_matrix,
+      .color_range = color_range};
   auto decoders = shared_cuda_decoders(config.device_index);
   try {
     return copy_frames(

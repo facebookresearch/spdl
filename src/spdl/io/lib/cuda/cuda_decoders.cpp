@@ -9,6 +9,7 @@
 #include "register_spdl_cuda_extensions.h"
 
 #ifdef SPDL_USE_NVCODEC
+#include <libspdl/core/color.h>
 #include <libspdl/core/packets.h>
 #include <libspdl/cuda/nvdec/batcher.h>
 #include <libspdl/cuda/nvdec/decoders.h>
@@ -76,14 +77,18 @@ CudaDecodeOptions to_options(
     std::tuple<int, int, int, int> crop,
     int scale_width,
     int scale_height,
-    const std::string& odd_size) {
+    const std::string& odd_size,
+    const std::string& color_matrix,
+    const std::string& color_range) {
   return CudaDecodeOptions{
       .format = to_output_format(pix_fmt),
       .frame_indices = std::move(frame_indices),
       .crop = to_crop(crop),
       .scale_width = scale_width,
       .scale_height = scale_height,
-      .odd_size = to_odd_size(odd_size)};
+      .odd_size = to_odd_size(odd_size),
+      .color_matrix = spdl::core::to_color_matrix(color_matrix),
+      .color_range = spdl::core::to_color_range(color_range)};
 }
 
 } // namespace
@@ -107,13 +112,17 @@ void register_cuda_decoders(nb::module_& m) {
              int scale_width,
              int scale_height,
              size_t max_frames,
-             const std::string& odd_size) {
+             const std::string& odd_size,
+             const std::string& color_matrix,
+             const std::string& color_range) {
             new (self) CudaStreamOptions{
                 .format = to_output_format(pix_fmt),
                 .crop = to_crop(crop),
                 .scale_width = scale_width,
                 .scale_height = scale_height,
                 .odd_size = to_odd_size(odd_size),
+                .color_matrix = spdl::core::to_color_matrix(color_matrix),
+                .color_range = spdl::core::to_color_range(color_range),
                 .max_frames = max_frames};
           },
           nb::arg("pix_fmt"),
@@ -121,7 +130,9 @@ void register_cuda_decoders(nb::module_& m) {
           nb::arg("scale_width"),
           nb::arg("scale_height"),
           nb::arg("max_frames"),
-          nb::arg("odd_size"));
+          nb::arg("odd_size"),
+          nb::arg("color_matrix"),
+          nb::arg("color_range"));
 
   nb::class_<CudaStream>(
       m, "_CudaStream", "The native implementation of a stream.")
@@ -153,21 +164,27 @@ void register_cuda_decoders(nb::module_& m) {
              std::tuple<int, int, int, int> crop,
              int scale_width,
              int scale_height,
-             const std::string& odd_size) {
+             const std::string& odd_size,
+             const std::string& color_matrix,
+             const std::string& color_range) {
             new (self) CudaDecodeOptions(to_options(
                 pix_fmt,
                 std::move(frame_indices),
                 crop,
                 scale_width,
                 scale_height,
-                odd_size));
+                odd_size,
+                color_matrix,
+                color_range));
           },
           nb::arg("pix_fmt"),
           nb::arg("frame_indices"),
           nb::arg("crop"),
           nb::arg("scale_width"),
           nb::arg("scale_height"),
-          nb::arg("odd_size"));
+          nb::arg("odd_size"),
+          nb::arg("color_matrix"),
+          nb::arg("color_range"));
 
   nb::class_<CudaDecoders> decoders(
       m, "_CudaDecoders", "The native implementation of `CudaDecoders`.");
@@ -242,7 +259,9 @@ void register_cuda_decoders(nb::module_& m) {
          int crop_bottom,
          int scale_width,
          int scale_height,
-         const std::string& odd_size) {
+         const std::string& odd_size,
+         const std::string& color_matrix,
+         const std::string& color_range) {
         return decode_clip(
             config,
             std::move(packets),
@@ -250,7 +269,9 @@ void register_cuda_decoders(nb::module_& m) {
             to_crop_area(crop_left, crop_top, crop_right, crop_bottom),
             scale_width,
             scale_height,
-            to_odd_size(odd_size));
+            to_odd_size(odd_size),
+            spdl::core::to_color_matrix(color_matrix),
+            spdl::core::to_color_range(color_range));
       },
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("packets"),
@@ -262,7 +283,9 @@ void register_cuda_decoders(nb::module_& m) {
       nb::arg("crop_bottom"),
       nb::arg("scale_width"),
       nb::arg("scale_height"),
-      nb::arg("odd_size"));
+      nb::arg("odd_size"),
+      nb::arg("color_matrix") = "auto",
+      nb::arg("color_range") = "auto");
   m.def(
       "_device_index",
       [](const CUDAConfig& config) { return config.device_index; },

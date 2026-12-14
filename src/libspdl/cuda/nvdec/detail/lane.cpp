@@ -272,6 +272,7 @@ void Lane::decode(DecodeJob& job) {
   window_ = packets.timestamp;
   window_index_ = 0;
   next_index_ = 0;
+  yuv_to_rgb_ = std::nullopt;
   callback_error_ = nullptr;
   job.alloc_event->wait_on(stream_);
   plan_skip(job);
@@ -429,6 +430,7 @@ void Lane::decode_chunk(DecodeJob& job, StreamChunk& chunk) {
   window_ = std::nullopt;
   window_index_ = 0;
   next_index_ = 0;
+  yuv_to_rgb_ = std::nullopt;
   callback_error_ = nullptr;
   staged_.clear();
   // The frames held back from earlier chunks: at most the decoder's decode
@@ -774,7 +776,9 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
         pitch,
         dst,
         width,
-        height);
+        height,
+        job_->format == NvDecOutputFormat::NV12 ? spdl::core::YuvToRgb{}
+                                                : get_yuv_to_rgb());
   } catch (...) {
     mapped_->unmap_now(frame, stream_);
     throw;
@@ -785,6 +789,28 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   }
   ++num_frames_;
   return 1;
+}
+
+// The container's tags come first; the parser reports the bitstream's (VUI).
+// Without a VUI, it reports matrix 2 (unspecified), or 0 for codecs without
+// one, and limited range.
+const spdl::core::YuvToRgb& Lane::get_yuv_to_rgb() {
+  if (!yuv_to_rgb_) {
+    spdl::core::ColorTags bitstream{};
+    if (parser_->format) {
+      const auto& signal = parser_->format->video_signal_description;
+      bitstream.matrix =
+          signal.matrix_coefficients ? signal.matrix_coefficients : 2;
+      bitstream.range = signal.video_full_range_flag ? 2 : 1;
+    }
+    const auto [matrix, range] = spdl::core::resolve_color(
+        job_->color_matrix,
+        job_->color_range,
+        job_->container_color,
+        bitstream);
+    yuv_to_rgb_ = spdl::core::get_yuv_to_rgb(matrix, range);
+  }
+  return *yuv_to_rgb_;
 }
 
 } // namespace spdl::cuda::detail

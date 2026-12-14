@@ -13,6 +13,7 @@
 
 #include <libspdl/core/async_decoders.h>
 #include <libspdl/core/codec.h>
+#include <libspdl/core/color.h>
 #include <libspdl/core/decoders_stats.h>
 #include <libspdl/core/future.h>
 #include <libspdl/core/packets.h>
@@ -50,6 +51,10 @@ struct RocmDecodeOptions {
   /// If not empty, only these frames of the time window (indices from its
   /// first frame, strictly increasing) are copied out.
   std::vector<int64_t> frame_indices{};
+  /// The matrix and the range of the RGB/BGR conversion. `Auto` follows the
+  /// stream's tags (see `core::resolve_color`).
+  core::ColorMatrix color_matrix = core::ColorMatrix::Auto;
+  core::ColorRange color_range = core::ColorRange::Auto;
 };
 
 /// Decodes many clips on the hardware video decode engines of one AMD GPU.

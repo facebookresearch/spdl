@@ -90,6 +90,8 @@ class Lane {
   spdl::core::Rational time_base_{};
   std::optional<std::tuple<spdl::core::Rational, spdl::core::Rational>> window_;
   bool callbacks_disabled_ = false;
+  // The RGB/BGR conversion of the job, resolved at its first frame.
+  std::optional<spdl::core::YuvToRgb> yuv_to_rgb_;
 
   // Pictures that no output frame needs are not decoded (see `plan_skip`).
   bool skip_ = false;
@@ -164,6 +166,7 @@ class Lane {
   int handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser = true);
   int handle_decode_picture(CUVIDPICPARAMS* params);
   int handle_display_picture(CUVIDPARSERDISPINFO* info);
+  const spdl::core::YuvToRgb& get_yuv_to_rgb();
 
   template <typename F>
   int invoke(F&& callback, int failure) noexcept {

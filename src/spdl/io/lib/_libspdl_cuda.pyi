@@ -137,28 +137,30 @@ def built_with_nvjpeg() -> bool: ...
 
 def synchronize_stream(arg: CUDAConfig, /) -> None: ...
 
-def nv12_to_planar_rgb(buffer: CUDABuffer, *, device_config: CUDAConfig, matrix_coeff: int = 1, sync: bool = True) -> CUDABuffer:
+def nv12_to_planar_rgb(buffer: CUDABuffer, *, device_config: CUDAConfig, color_matrix: str = 'bt709', color_range: str = 'limited', sync: bool = True) -> CUDABuffer:
     """
     Convert batched NV12 frames to planar RGB.
 
     Args:
         buffer: 3D buffer with shape ``[num_frames, height*1.5, width]``.
         device_config: The CUDA device configuration.
-        matrix_coeff: Color matrix coefficients for conversion (default: ``BT.709``).
+        color_matrix: ``"bt601"``, ``"bt709"`` (default) or ``"bt2020"``.
+        color_range: ``"limited"`` (default) or ``"full"``.
         sync: If ``True``, synchronizes the stream before returning.
 
     Returns:
         CUDA buffer containing planar RGB data with shape ``[num_frames, 3, height, width]``.
     """
 
-def nv12_to_planar_bgr(buffer: CUDABuffer, *, device_config: CUDAConfig, matrix_coeff: int = 1, sync: bool = True) -> CUDABuffer:
+def nv12_to_planar_bgr(buffer: CUDABuffer, *, device_config: CUDAConfig, color_matrix: str = 'bt709', color_range: str = 'limited', sync: bool = True) -> CUDABuffer:
     """
     Convert batched NV12 frames to planar BGR.
 
     Args:
         buffer: 3D buffer with shape ``[num_frames, height*1.5, width]``.
         device_config: The CUDA device configuration.
-        matrix_coeff: Color matrix coefficients for conversion (default: ``BT.709``).
+        color_matrix: ``"bt601"``, ``"bt709"`` (default) or ``"bt2020"``.
+        color_range: ``"limited"`` (default) or ``"full"``.
         sync: If ``True``, synchronizes the stream before returning.
 
     Returns:
@@ -167,6 +169,6 @@ def nv12_to_planar_bgr(buffer: CUDABuffer, *, device_config: CUDAConfig, matrix_
 
 def _fused_transfer_buffer(device_config: CUDAConfig) -> object: ...
 
-def _fused_nv12_convert(device_config: CUDAConfig, bgr: bool, coeff: int, sync: bool) -> object: ...
+def _fused_nv12_convert(device_config: CUDAConfig, bgr: bool, color_matrix: str, color_range: str, sync: bool) -> object: ...
 
-def _fused_decode_nvdec(device_config: CUDAConfig, bgr: bool, crop_left: int, crop_top: int, crop_right: int, crop_bottom: int, scale_width: int, scale_height: int, odd_size: str) -> object: ...
+def _fused_decode_nvdec(device_config: CUDAConfig, bgr: bool, crop_left: int, crop_top: int, crop_right: int, crop_bottom: int, scale_width: int, scale_height: int, odd_size: str, color_matrix: str, color_range: str) -> object: ...

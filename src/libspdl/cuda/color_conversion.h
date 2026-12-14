@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <libspdl/core/color.h>
 #include <libspdl/cuda/buffer.h>
 #include <libspdl/cuda/types.h>
 
@@ -22,8 +23,8 @@ namespace spdl::cuda {
 ///
 /// @param nv12_batch 3D buffer with shape [num_frames, height*1.5, width].
 /// @param cfg CUDA configuration including device and stream.
-/// @param matrix_coefficients Color matrix coefficients for conversion
-/// (default: BT.709).
+/// @param matrix The color matrix (default: BT.709). Not `Auto`.
+/// @param range The range of the samples (default: limited). Not `Auto`.
 /// @param sync If true, synchronizes the stream before returning (default:
 /// true).
 /// @return CUDA buffer containing planar RGB data with shape [num_frames, 3,
@@ -31,7 +32,8 @@ namespace spdl::cuda {
 [[nodiscard]] CUDABufferPtr nv12_to_planar_rgb(
     const CUDABuffer& nv12_batch,
     const CUDAConfig& cfg,
-    int matrix_coefficients = 1,
+    core::ColorMatrix matrix = core::ColorMatrix::BT709,
+    core::ColorRange range = core::ColorRange::Limited,
     bool sync = true);
 
 /// Convert batched NV12 frames (3D buffer) to planar BGR format on GPU.
@@ -41,8 +43,8 @@ namespace spdl::cuda {
 ///
 /// @param nv12_batch 3D buffer with shape [num_frames, height*1.5, width].
 /// @param cfg CUDA configuration including device and stream.
-/// @param matrix_coefficients Color matrix coefficients for conversion
-/// (default: BT.709).
+/// @param matrix The color matrix (default: BT.709). Not `Auto`.
+/// @param range The range of the samples (default: limited). Not `Auto`.
 /// @param sync If true, synchronizes the stream before returning (default:
 /// true).
 /// @return CUDA buffer containing planar BGR data with shape [num_frames, 3,
@@ -50,7 +52,8 @@ namespace spdl::cuda {
 [[nodiscard]] CUDABufferPtr nv12_to_planar_bgr(
     const CUDABuffer& nv12_batch,
     const CUDAConfig& cfg,
-    int matrix_coefficients = 1,
+    core::ColorMatrix matrix = core::ColorMatrix::BT709,
+    core::ColorRange range = core::ColorRange::Limited,
     bool sync = true);
 
 } // namespace spdl::cuda

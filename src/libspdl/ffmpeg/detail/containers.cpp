@@ -14,6 +14,7 @@
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
+#include <string_view>
 #include <utility>
 
 extern "C" {
@@ -145,6 +146,15 @@ Codec<media> ContainerAccess::make_codec(
         av_get_pix_fmt_name(static_cast<AVPixelFormat>(codecpar->format));
     props.sample_aspect_ratio = Rational{
         codecpar->sample_aspect_ratio.num, codecpar->sample_aspect_ratio.den};
+    // The deprecated YUVJ formats are full range.
+    const bool yuvj =
+        std::string_view{props.pix_fmt ? props.pix_fmt : ""}.starts_with(
+            "yuvj");
+    props.color_tags = {
+        .matrix = codecpar->color_space,
+        .range = codecpar->color_range == AVCOL_RANGE_UNSPECIFIED && yuvj
+            ? AVCOL_RANGE_JPEG
+            : codecpar->color_range};
   }
   return codec;
 }

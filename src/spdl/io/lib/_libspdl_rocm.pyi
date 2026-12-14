@@ -117,7 +117,7 @@ class _RocmFuture:
 class _RocmDecodeOptions:
     """Per-clip options of `RocmDecoders`."""
 
-    def __init__(self, pix_fmt: str, frame_indices: Sequence[int]) -> None: ...
+    def __init__(self, pix_fmt: str, frame_indices: Sequence[int], color_matrix: str, color_range: str) -> None: ...
 
 class _RocmDecoders:
     """The native implementation of `RocmDecoders`."""

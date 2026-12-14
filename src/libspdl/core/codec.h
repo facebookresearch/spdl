@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <libspdl/core/color.h>
 #include <libspdl/core/types.h>
 
 #include <cstdint>
@@ -52,6 +53,7 @@ class Codec {
     int height = 0;
     const char* pix_fmt = "";
     Rational sample_aspect_ratio{};
+    ColorTags color_tags{};
   };
 
   // Opaque to libspdl_core. Owned through libspdl_ffmpeg.
@@ -151,6 +153,11 @@ class Codec {
   /// Get the sample aspect ratio.
   /// @return Sample aspect ratio as a rational number.
   Rational get_sample_aspect_ratio() const
+    requires VisualMedia<media>;
+
+  /// Get the color matrix and range the container (or the demuxer) reports.
+  /// @return The tags, unspecified if unknown.
+  ColorTags get_color_tags() const
     requires VisualMedia<media>;
 };
 

@@ -48,7 +48,9 @@ RocmFuture RocmDecoders::decode_future(
       std::move(packets),
       options.format,
       queue ? std::optional<core::CompletionQueue>{*queue} : std::nullopt,
-      std::move(options.frame_indices));
+      std::move(options.frame_indices),
+      options.color_matrix,
+      options.color_range);
 }
 
 ROCmBuffer RocmDecoders::decode(

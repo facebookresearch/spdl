@@ -47,6 +47,10 @@ struct Job {
   // The frames of the time window to output (strictly increasing); all if
   // empty.
   std::vector<int64_t> frame_indices;
+  // The RGB/BGR conversion, and the color tags of the clip's codec.
+  core::ColorMatrix color_matrix = core::ColorMatrix::Auto;
+  core::ColorRange color_range = core::ColorRange::Auto;
+  core::ColorTags container_color{};
   size_t capacity = 0;
   int width = 0;
   int height = 0;
@@ -123,7 +127,9 @@ class Pool {
       core::VideoPacketsPtr packets,
       RocmOutputFormat format,
       std::optional<core::CompletionQueue> queue,
-      std::vector<int64_t> frame_indices = {});
+      std::vector<int64_t> frame_indices = {},
+      core::ColorMatrix color_matrix = core::ColorMatrix::Auto,
+      core::ColorRange color_range = core::ColorRange::Auto);
   core::DecodersStats stats();
   void shutdown(bool wait);
 

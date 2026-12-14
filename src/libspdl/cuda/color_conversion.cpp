@@ -15,20 +15,36 @@
 #include "libspdl/cuda/detail/color_conversion.h"
 #include "libspdl/cuda/detail/utils.h"
 
+#include <stdexcept>
 #include <vector>
 
 namespace spdl::cuda {
 
-using Nv2Converter =
-    void (*)(CUstream, const uint8_t*, int, uint8_t*, int, int, int, int, int);
+using Nv2Converter = void (*)(
+    CUstream,
+    const uint8_t*,
+    int,
+    uint8_t*,
+    int,
+    int,
+    int,
+    int,
+    const core::YuvToRgb&);
 
 namespace {
 template <Nv2Converter Fn>
 CUDABufferPtr nv12_to_rgb(
     const CUDABuffer& nv12_batch,
     const CUDAConfig& cfg,
-    int matrix_coefficients,
+    core::ColorMatrix matrix,
+    core::ColorRange range,
     bool sync) {
+  if (matrix == core::ColorMatrix::Auto || range == core::ColorRange::Auto) {
+    throw std::invalid_argument(
+        "The color matrix and range of NV12 buffers must be given: they "
+        "have no stream to follow.");
+  }
+  const auto coefficients = core::get_yuv_to_rgb(matrix, range);
   if (nv12_batch.shape.size() != 3) {
     SPDL_FAIL(
         core::detail::format(
@@ -62,7 +78,7 @@ CUDABufferPtr nv12_to_rgb(
      static_cast<int>(width),
      static_cast<int>(height),
      static_cast<int>(num_frames),
-     matrix_coefficients);
+     coefficients);
 
   if (sync) {
     CHECK_CUDA(
@@ -77,18 +93,20 @@ CUDABufferPtr nv12_to_rgb(
 CUDABufferPtr nv12_to_planar_rgb(
     const CUDABuffer& nv12_batch,
     const CUDAConfig& cfg,
-    int matrix_coefficients,
+    core::ColorMatrix matrix,
+    core::ColorRange range,
     bool sync) {
   return nv12_to_rgb<detail::nv12_to_planar_rgb>(
-      nv12_batch, cfg, matrix_coefficients, sync);
+      nv12_batch, cfg, matrix, range, sync);
 }
 
 CUDABufferPtr nv12_to_planar_bgr(
     const CUDABuffer& nv12_batch,
     const CUDAConfig& cfg,
-    int matrix_coefficients,
+    core::ColorMatrix matrix,
+    core::ColorRange range,
     bool sync) {
   return nv12_to_rgb<detail::nv12_to_planar_bgr>(
-      nv12_batch, cfg, matrix_coefficients, sync);
+      nv12_batch, cfg, matrix, range, sync);
 }
 } // namespace spdl::cuda

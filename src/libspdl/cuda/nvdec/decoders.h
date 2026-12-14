@@ -9,6 +9,7 @@
 #pragma once
 
 #include <libspdl/core/async_decoders.h>
+#include <libspdl/core/color.h>
 #include <libspdl/core/decoders_stats.h>
 #include <libspdl/core/future.h>
 #include <libspdl/core/packets.h>
@@ -76,6 +77,10 @@ struct CudaDecodeOptions {
   int scale_height = -1;
   /// What to do when the cropped size is odd and not scaled.
   OddSize odd_size = OddSize::Crop;
+  /// The matrix and the range of the RGB/BGR conversion. `Auto` follows the
+  /// stream's tags (see `spdl::core::resolve_color`).
+  spdl::core::ColorMatrix color_matrix = spdl::core::ColorMatrix::Auto;
+  spdl::core::ColorRange color_range = spdl::core::ColorRange::Auto;
 };
 
 /// The result of one clip submitted to `CudaDecoders`.
@@ -101,6 +106,10 @@ struct CudaStreamOptions {
   int scale_height = -1;
   /// What to do when the cropped size is odd and not scaled.
   OddSize odd_size = OddSize::Crop;
+  /// The matrix and the range of the RGB/BGR conversion; see
+  /// `CudaDecodeOptions`.
+  spdl::core::ColorMatrix color_matrix = spdl::core::ColorMatrix::Auto;
+  spdl::core::ColorRange color_range = spdl::core::ColorRange::Auto;
   /// The most frames one output holds. A chunk's frames are returned in
   /// outputs of up to this many frames: an output is complete as soon as it
   /// is full, and the rest of the chunk's frames form the last one. 0 returns

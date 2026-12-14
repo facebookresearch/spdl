@@ -126,6 +126,13 @@ Rational Codec<media>::get_sample_aspect_ratio() const
 }
 
 template <MediaType media>
+ColorTags Codec<media>::get_color_tags() const
+  requires VisualMedia<media>
+{
+  return props_.color_tags;
+}
+
+template <MediaType media>
 Rational Codec<media>::get_time_base() const {
   return props_.time_base;
 }

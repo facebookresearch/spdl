@@ -322,8 +322,9 @@ def _is_ffmpeg4():
 
 class TestColorConversion(unittest.TestCase):
     @unittest.skipIf(_is_ffmpeg4(), "FFmpeg4 is known to return a different result.")
-    def test_color_conversion_rgba(self) -> None:
-        """Providing pix_fmt="rgba" should produce (N,4,H,W) array."""
+    def test_color_conversion_rgb(self) -> None:
+        """Pure red, green and blue come back as (N,3,H,W) RGB within
+        rounding."""
         # fmt: off
         cmd = f"""
         {FFMPEG_CLI} -hide_banner -y                    \
@@ -341,20 +342,12 @@ class TestColorConversion(unittest.TestCase):
         self.assertEqual(array.dtype, torch.uint8)
         self.assertEqual(array.shape, (25, 3, height, 3 * width))
 
-        # Red
-        self.assertTrue(torch.all(array[:, 0, :, :width] == 255))
-        self.assertTrue(torch.all(array[:, 1, :, :width] == 22))  # TODO: investivate if this is correct.
-        self.assertTrue(torch.all(array[:, 2, :, :width] == 0))
-
-        # Green
-        self.assertTrue(torch.all(array[:, 0, :, width : 2 * width] == 0))
-        self.assertTrue(torch.all(array[:, 1, :, width : 2 * width] == 217))  # TODO: investivate if this is correct.
-        self.assertTrue(torch.all(array[:, 2, :, width : 2 * width] == 0))
-
-        # Blue
-        self.assertTrue(torch.all(array[:, 0, :, 2 * width :] == 0))
-        self.assertTrue(torch.all(array[:, 1, :, 2 * width :] == 14))  # TODO: investivate if this is correct.
-        self.assertTrue(torch.all(array[:, 2, :, 2 * width :] == 255))
+        # The video is untagged, so it is converted back with the matrix that
+        # encoded it (BT.601), and the colors come back within rounding.
+        for i, color in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255))):
+            region = array[:, :, :, i * width : (i + 1) * width].cpu().to(torch.int16)
+            expected = torch.tensor(color, dtype=torch.int16).view(1, 3, 1, 1)
+            self.assertLessEqual(int((region - expected).abs().max()), 3)
 
 
 def _create_mock_decoder() -> MagicMock:
@@ -761,7 +754,11 @@ class TestDecodePacketsNvdecOutput(unittest.TestCase):
 
         hyp = spdl.io.to_torch(
             spdl.io.decode_packets_nvdec(
-                packets, device_config=cuda_config, pix_fmt=pix_fmt
+                packets,
+                device_config=cuda_config,
+                pix_fmt=pix_fmt,
+                color_matrix="bt709",
+                color_range="limited",
             )
         )
         torch.cuda.synchronize()
@@ -965,6 +962,9 @@ class TestDecodePacketsNvdecReference(unittest.TestCase):
             crop_top=crop.get("crop_top", 0),
             crop_right=crop.get("crop_right", 0),
             crop_bottom=crop.get("crop_bottom", 0),
+            # The conversion of `nv12_to_rgb` (see `_cpu_rgb`).
+            color_matrix="bt709",
+            color_range="limited",
         )
         ref = _cpu_rgb(spdl.io.demux_video(src, timestamp=window), pix_fmt, **crop)
         torch.testing.assert_close(spdl.io.to_torch(hyp).cpu(), ref, rtol=0, atol=0)

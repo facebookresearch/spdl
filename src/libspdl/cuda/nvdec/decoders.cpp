@@ -508,6 +508,11 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
     job->scale_width = options.scale_width;
     job->scale_height = options.scale_height;
     job->odd_size = options.odd_size;
+    job->color_matrix = options.color_matrix;
+    job->color_range = options.color_range;
+    if (job->packets->codec) {
+      job->container_color = job->packets->codec->get_color_tags();
+    }
     job->output = cuda_buffer(
         get_output_shape(format, max_frames, width, height), config_);
     {
@@ -538,6 +543,7 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
     auto stream = std::make_shared<StreamState>(
         codec.get_codec_id(),
         codec.get_name(),
+        codec.get_color_tags(),
         options,
         shared_config_,
         [weak = weak_from_this()](PooledDecoder decoder) {
@@ -581,6 +587,9 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
     job->scale_width = stream->scale_width;
     job->scale_height = stream->scale_height;
     job->odd_size = stream->odd_size;
+    job->color_matrix = stream->color_matrix;
+    job->color_range = stream->color_range;
+    job->container_color = stream->container_color;
     job->chunk = std::make_shared<StreamChunk>(stream, std::move(queue), flush);
     job->chunk->rejected = rejected;
     auto future = job->chunk->future;

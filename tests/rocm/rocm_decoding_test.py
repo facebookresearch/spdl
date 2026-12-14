@@ -107,10 +107,23 @@ def _to_planes(
 
 
 # libspdl_cuda's NV12 -> RGB matrix (BT.709, limited range).
-_BT709 = np.array(
-    [[1.1644, 0.0, 1.8337], [1.1644, -0.2181, -0.5451], [1.1644, 2.1606, 0.0]],
-    np.float32,
-)
+# The luma weights of red and blue.
+_LUMA_WEIGHTS = {"bt601": (0.299, 0.114), "bt709": (0.2126, 0.0722)}
+
+
+def _limited_range_matrix(matrix: str) -> NDArray[np.float32]:
+    """The YUV (limited range) to RGB matrix the decoders use, from the luma
+    weights (in double precision, then rounded to float32)."""
+    kr, kb = _LUMA_WEIGHTS[matrix]
+    kg = 1 - kr - kb
+    ys, cs = 255 / 219, 255 / 224
+    return np.array(
+        [
+            [ys, 0, 2 * (1 - kr) * cs],
+            [ys, -2 * kb * (1 - kb) / kg * cs, -2 * kr * (1 - kr) / kg * cs],
+            [ys, 2 * (1 - kb) * cs, 0],
+        ],
+    ).astype(np.float32)
 
 
 def _fma(
@@ -121,10 +134,11 @@ def _fma(
 
 
 def _rgb_reference(
-    frames: NDArray[np.integer], high_bit_depth: bool
+    frames: NDArray[np.integer], high_bit_depth: bool, matrix: str
 ) -> NDArray[np.uint8]:
-    """The NV12 (P016) -> planar RGB conversion of the decoders, on the host:
-    ``m[0] * y + m[1] * u + m[2] * v`` with the roundings of the GPU kernel."""
+    """The NV12 (P016) -> planar RGB conversion of the decoders (limited
+    range), on the host: ``m[0] * y + m[1] * u + m[2] * v`` with the roundings
+    of the GPU kernel."""
     if high_bit_depth:
         frames = frames >> 8
     t, rows, w = frames.shape
@@ -132,7 +146,9 @@ def _rgb_reference(
     y = frames[:, :h].astype(np.float32) - 16
     uv = frames[:, h:].reshape(t, h // 2, w // 2, 2).astype(np.float32) - 128
     u, v = (uv[..., i].repeat(2, axis=1).repeat(2, axis=2) for i in range(2))
-    rgb = [_fma(v, m[2], _fma(u, m[1], y * m[0])) for m in _BT709]
+    rgb = [
+        _fma(v, m[2], _fma(u, m[1], y * m[0])) for m in _limited_range_matrix(matrix)
+    ]
     return np.stack([np.clip(c, 0, 255) for c in rgb], axis=1).astype(np.uint8)
 
 
@@ -218,18 +234,29 @@ class RocmRgbTest(_GpuTestCase):
         ]
     )
     def test_rgb(self, codec: str, width: int, height: int, ten_bit: bool) -> None:
-        """RGB and BGR frames are the NV12 frames converted with BT.709."""
+        """RGB and BGR frames are the NV12 frames converted with the given
+        matrix, and with BT.601 limited range for these untagged streams by
+        default."""
         path = _encode(codec, width, height, "yuv420p10le" if ten_bit else "yuv420p")
 
-        def decode(pix_fmt: Literal["nv12", "rgb", "bgr"]) -> NDArray[np.integer]:
-            buffer = self.decoders.decode(_demux(path, codec), pix_fmt=pix_fmt)
+        def decode(
+            pix_fmt: Literal["nv12", "rgb", "bgr"], **kwargs: Any
+        ) -> NDArray[np.integer]:
+            buffer = self.decoders.decode(
+                _demux(path, codec), pix_fmt=pix_fmt, **kwargs
+            )
             return torch.from_dlpack(buffer).cpu().numpy()
 
-        nv12, rgb, bgr = decode("nv12"), decode("rgb"), decode("bgr")
+        nv12 = decode("nv12")
+        bt709 = {"color_matrix": "bt709", "color_range": "limited"}
+        rgb, bgr = decode("rgb", **bt709), decode("bgr", **bt709)
         self.assertEqual(rgb.dtype, np.uint8)
         self.assertEqual(rgb.shape, (nv12.shape[0], 3, height, width))
         np.testing.assert_array_equal(bgr, rgb[:, ::-1])
-        np.testing.assert_array_equal(rgb, _rgb_reference(nv12, ten_bit))
+        np.testing.assert_array_equal(rgb, _rgb_reference(nv12, ten_bit, "bt709"))
+        np.testing.assert_array_equal(
+            decode("rgb"), _rgb_reference(nv12, ten_bit, "bt601")
+        )
 
     def test_rgb_async(self) -> None:
         """The pixel format applies to clips awaited on an event loop."""

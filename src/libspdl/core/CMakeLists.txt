@@ -26,6 +26,7 @@ set(srcs
   detail/logging.cpp
   buffer.cpp
   codec.cpp
+  color.cpp
   future.cpp
   logging.cpp
   packets.cpp
