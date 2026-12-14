@@ -84,7 +84,11 @@ from spdl.pipeline.defs import (
 )
 
 from ._pool_cleanup import _release_pool_cleanup, _retain_pool_cleanup
-from ._process_start import _start_processes
+from ._process_start import (
+    _pickle_shared_args,
+    _start_processes,
+    _unpickle_shared_args,
+)
 
 __all__ = [
     "_InterpreterBackend",
@@ -674,22 +678,27 @@ def _pipeline_worker_loop(
     in_q: Any,
     out_q: Any,
     worker_id: int,
-    sub_config: PipelineConfig[Any],
-    build_kwargs: dict[str, Any],
-    continuous: bool,
-    initializer: Callable[..., object] | None,
-    initargs: tuple[Any, ...],
+    shared_args: tuple[Any, ...] | bytes,
     output_serialization_failed: Any,
     output_buffer_size: int,
     input_arena: ArenaProtocol | None = None,
     output_arena: ArenaProtocol | None = None,
 ) -> None:
-    """Worker entry point: run the initializer, then dispatch to the matching body."""
+    """Worker entry point: run the initializer, then dispatch to the matching body.
+
+    ``shared_args`` holds the arguments that are the same for every worker of the pool,
+    ``(sub_config, build_kwargs, continuous, initializer, initargs)``, possibly pickled
+    by :py:meth:`_PoolBackend.pack_shared_args`.
+    """
     if output_serialization_failed is not None:
         out_q = _install_queue_feeder_error_handler(
             out_q, out_q, output_serialization_failed, "output", _RESULT
         )
+    sub_config: PipelineConfig[Any] | None = None
     try:
+        sub_config, build_kwargs, continuous, initializer, initargs = (
+            _unpickle_shared_args(shared_args)
+        )
         if initializer is not None:
             initializer(*initargs)
         if input_arena is not None:
@@ -720,7 +729,8 @@ def _pipeline_worker_loop(
         out_q.put((_ERROR, _to_picklable_error(error, traceback.format_exc())))
         out_q.put((_DONE, None))
     finally:
-        _shutdown_stage_executors(sub_config)
+        if sub_config is not None:
+            _shutdown_stage_executors(sub_config)
 
 
 class _SubprocessPipelineHandle:
@@ -847,6 +857,10 @@ class _PoolBackend:
         """Return async failure state, or ``None`` when queue puts fail synchronously."""
         raise NotImplementedError
 
+    def pack_shared_args(self, args: tuple[Any, ...]) -> tuple[Any, ...] | bytes:
+        """Prepare the arguments that every worker receives, once for all workers."""
+        return args
+
     def spawn(
         self,
         target: Callable[..., object],
@@ -909,6 +923,9 @@ class _ProcessBackend(_PoolBackend):
 
     def _pickles_worker_args(self) -> bool:
         return self._ctx.get_start_method() != "fork"
+
+    def pack_shared_args(self, args: tuple[Any, ...]) -> tuple[Any, ...] | bytes:
+        return _pickle_shared_args(args, self._ctx.get_start_method())
 
     def make_serialization_failure_flag(self) -> _SerializationFailureState:
         return _SerializationFailureState(
@@ -1168,6 +1185,9 @@ class _SubprocessPipelinePool:
             # Continuous mode also needs one queue per worker to broadcast epochs.
             for _ in range(max_workers):
                 self._in_qs.append(backend.make_queue(size))
+            shared_args = backend.pack_shared_args(
+                (sub_config, build_kwargs, continuous, initializer, initargs)
+            )
             for i in range(max_workers):
                 worker = backend.spawn(
                     _pipeline_worker_loop,
@@ -1175,11 +1195,7 @@ class _SubprocessPipelinePool:
                         self._in_qs[i],
                         self._out_q,
                         i,
-                        sub_config,
-                        build_kwargs,
-                        continuous,
-                        initializer,
-                        initargs,
+                        shared_args,
                         self._output_serialization_failed,
                         output_buffer_size,
                         self._input_arenas[i] if self._input_arenas else None,
