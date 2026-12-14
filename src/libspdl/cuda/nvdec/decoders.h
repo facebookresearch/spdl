@@ -74,6 +74,8 @@ struct CudaDecodeOptions {
   /// cropped size.
   int scale_width = -1;
   int scale_height = -1;
+  /// What to do when the cropped size is odd and not scaled.
+  OddSize odd_size = OddSize::Crop;
 };
 
 /// The result of one clip submitted to `CudaDecoders`.
@@ -97,6 +99,8 @@ struct CudaStreamOptions {
   /// cropped size.
   int scale_width = -1;
   int scale_height = -1;
+  /// What to do when the cropped size is odd and not scaled.
+  OddSize odd_size = OddSize::Crop;
   /// The most frames one output holds. A chunk's frames are returned in
   /// outputs of up to this many frames: an output is complete as soon as it
   /// is full, and the rest of the chunk's frames form the last one. 0 returns

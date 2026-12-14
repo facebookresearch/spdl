@@ -75,13 +75,15 @@ CudaDecodeOptions to_options(
     std::vector<int64_t> frame_indices,
     std::tuple<int, int, int, int> crop,
     int scale_width,
-    int scale_height) {
+    int scale_height,
+    const std::string& odd_size) {
   return CudaDecodeOptions{
       .format = to_output_format(pix_fmt),
       .frame_indices = std::move(frame_indices),
       .crop = to_crop(crop),
       .scale_width = scale_width,
-      .scale_height = scale_height};
+      .scale_height = scale_height,
+      .odd_size = to_odd_size(odd_size)};
 }
 
 } // namespace
@@ -104,19 +106,22 @@ void register_cuda_decoders(nb::module_& m) {
              std::tuple<int, int, int, int> crop,
              int scale_width,
              int scale_height,
-             size_t max_frames) {
+             size_t max_frames,
+             const std::string& odd_size) {
             new (self) CudaStreamOptions{
                 .format = to_output_format(pix_fmt),
                 .crop = to_crop(crop),
                 .scale_width = scale_width,
                 .scale_height = scale_height,
+                .odd_size = to_odd_size(odd_size),
                 .max_frames = max_frames};
           },
           nb::arg("pix_fmt"),
           nb::arg("crop"),
           nb::arg("scale_width"),
           nb::arg("scale_height"),
-          nb::arg("max_frames"));
+          nb::arg("max_frames"),
+          nb::arg("odd_size"));
 
   nb::class_<CudaStream>(
       m, "_CudaStream", "The native implementation of a stream.")
@@ -147,19 +152,22 @@ void register_cuda_decoders(nb::module_& m) {
              std::vector<int64_t> frame_indices,
              std::tuple<int, int, int, int> crop,
              int scale_width,
-             int scale_height) {
+             int scale_height,
+             const std::string& odd_size) {
             new (self) CudaDecodeOptions(to_options(
                 pix_fmt,
                 std::move(frame_indices),
                 crop,
                 scale_width,
-                scale_height));
+                scale_height,
+                odd_size));
           },
           nb::arg("pix_fmt"),
           nb::arg("frame_indices"),
           nb::arg("crop"),
           nb::arg("scale_width"),
-          nb::arg("scale_height"));
+          nb::arg("scale_height"),
+          nb::arg("odd_size"));
 
   nb::class_<CudaDecoders> decoders(
       m, "_CudaDecoders", "The native implementation of `CudaDecoders`.");
@@ -233,14 +241,16 @@ void register_cuda_decoders(nb::module_& m) {
          int crop_right,
          int crop_bottom,
          int scale_width,
-         int scale_height) {
+         int scale_height,
+         const std::string& odd_size) {
         return decode_clip(
             config,
             std::move(packets),
             to_output_format(pix_fmt),
             to_crop_area(crop_left, crop_top, crop_right, crop_bottom),
             scale_width,
-            scale_height);
+            scale_height,
+            to_odd_size(odd_size));
       },
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("packets"),
@@ -251,7 +261,8 @@ void register_cuda_decoders(nb::module_& m) {
       nb::arg("crop_right"),
       nb::arg("crop_bottom"),
       nb::arg("scale_width"),
-      nb::arg("scale_height"));
+      nb::arg("scale_height"),
+      nb::arg("odd_size"));
   m.def(
       "_device_index",
       [](const CUDAConfig& config) { return config.device_index; },

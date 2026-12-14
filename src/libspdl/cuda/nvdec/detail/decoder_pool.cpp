@@ -245,6 +245,10 @@ PooledDecoder DecoderPool::lease(
     ret.lock.reset(lock);
   }
   auto [max_w, max_h] = get_max_size(fmt, caps, buckets_);
+  // The lane sets the output size of each clip; until then, the even part of
+  // the display area.
+  const int display_w = fmt.display_area.right - fmt.display_area.left;
+  const int display_h = fmt.display_area.bottom - fmt.display_area.top;
   ret.info = get_create_info(
       reinterpret_cast<CUvideoctxlock>(ret.lock.get()),
       const_cast<CUVIDEOFORMAT*>(&fmt),
@@ -252,8 +256,8 @@ PooledDecoder DecoderPool::lease(
       max_w,
       max_h,
       CropArea{},
-      -1,
-      -1,
+      display_w - display_w % 2,
+      display_h - display_h % 2,
       num_output_surfaces);
   ret.info.ulNumDecodeSurfaces = get_num_decode_surfaces(fmt);
   const auto t0 = std::chrono::steady_clock::now();

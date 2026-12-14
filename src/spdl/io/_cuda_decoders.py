@@ -33,6 +33,7 @@ if TYPE_CHECKING:
 
 
 PixFmt = Literal["nv12", "rgb", "bgr"]
+OddSize = Literal["crop", "error"]
 
 _LG: logging.Logger = logging.getLogger(__name__)
 
@@ -79,6 +80,7 @@ def _options(
     crop: tuple[int, int, int, int],
     scale_width: int,
     scale_height: int,
+    odd_size: str,
 ) -> Any:
     """The native per-clip options. Raises ``ValueError`` for invalid ones the
     native side cannot represent."""
@@ -90,6 +92,7 @@ def _options(
         crop,
         scale_width,
         scale_height,
+        odd_size,
     )
 
 
@@ -99,12 +102,13 @@ def _stream_options(
     scale_width: int,
     scale_height: int,
     max_frames: int | None,
+    odd_size: str = "crop",
 ) -> Any:
     """The native options of a stream."""
     if max_frames is not None and max_frames <= 0:
         raise ValueError(f"`max_frames` must be positive or None. Found: {max_frames}")
     return _libspdl_cuda._CudaStreamOptions(  # type: ignore[attr-defined]
-        pix_fmt, crop, scale_width, scale_height, max_frames or 0
+        pix_fmt, crop, scale_width, scale_height, max_frames or 0, odd_size
     )
 
 
@@ -264,6 +268,7 @@ class CudaDecoders:
         crop_bottom: int = 0,
         scale_width: int = -1,
         scale_height: int = -1,
+        odd_size: OddSize = "crop",
     ) -> CUDABuffer:
         """Decode one clip and wait for it.
 
@@ -305,6 +310,17 @@ class CudaDecoders:
 
                 Crop and scale are chosen per clip, like ``pix_fmt``, and
                 match those of :py:func:`decode_packets_nvdec`.
+            odd_size: What to do when the output size after cropping, without
+                scaling, is odd, which NV12 (and the RGB converted from it)
+                cannot represent.
+
+                - ``"crop"``: Drop the last column or row, so the size is
+                  even. A warning is logged the first time.
+                - ``"error"``: Raise ``ValueError``.
+
+                An explicit odd ``scale_width`` or ``scale_height`` always
+                raises. (Before this option, odd sizes were output with a
+                corrupted last row and column.)
 
         Returns:
             The decoded frames. ``buffer.metadata``
@@ -315,8 +331,9 @@ class CudaDecoders:
             NvDecUnsupportedStreamError: The GPU does not support the stream.
             ValueError: The packets are not in Annex B format,
                 ``frame_indices`` is empty, negative or not strictly
-                increasing, the crop is negative or leaves no pixels, or the
-                scale is not positive and even.
+                increasing, the crop is negative or leaves no pixels, the
+                scale is not positive and even, or ``odd_size="error"`` and
+                the cropped size is odd.
             RuntimeError: Decoding failed, e.g. an index in ``frame_indices``
                 is beyond the frames of the time window.
 
@@ -331,6 +348,7 @@ class CudaDecoders:
             (crop_left, crop_top, crop_right, crop_bottom),
             scale_width,
             scale_height,
+            odd_size,
         )
         return self._native.decode(packets, options)
 
@@ -346,6 +364,7 @@ class CudaDecoders:
         crop_bottom: int = 0,
         scale_width: int = -1,
         scale_height: int = -1,
+        odd_size: OddSize = "crop",
     ) -> _NativeFuture[CUDABuffer]:
         """Like :py:meth:`decode`, but return a future without waiting.
 
@@ -358,6 +377,7 @@ class CudaDecoders:
             frame_indices: See :py:meth:`decode`.
             crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
             scale_width, scale_height: See :py:meth:`decode`.
+            odd_size: See :py:meth:`decode`.
 
         Returns:
             The future of the clip. It implements
@@ -376,6 +396,7 @@ class CudaDecoders:
             (crop_left, crop_top, crop_right, crop_bottom),
             scale_width,
             scale_height,
+            odd_size,
         )
         return self._native.decode_future(packets, options, None)
 
@@ -391,6 +412,7 @@ class CudaDecoders:
         crop_bottom: int = 0,
         scale_width: int = -1,
         scale_height: int = -1,
+        odd_size: OddSize = "crop",
     ) -> asyncio.Future[CUDABuffer]:
         """Like :py:meth:`decode`, but return an asyncio future.
 
@@ -411,6 +433,7 @@ class CudaDecoders:
             frame_indices: See :py:meth:`decode`.
             crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
             scale_width, scale_height: See :py:meth:`decode`.
+            odd_size: See :py:meth:`decode`.
 
         Returns:
             An awaitable future of the decoded frames.
@@ -421,6 +444,7 @@ class CudaDecoders:
             (crop_left, crop_top, crop_right, crop_bottom),
             scale_width,
             scale_height,
+            odd_size,
         )
         return self._loops.submit(
             lambda queue: self._native.decode_future(packets, options, queue)
@@ -439,6 +463,7 @@ class CudaDecoders:
         crop_bottom: int = 0,
         scale_width: int = -1,
         scale_height: int = -1,
+        odd_size: OddSize = "crop",
         chunks_in_flight: int = 2,
     ) -> Iterator[CUDABuffer]:
         """Private. Decode the chunks of one stream in order, yielding buffers.
@@ -465,6 +490,7 @@ class CudaDecoders:
                 scale_width,
                 scale_height,
                 max_frames,
+                odd_size,
             ),
         )
         pending: deque[_NativeFuture[list[CUDABuffer]]] = deque()
@@ -489,6 +515,7 @@ class CudaDecoders:
         crop_bottom: int = 0,
         scale_width: int = -1,
         scale_height: int = -1,
+        odd_size: OddSize = "crop",
         chunks_in_flight: int = 2,
     ) -> AsyncIterator[CUDABuffer]:
         """Private. :py:meth:`_streaming_decode` as an asynchronous generator.
@@ -506,6 +533,7 @@ class CudaDecoders:
                 scale_width,
                 scale_height,
                 max_frames,
+                odd_size,
             ),
         )
         pending: deque[asyncio.Future[list[CUDABuffer]]] = deque()
@@ -675,12 +703,15 @@ def _legacy_post_processing(
     crop_bottom: int = 0,
     scale_width: int = -1,
     scale_height: int = -1,
-) -> dict[str, int]:
+    odd_size: str = "crop",
+) -> dict[str, Any]:
     """Private. Check the crop and scale of the functions that keep the
     behavior of the per-thread ``NvDecDecoder``: invalid values raise
     ``RuntimeError`` with its messages, and a non-positive size keeps the
     cropped size. The crop is checked against the frame size if ``codec`` is
     given. Returns the options for :py:class:`CudaDecoders`."""
+    if odd_size not in ("crop", "error"):
+        raise RuntimeError(f'`odd_size` must be "crop" or "error". Found: "{odd_size}"')
     crop = {
         "left": crop_left,
         "top": crop_top,
@@ -705,6 +736,16 @@ def _legacy_post_processing(
             f"Invalid image height: {height} (source height: {codec.height}, "
             f"crop.top: {crop_top}, crop.bottom: {crop_bottom})"
         )
+    elif odd_size == "error":
+        for name, size, scale in (
+            ("width", width, scale_width),
+            ("height", height, scale_height),
+        ):
+            if scale <= 0 and size % 2:
+                raise RuntimeError(
+                    f"The output {name} ({size}) is odd. Crop one more pixel, "
+                    'or use `odd_size="crop"`.'
+                )
     return {
         "crop_left": crop_left,
         "crop_top": crop_top,
@@ -712,6 +753,7 @@ def _legacy_post_processing(
         "crop_bottom": crop_bottom,
         "scale_width": scale_width if scale_width > 0 else -1,
         "scale_height": scale_height if scale_height > 0 else -1,
+        "odd_size": odd_size,
     }
 
 
@@ -720,7 +762,7 @@ def _streaming_decode_batches(
     codec: VideoCodec,
     packets: Iterable[VideoPackets],
     num_frames: int,
-    **post_processing: int,
+    **post_processing: Any,
 ) -> Iterator[CUDABuffer]:
     """Private. Decode a stream to NV12 batches of exactly ``num_frames`` frames
     (the last one holds the rest), allocated with the allocator of

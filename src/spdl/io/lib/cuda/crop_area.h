@@ -8,12 +8,14 @@
 
 #pragma once
 
+#include <libspdl/cuda/nvdec/types.h>
 #include <libspdl/cuda/types.h>
 
 #include "libspdl/core/detail/format.h"
 
 #include <climits>
 #include <stdexcept>
+#include <string>
 
 namespace spdl::cuda {
 
@@ -33,6 +35,18 @@ inline CropArea to_crop_area(int left, int top, int right, int bottom) {
       narrow("crop_top", top),
       narrow("crop_right", right),
       narrow("crop_bottom", bottom)};
+}
+
+inline OddSize to_odd_size(const std::string& odd_size) {
+  if (odd_size == "crop") {
+    return OddSize::Crop;
+  }
+  if (odd_size == "error") {
+    return OddSize::Error;
+  }
+  throw std::invalid_argument(
+      ::spdl::core::detail::format(
+          "`odd_size` must be \"crop\" or \"error\". Found: \"{}\"", odd_size));
 }
 
 } // namespace spdl::cuda

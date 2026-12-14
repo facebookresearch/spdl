@@ -72,12 +72,14 @@ CUDABuffer decode_clip(
     NvDecOutputFormat format,
     const CropArea& crop,
     int scale_width,
-    int scale_height) {
+    int scale_height,
+    OddSize odd_size) {
   CudaDecodeOptions options{
       .format = format,
       .crop = crop,
       .scale_width = scale_width > 0 ? scale_width : -1,
-      .scale_height = scale_height > 0 ? scale_height : -1};
+      .scale_height = scale_height > 0 ? scale_height : -1,
+      .odd_size = odd_size};
   auto decoders = shared_cuda_decoders(config.device_index);
   try {
     return copy_frames(

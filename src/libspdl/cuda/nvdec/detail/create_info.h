@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <libspdl/cuda/nvdec/types.h>
 #include <libspdl/cuda/types.h>
 
 #include <cuviddec.h>
@@ -24,7 +25,8 @@ CUVIDDECODECREATEINFO get_create_info(
     const CropArea& crop,
     int target_width,
     int target_height,
-    unsigned int num_output_surfaces);
+    unsigned int num_output_surfaces,
+    OddSize odd_size = OddSize::Crop);
 
 cudaVideoSurfaceFormat get_output_surface_format(
     CUVIDEOFORMAT* video_fmt,

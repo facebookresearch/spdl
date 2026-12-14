@@ -27,6 +27,7 @@
 #include <mutex>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <utility>
 
 namespace spdl::cuda {
@@ -122,17 +123,34 @@ void check_crop_and_scale(
               "`{}` must be positive and even, or -1. Found: {}", name, v));
     }
   }
+  if (options.odd_size == OddSize::Error) {
+    for (const auto& [name, scale, v] :
+         {std::tuple{"width", options.scale_width, width - c.left - c.right},
+          std::tuple{
+              "height", options.scale_height, height - c.top - c.bottom}}) {
+      if (scale <= 0 && v % 2) {
+        throw std::invalid_argument(
+            core::detail::format(
+                "The output {} ({}) is odd. Crop one more pixel, or use "
+                "`odd_size=\"crop\"`.",
+                name,
+                v));
+      }
+    }
+  }
 }
 
 // The size of the output frames.
 std::pair<size_t, size_t>
 get_output_size(const CudaDecodeOptions& options, size_t width, size_t height) {
   const auto& c = options.crop;
+  // An odd cropped size loses its last column or row (`OddSize::Crop`).
+  const auto even = [](size_t v) { return v - v % 2; };
   return {
       options.scale_width > 0 ? static_cast<size_t>(options.scale_width)
-                              : width - c.left - c.right,
+                              : even(width - c.left - c.right),
       options.scale_height > 0 ? static_cast<size_t>(options.scale_height)
-                               : height - c.top - c.bottom};
+                               : even(height - c.top - c.bottom)};
 }
 
 // The number of packets with a timestamp in the time window, which bounds the
@@ -489,6 +507,7 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
     job->crop = options.crop;
     job->scale_width = options.scale_width;
     job->scale_height = options.scale_height;
+    job->odd_size = options.odd_size;
     job->output = cuda_buffer(
         get_output_shape(format, max_frames, width, height), config_);
     {
@@ -513,7 +532,8 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
         .format = options.format,
         .crop = options.crop,
         .scale_width = options.scale_width,
-        .scale_height = options.scale_height};
+        .scale_height = options.scale_height,
+        .odd_size = options.odd_size};
     check_crop_and_scale(clip_options, codec.get_width(), codec.get_height());
     auto stream = std::make_shared<StreamState>(
         codec.get_codec_id(),
@@ -560,6 +580,7 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
     job->crop = stream->crop;
     job->scale_width = stream->scale_width;
     job->scale_height = stream->scale_height;
+    job->odd_size = stream->odd_size;
     job->chunk = std::make_shared<StreamChunk>(stream, std::move(queue), flush);
     job->chunk->rejected = rejected;
     auto future = job->chunk->future;

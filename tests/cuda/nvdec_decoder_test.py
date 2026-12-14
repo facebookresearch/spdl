@@ -7,6 +7,7 @@
 """`NvDecDecoder` against FFmpeg's decoding on the CPU."""
 
 import unittest
+from typing import Any
 
 import spdl.io
 import spdl.io.utils
@@ -60,7 +61,7 @@ def _cpu_nv12(packets: spdl.io.VideoPackets, **crop: int) -> torch.Tensor:
     return _crop_nv12(nv12.reshape(nv12.shape[0], -1, nv12.shape[-1]), **crop)
 
 
-def _decoder(path: str, **params: int) -> spdl.io.NvDecDecoder:
+def _decoder(path: str, **params: Any) -> spdl.io.NvDecDecoder:
     cfg = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
     return spdl.io.nvdec_decoder(
         cfg, spdl.io.Demuxer(path).video_codec, use_cache=False, **params

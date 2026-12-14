@@ -22,6 +22,7 @@
 #endif
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/string.h>
 #include <nanobind/stl/unique_ptr.h>
 
 #include <memory>
@@ -100,9 +101,21 @@ struct DecodeOp : fused::ExternalOp {
   CropArea crop;
   int width;
   int height;
+  OddSize odd_size;
 
-  DecodeOp(const CUDAConfig& cfg, bool bgr_, CropArea crop_, int w, int h)
-      : config{cfg}, bgr{bgr_}, crop{crop_}, width{w}, height{h} {}
+  DecodeOp(
+      const CUDAConfig& cfg,
+      bool bgr_,
+      CropArea crop_,
+      int w,
+      int h,
+      OddSize odd_size_)
+      : config{cfg},
+        bgr{bgr_},
+        crop{crop_},
+        width{w},
+        height{h},
+        odd_size{odd_size_} {}
 
   std::optional<std::string> get_packets_bsf(
       const std::string& codec_name) const override {
@@ -124,7 +137,8 @@ struct DecodeOp : fused::ExternalOp {
         bgr ? NvDecOutputFormat::BGR : NvDecOutputFormat::RGB,
         crop,
         width,
-        height)));
+        height,
+        odd_size)));
   }
 };
 #endif
@@ -171,7 +185,8 @@ void register_fused(nb::module_& m) {
          int right [[maybe_unused]],
          int bottom [[maybe_unused]],
          int width [[maybe_unused]],
-         int height [[maybe_unused]]) -> nb::object {
+         int height [[maybe_unused]],
+         const std::string& odd_size [[maybe_unused]]) -> nb::object {
 #if defined(SPDL_USE_CUDA) && defined(SPDL_USE_NVCODEC)
         return fused::to_capsule(
             std::make_shared<DecodeOp>(
@@ -179,7 +194,8 @@ void register_fused(nb::module_& m) {
                 bgr,
                 to_crop_area(left, top, right, bottom),
                 width,
-                height));
+                height,
+                to_odd_size(odd_size)));
 #else
         throw std::runtime_error("SPDL is not built with NVCODEC support.");
 #endif
@@ -191,6 +207,7 @@ void register_fused(nb::module_& m) {
       nb::arg("crop_right"),
       nb::arg("crop_bottom"),
       nb::arg("scale_width"),
-      nb::arg("scale_height"));
+      nb::arg("scale_height"),
+      nb::arg("odd_size"));
 }
 } // namespace spdl::cuda

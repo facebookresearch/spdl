@@ -59,17 +59,43 @@ CUVIDDECODECREATEINFO get_create_info(
     cudaVideoSurfaceFormat output_fmt,
     unsigned long max_width,
     unsigned long max_height,
-    const CropArea& crop,
+    const CropArea& requested_crop,
     int target_width,
     int target_height,
-    unsigned int num_output_surfaces) {
-  // SPDL_LOG(INFO) << core::detail::format(
-  //    "Output sufrace format: {}", get_surface_format_name(output_fmt));
-
+    unsigned int num_output_surfaces,
+    OddSize odd_size) {
+  CropArea crop = requested_crop;
   int width = video_fmt->display_area.right - video_fmt->display_area.left -
       crop.left - crop.right;
   int height = video_fmt->display_area.bottom - video_fmt->display_area.top -
       crop.top - crop.bottom;
+  // NV12 cannot represent an odd size: drop the last column or row.
+  if (target_width <= 0 && width > 0 && width % 2) {
+    if (odd_size == OddSize::Error) {
+      SPDL_FAIL(
+          core::detail::format(
+              "The output width ({}) is odd. Crop one more column, or "
+              "use `odd_size=\"crop\"`.",
+              width));
+    }
+    SPDL_LOG_FIRST_N(WARNING, 1) << core::detail::format(
+        "The output width ({}) is odd. Dropping the last column.", width);
+    ++crop.right;
+    --width;
+  }
+  if (target_height <= 0 && height > 0 && height % 2) {
+    if (odd_size == OddSize::Error) {
+      SPDL_FAIL(
+          core::detail::format(
+              "The output height ({}) is odd. Crop one more row, or use "
+              "`odd_size=\"crop\"`.",
+              height));
+    }
+    SPDL_LOG_FIRST_N(WARNING, 1) << core::detail::format(
+        "The output height ({}) is odd. Dropping the last row.", height);
+    ++crop.bottom;
+    --height;
+  }
   if (width <= 0) {
     SPDL_FAIL(
         core::detail::format(

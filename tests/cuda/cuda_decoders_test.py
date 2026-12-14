@@ -625,7 +625,7 @@ class TestCudaDecoders(unittest.TestCase):
             # the test drains it.
             queue = decoders._loops.get(loop).queue
             options = spdl.io._cuda_decoders._options(
-                "nv12", None, (0, 0, 0, 0), -1, -1
+                "nv12", None, (0, 0, 0, 0), -1, -1, "crop"
             )
             future = decoders._native.decode_future(self._demux(0), options, queue)
             first = future.result()
