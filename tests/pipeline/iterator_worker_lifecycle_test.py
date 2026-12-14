@@ -780,7 +780,7 @@ if sys.version_info >= (3, 14):
             cleanup_thread.start.assert_called_once_with()
             interpreter.close.assert_not_called()
             self.assertTrue(interface._cleanup_scheduled)
-            self.assertTrue(make_thread.call_args.kwargs["daemon"])
+            self.assertFalse(make_thread.call_args.kwargs["daemon"])
             self.assertTrue(
                 any(record.levelno == logging.DEBUG for record in logs.records)
             )
@@ -810,6 +810,33 @@ if sys.version_info >= (3, 14):
             )
             self.assertIsNone(interface.interpreter)
             self.assertFalse(interface._cleanup_scheduled)
+
+        def test_daemon_worker_reaper_stays_daemon(self) -> None:
+            """A daemon worker's deferred reaper cannot block interpreter exit."""
+            worker = MagicMock()
+            worker.daemon = True
+            worker.is_alive.return_value = True
+            data_q = MagicMock()
+            data_q.get_nowait.side_effect = queue.Empty
+            interface = _subinterpreter_impl._iic(
+                worker,
+                MagicMock(),
+                MagicMock(),
+                data_q,
+                1.0,
+            )
+
+            with (
+                patch.object(_subinterpreter_impl.threading, "Thread") as make_thread,
+                self.assertLogs(
+                    "spdl.pipeline._iter_utils._subinterpreter", level="WARNING"
+                ),
+            ):
+                interface.terminate()
+
+            make_thread.return_value.start.assert_called_once_with()
+            self.assertTrue(interface._cleanup_scheduled)
+            self.assertTrue(make_thread.call_args.kwargs["daemon"])
 
         def test_deferred_close_base_exception_is_logged_and_retryable(self) -> None:
             """A reaper close BaseException stays visible and permits retry."""
