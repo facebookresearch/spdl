@@ -93,25 +93,6 @@ CUVIDDECODECREATEINFO get_create_info(
 
   unsigned long tgt_w = target_width > 0 ? target_width : width;
   unsigned long tgt_h = target_height > 0 ? target_height : height;
-  // make evan
-  // target_width and target_height are already checked to be even.
-  // This is for case when the native size are not even.
-  /*
-  if (output_fmt == cudaVideoSurfaceFormat_NV12 ||
-      output_fmt == cudaVideoSurfaceFormat_P016) {
-    if (tgt_w % 2) {
-      tgt_w -= 1;
-      LOG_FIRST_N(WARN, 1)
-          << core::detail::format("Width must be even. Cropping to {}.", tgt_w);
-    }
-    if (tgt_h % 2) {
-      tgt_h -= 1;
-      LOG_FIRST_N(WARN, 1)
-          << core::detail::format("Height must be even. Cropping to {}.",
-  tgt_h);
-    }
-  }
-  */
   return CUVIDDECODECREATEINFO{
       .ulWidth = video_fmt->coded_width,
       .ulHeight = video_fmt->coded_height,

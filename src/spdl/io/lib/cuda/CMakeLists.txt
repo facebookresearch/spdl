@@ -19,7 +19,6 @@ set(src
   register.cpp
   buffer.cpp
   cuda_decoders.cpp
-  decoding_nvdec.cpp
   decoding_nvjpeg.cpp
   fused.cpp
   storage.cpp

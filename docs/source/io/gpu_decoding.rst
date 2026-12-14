@@ -97,57 +97,32 @@ converted or copied, and the output holds only the selected frames:
 CudaDecoders or NvDecDecoder?
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-:py:class:`~spdl.io.NvDecDecoder` (used by :py:func:`~spdl.io.decode_packets_nvdec`) is owned by one
-Python thread and keeps its own small cache of decoders.
-:py:class:`~spdl.io.CudaDecoders` keeps the decoders of one GPU in one object and decodes on its own
-threads.
-Their characteristics follow from that difference:
+:py:class:`~spdl.io.NvDecDecoder`, :py:func:`~spdl.io.decode_packets_nvdec` and
+:py:func:`~spdl.io.streaming_load_video_nvdec` decode with a :py:class:`~spdl.io.CudaDecoders` of the
+GPU that they share, created with the default options on first use.
+They keep their interfaces: a call decodes one clip (or one chunk of a stream) and returns buffers
+allocated with the allocator of the given CUDA config, complete on return.
+Use :py:class:`~spdl.io.CudaDecoders` directly to decode many clips:
 
 .. list-table::
    :header-rows: 1
    :widths: 20 40 40
 
    * -
-     - ``NvDecDecoder`` (one per Python thread)
-     - ``CudaDecoders`` (one per GPU)
-   * - Who decodes
-     - The calling thread, inside the call (with the GIL released)
-     - Worker threads owned by the object (2 per NVDEC engine by default), which never take the GIL
+     - ``NvDecDecoder`` and the ``*_nvdec`` functions
+     - ``CudaDecoders``
+   * - Decoders
+     - The shared ``CudaDecoders`` of the GPU, with the default options
+     - Your own object, with your number of lanes, size buckets and memory cap
    * - Concurrency
-     - One Python thread per clip being decoded
-     - Any number of threads calling ``decode``, or one thread keeping many clips in flight
-   * - Decoder cache
-     - Per thread, up to 4 decoders each
-     - One pool per GPU, shared by all lanes, bounded by ``max_memory_bytes``
-   * - Creating decoders
-     - Every thread creates its own
-     - Once per pool, reused by every lane
-   * - Destroying decoders (about 0.2 s each)
-     - Inline, on the decoding thread
-     - On a background thread, off the decoding path
+     - The call waits for its clip; one Python thread per clip in flight
+     - Futures, so one thread can keep many clips in flight
    * - Output buffer
-     - Allocated when the clip starts decoding
-     - Allocated when the clip is submitted, so queued clips already hold theirs
-   * - Crop and resize
-     - Supported, fixed per decoder
-     - Supported, chosen per clip
-   * - Streaming decoding
-     - Supported
-     - Not supported yet
-
-In practice:
-
-- **Easier to use**: one object decodes for the whole process. There is no thread pool to size to the
-  engines, no per-thread decoder cache to manage, and no decoder teardown on the decoding threads.
-- **Same steady-state throughput**: with warm decoders, both decode at the same speed for the same
-  number of decoder threads (Python threads that each own an ``NvDecDecoder``, or lanes).
-- **Faster when decoders must be created**: at startup with varied clips, or when the clips vary more
-  than the per-thread caches can hold, the shared pool creates far fewer decoders. On a corpus of short
-  clips mixing codecs and resolutions, ``CudaDecoders`` decoded the first pass 1.5x faster with 14
-  decoder threads and 2.1x faster with 28.
-- **Same memory**: with as many clips in flight as lanes, the peak GPU memory matches that of the same
-  number of ``NvDecDecoder`` threads. The shared pool needs fewer decoders when clips vary, and queued
-  clips hold their outputs, so more clips in flight than lanes add memory without adding throughput.
+     - Copied into a buffer of the given CUDA config, complete on return
+     - Allocated at submission with the allocator of the ``CudaDecoders``, ordered on its stream
+   * - Fixed-size batches of a stream
+     - Supported (``streaming_load_video_nvdec``, ``NvDecDecoder.init_buffer``)
+     - Not supported
 
 The design behind these characteristics is described in :doc:`../notes/gpu_video_decoding`.
 

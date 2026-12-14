@@ -373,6 +373,13 @@ Other AMD-specific details:
 ``CudaDecoders`` compared with ``NvDecDecoder``
 -----------------------------------------------
 
+.. note::
+
+   This section measures the earlier, per-thread implementation of :py:class:`~spdl.io.NvDecDecoder`.
+   :py:class:`~spdl.io.NvDecDecoder`, :py:func:`~spdl.io.decode_packets_nvdec` and
+   :py:func:`~spdl.io.streaming_load_video_nvdec` now decode with a :py:class:`~spdl.io.CudaDecoders`
+   of the GPU that they share.
+
 :py:class:`~spdl.io.NvDecDecoder` (with :py:func:`spdl.io.nvdec_decoder` and :py:func:`spdl.io.decode_packets_nvdec`) is the earlier NVDEC API: each Python thread owns a decoder object, cached in thread-local storage, with its own small cache of decoders.
 :py:class:`~spdl.io.CudaDecoders` keeps the decoders of one GPU in one object and decodes on its own threads.
 Since 0.9.0 both reuse decoders across sizes through reconfiguration, so on a steady workload they decode at the same speed.
@@ -414,7 +421,7 @@ What this means in practice (measured on one GPU with 7 decode engines, comparin
 - **Teardown off the hot path.** Evicting a decoder costs 22–36 ms on the thread that does it, and destroying the last decoder of the process up to 0.25 s. With :py:class:`~spdl.io.NvDecDecoder` that is a decoding thread; with :py:class:`~spdl.io.CudaDecoders` it is a background thread. Either way the other sessions slow down during the call, so the larger gain is the shared pool creating and destroying fewer decoders.
 - **Same memory with as many clips in flight as lanes.** With one submitting thread per lane, the peak GPU memory matched the same number of :py:class:`~spdl.io.NvDecDecoder` threads (on the mixed clips, 7.4 against 7.2 GB with 14 decoder threads and 10.4 against 11.6 GB with 28; on Kinetics, 6.0 against 5.7 GB with 14), at the same throughput. The shared pool holds fewer decoders when clips vary (3.9 against 5.5 GB of decoders with 28) and slightly more when they are uniform (1.4 against 0.8 GB, because new decoders get the 720p bucket and 20 surfaces). Queued clips hold their outputs, so more clips in flight than lanes add memory: feeding each lane from two threads raised the peak by up to 4 GB (mixed clips) and 6 GB (Kinetics) with 28 lanes, without adding throughput.
 
-:py:class:`~spdl.io.NvDecDecoder` remains the API for incremental (streaming) decoding of one stream, and for cropping and scaling in the decoder, which :py:class:`~spdl.io.CudaDecoders` does not support yet.
+
 
 Measured behavior (summary)
 ---------------------------
