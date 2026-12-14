@@ -12,7 +12,7 @@
 
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/cuda/detail/utils.h"
-#include "libspdl/cuda/nvdec/detail/utils.h"
+#include "libspdl/cuda/nvdec/detail/codec.h"
 
 #include <exception>
 #include <stdexcept>

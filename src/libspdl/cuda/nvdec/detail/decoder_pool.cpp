@@ -12,7 +12,7 @@
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
-#include "libspdl/cuda/nvdec/detail/utils.h"
+#include "libspdl/cuda/nvdec/detail/create_info.h"
 
 #include <algorithm>
 #include <chrono>
@@ -257,7 +257,7 @@ PooledDecoder DecoderPool::lease(
       num_output_surfaces);
   ret.info.ulNumDecodeSurfaces = get_num_decode_surfaces(fmt);
   const auto t0 = std::chrono::steady_clock::now();
-  ret.decoder.reset(get_decoder(&ret.info));
+  ret.decoder.reset(create_decoder(&ret.info));
   create_ns_ += std::chrono::duration_cast<std::chrono::nanoseconds>(
                     std::chrono::steady_clock::now() - t0)
                     .count();

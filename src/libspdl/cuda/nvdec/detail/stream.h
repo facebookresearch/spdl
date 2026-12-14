@@ -11,7 +11,7 @@
 #include <libspdl/core/future.h>
 #include <libspdl/core/types.h>
 #include <libspdl/cuda/buffer.h>
-#include <libspdl/cuda/nvdec/decoder.h>
+#include <libspdl/cuda/nvdec/types.h>
 #include <libspdl/cuda/types.h>
 
 #include "libspdl/cuda/detail/event.h"
