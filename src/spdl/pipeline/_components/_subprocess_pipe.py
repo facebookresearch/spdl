@@ -52,6 +52,7 @@ import logging
 import queue as _queue
 import threading
 import time
+from collections.abc import Sequence
 from concurrent.futures import Executor, ThreadPoolExecutor
 from typing import Any, NoReturn, TypeGuard
 
@@ -951,6 +952,20 @@ async def _collect_continuous(
             break
 
 
+def _abandon_undelivered_input(in_qs: Sequence[Any]) -> None:
+    """Let this process exit without writing what a stopped bridge queued for the workers.
+
+    At exit, ``multiprocessing`` joins each queue's feeder thread until its buffer is written,
+    so a worker that stopped reading its input would hold this process's exit forever. A
+    feeder cut off mid-write can leave the queue's write lock held; the pool then skips that
+    worker's shutdown marker and terminates the worker after its join timeout. Calling this
+    again is harmless; a queue with no feeder thread is left as it is.
+    """
+    for q in in_qs:
+        if callable(cancel := getattr(q, "cancel_join_thread", None)):
+            cancel()
+
+
 async def _subprocess_pipeline(
     input_queue: AsyncQueue, output_queue: AsyncQueue, handle: Any
 ) -> None:
@@ -1049,6 +1064,7 @@ async def _subprocess_pipeline(
             await asyncio.gather(feeder, collector)
         except BaseException:
             put_stop.set()
+            _abandon_undelivered_input(in_qs)
             stop_arenas = getattr(handle, "stop_arenas", None)
             if callable(stop_arenas):
                 try:
@@ -1060,6 +1076,9 @@ async def _subprocess_pipeline(
             feeder.cancel()
             collector.cancel()
             await asyncio.gather(feeder, collector, return_exceptions=True)
+            # A put racing the first call can register its feeder's exit join after checking
+            # the cancel flag; cancelling again removes it once that put has returned.
+            _abandon_undelivered_input(in_qs)
             raise
         finally:
             # Release any thread parked in a blocking ``_put`` so it exits instead of outliving

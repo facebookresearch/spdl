@@ -252,6 +252,11 @@ class _SynchronousSerializationQueue:
         if (serialized := self._serialize_once(obj)) is not None:
             self._put_serialized(obj, serialized, False, None)
 
+    def cancel_join_thread(self) -> None:
+        """Forward to the wrapped queue, which may have no feeder thread to cancel."""
+        if callable(cancel := getattr(self._q, "cancel_join_thread", None)):
+            cancel()
+
 
 def _handle_queue_feeder_error(
     out_q: Any,

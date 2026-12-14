@@ -206,6 +206,11 @@ class _ArenaSendingQueue:
     def put_nowait(self, obj: Any) -> None:
         self.put(obj, block=False)
 
+    def cancel_join_thread(self) -> None:
+        """Forward to the wrapped queue, which may have no feeder thread to cancel."""
+        if callable(cancel := getattr(self._q, "cancel_join_thread", None)):
+            cancel()
+
     def _discard_pending(self, obj: Any) -> None:
         if self._pending is not None and self._pending[0] is obj:
             # The queue never accepted this committed span. Its descriptor/root
