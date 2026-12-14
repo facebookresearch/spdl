@@ -833,11 +833,13 @@ class RegionArenaProtocolTest(_RegionTestCase):
             raw,
             out,
             0,
-            cfg,
-            {"num_threads": 2, "max_failures": 0},
-            False,
-            _broken_restore if failure == "init" else None,
-            (),
+            (
+                cfg,
+                {"num_threads": 2, "max_failures": 0},
+                False,
+                _broken_restore if failure == "init" else None,
+                (),
+            ),
             None,
             1,
         )

@@ -56,7 +56,11 @@ from spdl.pipeline._executor_proxy import (
     _rewrite_config_executors,
 )
 from spdl.pipeline._pool_cleanup import _PoolCleanup
-from spdl.pipeline._process_start import _start_processes
+from spdl.pipeline._process_start import (
+    _pickle_shared_args,
+    _start_processes,
+    _unpickle_shared_args,
+)
 from spdl.pipeline.defs import PipelineConfig
 
 __all__ = [
@@ -276,8 +280,7 @@ def _install_queue_feeder_error_handler(
 def _worker_loop(
     in_q: Any,
     out_q: Any,
-    initializer: Callable[..., object] | None,
-    initargs: tuple[Any, ...],
+    shared_args: tuple[Any, ...] | bytes,
 ) -> None:
     """Worker body: run tasks pulled from ``in_q`` and push results onto ``out_q``.
 
@@ -289,16 +292,19 @@ def _worker_loop(
     If the ``initializer`` raises, the worker keeps draining ``in_q`` and fails every routed
     task with a fresh, plainly-picklable error derived from it (rather than exiting and
     leaving the submitters' futures to hang forever on tasks that never get a response).
+    ``shared_args`` is ``(initializer, initargs)``, possibly pickled by
+    :py:func:`_pickle_shared_args`; failing to unpickle it is handled the same way.
     """
     # ``mp.Queue.put`` serializes on a background feeder thread. Install the hook before this
     # process's first result so an unpicklable value is replaced instead of silently dropped.
     _install_queue_feeder_error_handler(out_q)
     init_error: BaseException | None = None
-    if initializer is not None:
-        try:
+    try:
+        initializer, initargs = _unpickle_shared_args(shared_args)
+        if initializer is not None:
             initializer(*initargs)
-        except BaseException as e:  # noqa: B036 - relayed to every submitter below
-            init_error = e
+    except BaseException as e:  # noqa: B036 - relayed to every submitter below
+        init_error = e
     while True:
         task = in_q.get()
         if task is _SHUTDOWN:
@@ -719,10 +725,13 @@ class _WorkerPool:
         # Condition bookkeeping inconsistent and deadlock a later Event.set() during teardown.
         self._shutdown_started = threading.Event()
         self._worker_failed = threading.Event()
+        shared_args = _pickle_shared_args(
+            (initializer, initargs), ctx.get_start_method()
+        )
         self._procs: list[Any] = [
             ctx.Process(
                 target=_worker_loop,
-                args=(self._in_q, self._out_q, initializer, initargs),
+                args=(self._in_q, self._out_q, shared_args),
                 daemon=True,
             )
             for _ in range(max_workers)
