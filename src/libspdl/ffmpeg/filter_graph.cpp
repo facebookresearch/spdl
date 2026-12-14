@@ -8,7 +8,14 @@
 
 #include <libspdl/ffmpeg/filter_graph.h>
 
+#include "libspdl/core/detail/format.h"
+#include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/filter_graph.h"
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavfilter/version.h>
+}
 
 namespace spdl::core {
 FilterGraph::FilterGraph(const std::string& filter_desc)
@@ -51,5 +58,30 @@ FilterGraph::~FilterGraph() = default;
 FilterGraphPtr make_filter_graph(const std::string& filter_desc) {
   return std::make_unique<FilterGraph>(filter_desc);
 }
+
+template <MediaType media>
+std::string get_buffer_color_options(const Codec<media>& codec) {
+  // The `buffer` filter has `colorspace` and `range` since libavfilter
+  // 9.16.100 (FFmpeg 7.0).
+#if LIBAVFILTER_VERSION_INT >= AV_VERSION_INT(9, 16, 100)
+  const auto* codecpar = detail::get_codecpar(codec);
+  std::string ret;
+  if (codecpar->color_space != AVCOL_SPC_UNSPECIFIED) {
+    ret += detail::format(":colorspace={}", int(codecpar->color_space));
+  }
+  if (codecpar->color_range != AVCOL_RANGE_UNSPECIFIED) {
+    ret += detail::format(":range={}", int(codecpar->color_range));
+  }
+  return ret;
+#else
+  (void)codec;
+  return {};
+#endif
+}
+
+template std::string get_buffer_color_options(
+    const Codec<MediaType::Video>& codec);
+template std::string get_buffer_color_options(
+    const Codec<MediaType::Image>& codec);
 
 } // namespace spdl::core

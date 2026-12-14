@@ -13,6 +13,7 @@
 #include <libspdl/ffmpeg/conversion.h>
 #include <libspdl/ffmpeg/decoder.h>
 #include <libspdl/ffmpeg/demuxing.h>
+#include <libspdl/ffmpeg/filter_graph.h>
 #include <libspdl/ffmpeg/packet_utils.h>
 
 #include "libspdl/core/detail/format.h"
@@ -298,14 +299,15 @@ std::string get_source_desc(const Codec<media>& codec) {
   } else {
     const auto sar = codec.get_sample_aspect_ratio();
     return core::detail::format(
-        "buffer=video_size={}x{}:pix_fmt={}:time_base={}/{}:pixel_aspect={}/{}",
+        "buffer=video_size={}x{}:pix_fmt={}:time_base={}/{}:pixel_aspect={}/{}{}",
         codec.get_width(),
         codec.get_height(),
         codec.get_pix_fmt(),
         tb.num,
         tb.den,
         sar.num,
-        sar.den);
+        sar.den,
+        get_buffer_color_options(codec));
   }
 }
 
