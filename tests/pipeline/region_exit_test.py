@@ -14,13 +14,28 @@ a few items, and returns WITHOUT stopping. Run in a child process: the child mus
 rather than hang joining the region's still-running worker pool at shutdown.
 """
 
+import contextlib
 import multiprocessing as mp
 import time
 import unittest
+from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
+from unittest import mock
 
-from spdl.pipeline import PipelineBuilder, run_in_stage_executor
+from spdl.pipeline import (
+    PipelineBuilder,
+    run_in_stage_executor,
+    run_pipeline_in_subprocess,
+)
+from spdl.pipeline._arena._region import _ArenaSendingQueue
+from spdl.pipeline._components._subprocess_pipe import _abandon_undelivered_input
+from spdl.pipeline._iter_utils._subprocess import _JOIN_TIMEOUT, _SHUTDOWN_TIMEOUT
+from spdl.pipeline._subprocess_pipeline_pool import (
+    _ProcessWorker,
+    _SerializationFailureState,
+    _SynchronousSerializationQueue,
+)
 from spdl.pipeline.defs import MAIN_PROCESS, ProcessPoolExecutorConfig
 
 # Strong reference that outlives the scenario function inside the child process.
@@ -110,6 +125,28 @@ def _scenario_full_worker_input(mp_ctx: str) -> None:
     _HELD["dl"] = p
     p.start()
     time.sleep(3)
+
+
+def _echo(x: object) -> object:
+    return x
+
+
+# Items a worker returns before it blocks: more than the region's output path holds, so a
+# closed subprocess is still handing results over, not waiting for one (SPDL terminates a
+# subprocess that waits 3 s for an item instead of reading its abort command).
+_ITEMS_BEFORE_BLOCKING = 8
+
+# Items this worker process has received; each spawned worker has its own count.
+_SEEN = 0
+
+
+def _some_then_block(x: object) -> object:
+    """Return this worker's first few items, then block, so it stops reading its input."""
+    global _SEEN
+    _SEEN += 1
+    if _SEEN > _ITEMS_BEFORE_BLOCKING:
+        time.sleep(60)
+    return x
 
 
 def _scenario_stopped_region(mp_ctx: str) -> None:
@@ -237,3 +274,132 @@ class RegionInterpreterExitTest(unittest.TestCase):
             "stage's pool at shutdown.",
         )
         self.assertEqual(exit_code, 0)
+
+
+# The subprocess is terminated once its join and the grace for a worker that has taken
+# ABORT run out, so a close faster than this did not wait for that termination.
+_TERMINATION_BOUND: float = _JOIN_TIMEOUT + _SHUTDOWN_TIMEOUT
+
+_SUBPROCESS_LOGGER = "spdl.pipeline._iter_utils._subprocess"
+
+
+@contextlib.contextmanager
+def _recorded_worker_exit_codes() -> Iterator[list[int | None]]:
+    """Record the exit code of each region worker process retired meanwhile."""
+    exit_codes: list[int | None] = []
+    stop = _ProcessWorker.stop
+
+    def record(worker: _ProcessWorker) -> None:
+        # Longer than ``stop``'s own join, so a slow exit on a loaded machine is not
+        # recorded as a termination.
+        worker._proc.join(30)
+        exit_codes.append(worker._proc.exitcode)
+        stop(worker)
+
+    with mock.patch.object(_ProcessWorker, "stop", record):
+        yield exit_codes
+
+
+def _close(iterable: object) -> None:
+    """Run the subprocess iterable's teardown, as dropping its last reference does."""
+    # ``_finalizer`` is the iterable's teardown handle; there is no public close.
+    iterable._finalizer()  # type: ignore[attr-defined]
+
+
+def _region_config(source: Iterable[Any], stage: Callable[[Any], Any]) -> Any:
+    """Return a config whose two spawn workers run ``stage``, read one item at a time."""
+    return (
+        PipelineBuilder()
+        .add_source(source)
+        .to(ProcessPoolExecutorConfig(max_workers=2, mp_context="spawn"))
+        .pipe(stage)
+        .to(MAIN_PROCESS)
+        .add_sink(1)
+        .get_config()
+    )
+
+
+class SubprocessRegionExitTest(unittest.TestCase):
+    """A subprocess pipeline's region bridge does not hold its process's exit."""
+
+    def test_a_completed_region_lets_every_worker_exit_on_its_own(self) -> None:
+        """Catches a bridge that drops the messages its workers exit on: after a
+        session that ends normally, every worker exits by itself at pool shutdown."""
+        iterable = run_pipeline_in_subprocess(
+            _region_config(range(64), _echo),
+            num_threads=2,
+            buffer_size=1,
+            mp_context="spawn",
+        )
+        self.assertEqual(sorted(iterable), list(range(64)))
+        with _recorded_worker_exit_codes() as exit_codes:
+            with self.assertNoLogs(_SUBPROCESS_LOGGER, "WARNING"):
+                _close(iterable)
+        self.assertEqual(exit_codes, [0, 0])
+
+    def test_workers_that_stopped_reading_do_not_hold_the_subprocess_exit(
+        self,
+    ) -> None:
+        """Catches the bridge process waiting at exit to flush items into the input pipes
+        of workers that no longer read them, until it is terminated.
+
+        Each worker returns a few items and then blocks. The items are larger than a
+        pipe's buffer, so the feeder of each worker's input queue blocks writing the items
+        queued behind. The worker pool lives in this process, so its shutdown cannot
+        release the subprocess's feeders.
+        """
+        iterable = run_pipeline_in_subprocess(
+            _region_config([bytes(1 << 20)] * 64, _some_then_block),
+            num_threads=2,
+            buffer_size=1,
+            mp_context="spawn",
+        )
+        next(iter(iterable))
+        start = time.monotonic()
+        with self.assertNoLogs(_SUBPROCESS_LOGGER, "WARNING"):
+            _close(iterable)
+        self.assertLess(time.monotonic() - start, _TERMINATION_BOUND)
+
+
+def _synchronous_serialization(q: Any) -> Any:
+    """Wrap ``q`` as a bridge does when the queue cannot report a feeder's pickling error."""
+    failure = _SerializationFailureState(mock.Mock(), mock.Mock(), mock.Mock())
+    return _SynchronousSerializationQueue(q, None, failure, "input", 0)
+
+
+def _arena_sending(q: Any) -> Any:
+    """Wrap ``q`` as a bridge does when the region's input goes through an arena."""
+    return _ArenaSendingQueue(q, 0, mock.Mock())
+
+
+class AbandonUndeliveredInputTest(unittest.TestCase):
+    """A stopped bridge cancels the exit join of every input queue it holds."""
+
+    def test_it_reaches_the_queue_inside_each_input_wrapper(self) -> None:
+        """Catches an input-queue wrapper that hides ``cancel_join_thread``, which leaves
+        that worker's queue to be flushed at exit."""
+        wrappers: dict[str, Callable[[Any], Any]] = {
+            "bare": lambda q: q,
+            "synchronous serialization": _synchronous_serialization,
+            "arena": _arena_sending,
+            "arena around synchronous serialization": lambda q: _arena_sending(
+                _synchronous_serialization(q)
+            ),
+        }
+        for name, wrap in wrappers.items():
+            with self.subTest(name):
+                q = mp.get_context("spawn").Queue()
+                try:
+                    _abandon_undelivered_input([wrap(q)])
+                    self.assertTrue(q._joincancelled)  # type: ignore[attr-defined]
+                finally:
+                    q.close()
+
+    def test_a_queue_with_no_feeder_thread_is_left_alone(self) -> None:
+        """Catches a call that fails on a queue with no ``cancel_join_thread``, such as
+        a subinterpreter queue, bare or wrapped."""
+        q = mock.Mock(spec=["put"])
+        _abandon_undelivered_input(
+            [q, _synchronous_serialization(q), _arena_sending(q)]
+        )
+        self.assertEqual(q.mock_calls, [])
