@@ -44,7 +44,7 @@ from multiprocessing.synchronize import Condition as _Condition, Semaphore as _S
 from typing import cast, TypedDict
 
 from ._pinning import _allocate_pinned, _check_host_budget
-from ._shm import _attach
+from ._shm import _attach, _check_space, _create
 from ._sync import _process_exists, _signal_space
 
 __all__ = ["SharedMemoryRingBuffer"]
@@ -154,10 +154,11 @@ class SharedMemoryRingBuffer:
         self._capacity: int = capacity
         self._acquire_timeout: float = acquire_timeout
         self._pin_memory = pin_memory
+        _check_space(_HEADER_SIZE + capacity)
         context = _mp_context or multiprocessing.get_context("spawn")
         self._space_cv: _Condition = context.Condition(context.RLock())
         self._space_signal: _Semaphore = context.Semaphore(0)
-        shm = shared_memory.SharedMemory(create=True, size=_HEADER_SIZE + capacity)
+        shm = _create(_HEADER_SIZE + capacity)
         self._shm_name: str = shm.name
         self._shm: shared_memory.SharedMemory | None = shm
         self._buf: "memoryview[int] | None" = shm.buf
