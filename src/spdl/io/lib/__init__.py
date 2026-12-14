@@ -23,7 +23,9 @@ import shutil
 import stat
 import sys
 import tempfile
-from functools import cache
+import threading
+from collections.abc import Callable
+from functools import wraps
 from types import ModuleType
 
 _LG: logging.Logger = logging.getLogger(__name__)
@@ -70,15 +72,55 @@ def __getattr__(name: str) -> ModuleType:
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
-@cache
+def _load_once(load: Callable[[], ModuleType]) -> Callable[[], ModuleType]:
+    """Cache the module ``load`` returns, like ``functools.cache``, across threads.
+
+    Threads that call it before the first load completes wait for that load
+    instead of loading again. Once loaded, calls return the module without
+    taking the lock. A failed load is not cached: the next call loads again.
+    """
+    lock = threading.Lock()
+    loaded: list[ModuleType] = []
+
+    @wraps(load)
+    def wrapper() -> ModuleType:
+        if loaded:
+            return loaded[0]
+        with lock:
+            if not loaded:
+                loaded.append(load())
+        return loaded[0]
+
+    return wrapper
+
+
+# The FFmpeg major versions an extension can be built for (``_spdl_ffmpeg<N>``),
+# newest first, then the build for a single FFmpeg (``_spdl_ffmpeg``).
+_FFMPEG_EXTENSIONS: tuple[str, ...] = (
+    *(f"_spdl_ffmpeg{v}" for v in range(9, 3, -1)),
+    "_spdl_ffmpeg",
+)
+
+
+def _find_ffmpeg_extensions() -> list[str]:
+    # `importlib.util.find_spec` asks the importers, without listing the
+    # package's resources: in a zip archive, listing them parses the
+    # archive's whole central directory.
+    libs = []
+    for name in _FFMPEG_EXTENSIONS:
+        lib = f"{__package__}.{name}"
+        try:
+            if importlib.util.find_spec(lib) is not None:
+                libs.append(lib)
+        except (ImportError, ValueError):
+            continue
+    return libs
+
+
+@_load_once
 def _import_libspdl() -> ModuleType:
-    libs = [
-        f"{__package__}.{t.name.split('.')[0]}"
-        for t in importlib.resources.files(__package__).iterdir()
-        if t.name.startswith("_spdl_ffmpeg")
-    ]
     # Newer FFmpeg first
-    libs.sort(reverse=True)
+    libs = _find_ffmpeg_extensions()
     err_msgs = {}
     for lib in libs:
         _LG.debug("Importing %s", lib)
@@ -147,7 +189,7 @@ def _register_pickle(ext: ModuleType) -> None:
     copyreg.pickle(ext.ImagePackets, _reduce_image)
 
 
-@cache
+@_load_once
 def _import_libspdl_cuda() -> ModuleType:
     # The CUDA extension does not depend on FFmpeg, so there is one build.
     lib = f"{__package__}._spdl_cuda"
@@ -272,7 +314,7 @@ def _rocm_runtime_dirs() -> tuple[list[str], list[str]]:
     return va, rocdecode
 
 
-@cache
+@_load_once
 def _import_libspdl_rocm() -> ModuleType:
     # The ROCm extension does not depend on FFmpeg, so there is one build
     # (for the ROCm major version of the HIP runtime it links).

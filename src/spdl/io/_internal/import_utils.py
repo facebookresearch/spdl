@@ -6,6 +6,7 @@
 
 
 import importlib
+import threading
 from collections.abc import Callable
 from types import ModuleType
 
@@ -21,6 +22,7 @@ class _LazilyImportedModule(ModuleType):
         super().__init__(name)
         self.import_func = import_func
         self.module: ModuleType | None = None
+        self._lock = threading.Lock()
 
     # Note:
     # Python caches what was retrieved with `__getattr__`, so this method will not be
@@ -39,13 +41,19 @@ class _LazilyImportedModule(ModuleType):
         return dir(self.module)
 
     def _import_once(self) -> None:
-        if self.module is None:
-            self.module = self.import_func()
-            # Note:
-            # By attaching the module attributes to self,
-            # module attributes are directly accessible.
-            # This allows to avoid calling __getattr__ for every attribute access.
-            self.__dict__.update(self.module.__dict__)
+        if self.module is not None:
+            return
+        # Threads that access an attribute before the import completes wait for
+        # it instead of importing again.
+        with self._lock:
+            if self.module is None:
+                module = self.import_func()
+                # Note:
+                # By attaching the module attributes to self,
+                # module attributes are directly accessible.
+                # This allows to avoid calling __getattr__ for every attribute access.
+                self.__dict__.update(module.__dict__)
+                self.module = module
 
 
 def lazy_import(name: str) -> ModuleType:
