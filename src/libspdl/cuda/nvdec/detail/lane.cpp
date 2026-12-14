@@ -385,7 +385,7 @@ void Lane::plan_skip(const DecodeJob& job) {
     }
   }
   std::sort(pts.begin(), pts.end());
-  // `frame_indices` is strictly increasing (checked at submission), so the
+  // `frame_indices` is non-decreasing (checked at submission), so the
   // selected pts stay sorted.
   if (const auto& indices = job.frame_indices; !indices.empty()) {
     std::vector<int64_t> selected;
@@ -720,6 +720,8 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
     ++chunk_stream_->displayed;
   }
   bool skipped = false;
+  // The number of times a repeated index outputs this frame again.
+  size_t repeats = 0;
   if (const auto idx = (size_t)info->picture_index;
       !chunk_stream_ && idx < surface_pts_.size()) {
     if (surface_pts_[idx] != info->timestamp) {
@@ -745,17 +747,24 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
           selected[next_index_] != info->timestamp) {
         return 1;
       }
+      while (++next_index_ < selected.size() &&
+             selected[next_index_] == info->timestamp) {
+        ++repeats;
+      }
     } else if (next_index_ >= indices.size() || indices[next_index_] != index) {
       return 1;
+    } else {
+      while (++next_index_ < indices.size() && indices[next_index_] == index) {
+        ++repeats;
+      }
     }
-    ++next_index_;
   }
   if (skipped) {
     SPDL_FAIL_INTERNAL(
         "A picture that was not decoded is output. The packets' timestamps "
         "do not identify their pictures.");
   }
-  if (!chunk_stream_ && num_frames_ >= job_->max_frames) {
+  if (!chunk_stream_ && num_frames_ + repeats >= job_->max_frames) {
     SPDL_FAIL(
         core::detail::format(
             "The stream produced more frames than its {} packets in the time "
@@ -813,6 +822,17 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
         height,
         job_->format == NvDecOutputFormat::NV12 ? spdl::core::YuvToRgb{}
                                                 : get_yuv_to_rgb());
+    const size_t bytes = get_frame_bytes(job_->format, width, height);
+    for (size_t i = 1; i <= repeats; ++i) {
+      CHECK_CU(
+          cuMemcpyDtoDAsync(
+              reinterpret_cast<CUdeviceptr>(dst + i * bytes),
+              reinterpret_cast<CUdeviceptr>(dst),
+              bytes,
+              stream_),
+          "Failed to copy a repeated frame.");
+      frame_pts_.push_back(info->timestamp);
+    }
   } catch (...) {
     mapped_->unmap_now(frame, stream_);
     throw;
@@ -821,7 +841,7 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   if (decoder_->maps_since_reconfigure != SIZE_MAX) {
     ++decoder_->maps_since_reconfigure;
   }
-  ++num_frames_;
+  num_frames_ += 1 + repeats;
   return 1;
 }
 

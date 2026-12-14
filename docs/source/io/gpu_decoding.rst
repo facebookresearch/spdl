@@ -84,12 +84,16 @@ one thread with :py:meth:`~spdl.io.CudaDecoders.decode_future` or
        frames = torch.from_dlpack(buffer)  # [num_frames, 3, height, width]
 
 When a clip only needs some of its frames, for example 16 frames sampled from a window of 64 for
-training, pass their indices as ``frame_indices``.
+training, use :py:meth:`~spdl.io.CudaDecoders.sample_decode`, the GPU counterpart of
+:py:func:`~spdl.io.sample_decode_video`.
+Give the frames by index, or by time (in seconds) with ``timestamps``, which selects the frame
+displayed at each time.
 The output holds only the selected frames, the same as decoding all the frames and selecting them:
 
 .. code-block:: python
 
-   buffer = decoders.decode(packets, pix_fmt="rgb", frame_indices=range(0, 64, 4))
+   buffer = decoders.sample_decode(packets, range(0, 64, 4), pix_fmt="rgb")
+   buffer = decoders.sample_decode(packets, timestamps=[0.5, 1.0, 1.5], pix_fmt="rgb")
 
 Only what the selected frames need is decoded.
 The packets are split at the keyframes that decoding can start from (H.264 and HEVC IDR pictures,
@@ -103,7 +107,7 @@ So taking a few frames from a long video costs about one group of pictures per s
    packets = spdl.io.demux_video("long_video.mp4", bsf="h264_mp4toannexb")
    num_frames = len(packets.get_timestamps())
    indices = sorted({i * num_frames // 8 for i in range(8)})  # up to 8 frames spread over the video
-   buffer = decoders.decode(packets, frame_indices=indices)
+   buffer = decoders.sample_decode(packets, indices)
 
 Videos encoded with open groups of pictures (the default of libx265, and of libx264 with
 ``open_gop=1``) have frames that refer to the group before them, so their parts are longer and

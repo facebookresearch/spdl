@@ -6,6 +6,7 @@
 
 
 import unittest
+from typing import Any
 from unittest import mock
 
 import numpy as np
@@ -150,3 +151,46 @@ class TestSampleDecodeGroups(unittest.TestCase):
                     sample.path, None, None, "format=pix_fmts=rgb24", indices
                 )
                 np.testing.assert_array_equal(actual, full[indices])
+
+
+class TestSampleDecodeTimestamps(unittest.TestCase):
+    """`sample_decode_video` selects the frame displayed at each time, and
+    accepts repeated indices."""
+
+    def test_timestamps(self) -> None:
+        sample = _sample("libx264")  # 60 frames at 10 fps
+        full = _full(sample.path, None, None, "format=pix_fmts=rgb24")
+        for times, indices in (
+            ([0.0, 0.1, 5.9], [0, 1, 59]),
+            ([0.05, 2.99, 3.01], [0, 29, 30]),
+            ([1.0, 1.04, 1.04, 5.95], [10, 10, 10, 59]),
+        ):
+            with self.subTest(times=times):
+                frames = spdl.io.sample_decode_video(
+                    spdl.io.demux_video(sample.path),
+                    timestamps=times,
+                    filter_desc="format=pix_fmts=rgb24",
+                )
+                np.testing.assert_array_equal(
+                    spdl.io.to_numpy(spdl.io.convert_frames(frames)), full[indices]
+                )
+
+    def test_repeated_indices(self) -> None:
+        sample = _sample("libx264")
+        indices = [3, 3, 17, 31, 31, 31]
+        actual = _sampled(sample.path, None, None, "format=pix_fmts=rgb24", indices)
+        full = _full(sample.path, None, None, "format=pix_fmts=rgb24")
+        np.testing.assert_array_equal(actual, full[indices])
+
+    def test_errors(self) -> None:
+        sample = _sample("libx264")
+        cases: list[tuple[type[Exception], dict[str, Any]]] = [
+            (IndexError, {"timestamps": [-0.1]}),
+            (IndexError, {"timestamps": [6.0]}),
+            (ValueError, {"timestamps": [2.0, 1.0]}),
+            (ValueError, {"indices": [0], "timestamps": [0.0]}),
+            (ValueError, {}),
+        ]
+        for error, kwargs in cases:
+            with self.subTest(kwargs=kwargs), self.assertRaises(error):
+                spdl.io.sample_decode_video(spdl.io.demux_video(sample.path), **kwargs)

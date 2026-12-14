@@ -65,9 +65,9 @@ struct CudaDecodeOptions {
   /// Pixel format of the output.
   NvDecOutputFormat format = NvDecOutputFormat::NV12;
   /// If not empty, only these frames of the time window (indices from its
-  /// first frame, non-negative and strictly increasing) are output; the other
-  /// frames are decoded but not mapped, converted or copied. An index beyond
-  /// the frames of the window fails the clip.
+  /// first frame, non-negative and non-decreasing) are output, and only the
+  /// decoding groups they need are decoded; a repeated index outputs a copy
+  /// of its frame. An index beyond the frames of the window fails the clip.
   std::vector<int64_t> frame_indices{};
   /// Pixels removed from each side of the frame, before scaling.
   CropArea crop{};

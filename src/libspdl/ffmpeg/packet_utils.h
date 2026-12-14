@@ -42,6 +42,25 @@ extract_packets_at_indices(
 std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_groups(
     const VideoPackets& packets);
 
+/// The indices of the frames displayed at the given times.
+///
+/// The frames are those of the packets' time window (all frames if the
+/// packets have no window), in presentation order, the frames that
+/// `frame_indices` index. The frame displayed at `t` is the last frame whose
+/// presentation time is at or before `t`. A frame ends at its presentation
+/// time plus its duration (the packet's duration, else the interval to the
+/// previous frame).
+///
+/// @param packets Video packets.
+/// @param times Times in seconds, non-decreasing.
+/// @return One index per time, in the same order.
+/// @throws std::invalid_argument If `times` is decreasing somewhere.
+/// @throws std::out_of_range If a time is before the first frame or at or
+/// after the end of the last frame.
+std::vector<size_t> get_frame_indices_at(
+    const VideoPackets& packets,
+    const std::vector<double>& times);
+
 /// Get packet timestamps in seconds.
 ///
 /// By default, applies user-specified window filtering and sorts timestamps

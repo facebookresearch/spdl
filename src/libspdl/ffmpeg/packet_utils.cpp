@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <bitset>
 #include <cassert>
+#include <cmath>
 #include <concepts>
 #include <cstring>
 #include <optional>
@@ -358,6 +359,72 @@ extract_packets_at_indices(
     if (i >= indices.size()) {
       break;
     }
+  }
+  return ret;
+}
+
+std::vector<size_t> get_frame_indices_at(
+    const VideoPackets& packets,
+    const std::vector<double>& times) {
+  for (size_t i = 0; i < times.size(); ++i) {
+    if (!std::isfinite(times[i])) {
+      throw std::invalid_argument(
+          detail::format("`timestamps` must be finite. Found {}.", times[i]));
+    }
+    if (i > 0 && times[i] < times[i - 1]) {
+      throw std::invalid_argument(
+          detail::format(
+              "`timestamps` must be non-decreasing. Found {} after {}.",
+              times[i],
+              times[i - 1]));
+    }
+  }
+  // The presentation time and duration (seconds) of the frames in the window,
+  // computed like `get_timestamps`, so that its values select their frames.
+  std::vector<std::pair<double, double>> frames;
+  for (const auto* pkt : detail::get_packets(packets.pkts)) {
+    const auto pts = to_rational(pkt->pts, packets.time_base);
+    if (!packets.timestamp ||
+        is_within_window(
+            pts,
+            std::get<0>(*packets.timestamp),
+            std::get<1>(*packets.timestamp))) {
+      frames.emplace_back(
+          to_double(pts),
+          pkt->duration > 0
+              ? to_double(to_rational(pkt->duration, packets.time_base))
+              : 0.0);
+    }
+  }
+  std::sort(frames.begin(), frames.end());
+  if (frames.empty()) {
+    throw std::out_of_range("The packets have no frames.");
+  }
+  auto [last_pts, last_duration] = frames.back();
+  if (last_duration <= 0 && frames.size() > 1) {
+    last_duration = last_pts - frames[frames.size() - 2].first;
+  }
+  const double end = last_pts + last_duration;
+  std::vector<size_t> ret;
+  ret.reserve(times.size());
+  for (double t : times) {
+    const auto it = std::upper_bound(
+        frames.begin(),
+        frames.end(),
+        t,
+        [](double v, const std::pair<double, double>& f) {
+          return v < f.first;
+        });
+    const bool after_end = last_duration > 0 ? t >= end : t > last_pts;
+    if (it == frames.begin() || after_end) {
+      throw std::out_of_range(
+          detail::format(
+              "The time {} is outside of the frames ({} to {}).",
+              t,
+              frames.front().first,
+              end));
+    }
+    ret.push_back(static_cast<size_t>(it - frames.begin()) - 1);
   }
   return ret;
 }

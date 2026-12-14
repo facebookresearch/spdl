@@ -105,7 +105,7 @@ def _pts(buffer: spdl.io.CUDABuffer) -> list[int]:
 
 
 class TestSparseFrameIndices(unittest.TestCase):
-    """With ``frame_indices``, ``CudaDecoders`` decodes only the decoding
+    """``CudaDecoders.sample_decode`` decodes only the decoding
     groups of the selected frames, and outputs the same frames as a full
     decoding (testsrc2 frames all differ)."""
 
@@ -128,8 +128,8 @@ class TestSparseFrameIndices(unittest.TestCase):
                     if not indices:
                         continue
                     with self.subTest(window=window, case=case):
-                        buffer = decoders.decode(
-                            _demux(src, bsf, window), frame_indices=indices
+                        buffer = decoders.sample_decode(
+                            _demux(src, bsf, window), indices
                         )
                         actual = spdl.io.to_torch(buffer).cpu()
                         self.assertTrue(torch.equal(actual, frames[indices]))

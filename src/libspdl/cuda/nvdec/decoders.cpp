@@ -84,9 +84,9 @@ constexpr int kLanesPerEngine = 2;
 
 void check_frame_indices(const std::vector<int64_t>& indices) {
   for (size_t i = 0; i < indices.size(); ++i) {
-    if (indices[i] < 0 || (i > 0 && indices[i] <= indices[i - 1])) {
+    if (indices[i] < 0 || (i > 0 && indices[i] < indices[i - 1])) {
       throw std::invalid_argument(
-          "The frame indices must be non-negative and strictly increasing.");
+          "The frame indices must be non-negative and non-decreasing.");
     }
   }
 }
@@ -747,7 +747,8 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
         options, packets->codec->get_width(), packets->codec->get_height());
     size_t max_frames = std::max<size_t>(count_frames(*packets), 1);
     if (!options.frame_indices.empty()) {
-      max_frames = (std::min)(max_frames, options.frame_indices.size());
+      // A repeated index outputs its frame again.
+      max_frames = options.frame_indices.size();
     }
     const auto format = options.format;
     auto job = std::make_shared<DecodeJob>(

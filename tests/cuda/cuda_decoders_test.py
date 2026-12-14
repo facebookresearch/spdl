@@ -184,9 +184,9 @@ class TestCudaDecoders(unittest.TestCase):
             hyp = spdl.io.to_torch(decoders.decode_future(packets).result()).cpu()
         torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
 
-    def test_frame_indices(self) -> None:
+    def test_sample_decode(self) -> None:
         """Only the selected frames of the time window are output, in any format,
-        through each decoding method."""
+        through each sample decoding method."""
         packets = spdl.io.demux_video(
             self.srcs[0].path, timestamp=(0.4, 1.2), bsf="h264_mp4toannexb"
         )
@@ -201,12 +201,12 @@ class TestCudaDecoders(unittest.TestCase):
         async def decode_async(
             decoders: spdl.io.CudaDecoders,
         ) -> spdl.io.CUDABuffer:
-            return await decoders.decode_async(packets.clone(), frame_indices=indices)
+            return await decoders.sample_decode_async(packets.clone(), indices)
 
         with spdl.io.cuda_decoders(_cuda_config()) as decoders:
-            nv12 = decoders.decode(packets.clone(), frame_indices=indices)
-            rgb = decoders.decode_future(
-                packets.clone(), pix_fmt="rgb", frame_indices=indices
+            nv12 = decoders.sample_decode(packets.clone(), indices)
+            rgb = decoders.sample_decode_future(
+                packets.clone(), indices, pix_fmt="rgb"
             ).result()
             nv12_async = asyncio.run(decode_async(decoders))
             stats = decoders.stats()
@@ -222,19 +222,19 @@ class TestCudaDecoders(unittest.TestCase):
         )
         self.assertEqual(stats.frames, 3 * len(indices))
 
-    def test_frame_indices_errors(self) -> None:
+    def test_sample_decode_errors(self) -> None:
         """Invalid frame indices fail the clip, and only that clip."""
         packets = spdl.io.demux_video(
             self.srcs[0].path, timestamp=(0.4, 1.2), bsf="h264_mp4toannexb"
         )
         num_frames = _reference_nv12(packets.clone()).shape[0]
         with spdl.io.cuda_decoders(_cuda_config()) as decoders:
-            for indices in ([], [2, 1], [1, 1], [-1, 2]):
+            for indices in ([], [2, 1], [-1, 2]):
                 with self.subTest(indices=indices), self.assertRaises(ValueError):
-                    decoders.decode(packets.clone(), frame_indices=indices)
+                    decoders.sample_decode(packets.clone(), indices)
             with self.assertRaisesRegex(RuntimeError, "out of range"):
-                decoders.decode(packets.clone(), frame_indices=[0, num_frames])
-            buffer = decoders.decode(packets.clone(), frame_indices=[num_frames - 1])
+                decoders.sample_decode(packets.clone(), [0, num_frames])
+            buffer = decoders.sample_decode(packets.clone(), [num_frames - 1])
         self.assertEqual(_num_frames(buffer), 1)
 
     def test_crop_and_scale(self) -> None:
@@ -685,7 +685,7 @@ class TestCudaDecoders(unittest.TestCase):
         with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
             for i in (4, 2):
                 decoders.decode(self._demux(0))
-                one = decoders.decode(self._demux(i), frame_indices=[3])
+                one = decoders.sample_decode(self._demux(i), [3])
                 hyp = decoders.decode(self._demux(i))
                 torch.testing.assert_close(
                     spdl.io.to_torch(one).cpu(), refs[i][3:4], rtol=0, atol=0
@@ -723,9 +723,11 @@ class TestCudaDecodersSkip(unittest.TestCase):
             assert filtered is not None
             packets = filtered
         seconds = packets.get_timestamps()
-        if frame_indices is not None:
+        if frame_indices is None:
+            buffer = decoders.decode(packets)
+        else:
             seconds = [seconds[i] for i in frame_indices]
-        buffer = decoders.decode(packets, frame_indices=frame_indices)
+            buffer = decoders.sample_decode(packets, frame_indices)
         return spdl.io.to_torch(buffer).cpu(), seconds
 
     def test_skip_non_reference(self) -> None:
@@ -1077,7 +1079,7 @@ class TestCudaDecodersMetadata(unittest.TestCase):
         seconds = packets.get_timestamps()
         with spdl.io.cuda_decoders(_cuda_config()) as decoders:
             buffer = decoders.decode(packets)
-            selected = decoders.decode(self._packets(), frame_indices=[0, 5, 40])
+            selected = decoders.sample_decode(self._packets(), [0, 5, 40])
         meta = buffer.metadata
         assert meta is not None
         self.assertEqual(len(meta.pts), _num_frames(buffer))
