@@ -51,6 +51,7 @@ set(test_sources
   bytes_test.cpp
   codec_test.cpp
   color_test.cpp
+  direct_conversion_test.cpp
   encoder_test.cpp
   frames_test.cpp
   muxer_test.cpp
@@ -60,6 +61,7 @@ set(test_sources
   smoke_test.cpp
   storage_test.cpp
   wrappers_test.cpp
+  yuv_to_rgb_test.cpp
   )
 if (NOT WIN32)
   list(APPEND test_sources future_test.cpp)

@@ -33,9 +33,14 @@ class DecoderImpl {
   // Used only for video streaming decoding.
   size_t buffer_size_ = 0;
 
-  // Pass the decoded frames of the time window to `sink`.
+  // Pass the decoded frames of the time window to `sink`, filtered, or as
+  // decoded if `raw`.
   template <typename Sink>
-  void decode_window(PacketsPtr<media> packets, int num_frames, Sink&& sink)
+  void decode_window(
+      PacketsPtr<media> packets,
+      int num_frames,
+      Sink&& sink,
+      bool raw = false)
     requires VideoMedia<media>;
 
  public:

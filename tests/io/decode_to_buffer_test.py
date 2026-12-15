@@ -10,13 +10,12 @@ the frames and converting them, with any number of decoder threads."""
 import unittest
 from typing import Any
 
-import numpy as np
 import spdl.io
 from parameterized import parameterized
 from spdl.io import _core, _fuse
 from spdl.io.lib import _libspdl
 
-from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
+from ..fixture import assert_rgb_close, FFMPEG_CLI, get_sample, SrcInfo
 
 # name -> (pixel format, codec, extra encoder options)
 _CLIPS: dict[str, tuple[str, str, str]] = {
@@ -75,7 +74,7 @@ def _reference(path: str, filter_desc: str | None, **kwargs: Any) -> Any:
 
 class TestDecodeToBuffer(unittest.TestCase):
     def assert_same(self, buffer: Any, ref: Any) -> None:
-        np.testing.assert_array_equal(spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref))
+        assert_rgb_close(spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref))
         self.assertEqual(buffer.metadata.pts, ref.metadata.pts)
         self.assertEqual(buffer.metadata.time_base, ref.metadata.time_base)
 

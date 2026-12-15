@@ -10,7 +10,7 @@ import numpy as np
 import spdl.io
 from spdl.io._composite import streaming_load_audio, streaming_load_video
 
-from ..fixture import FFMPEG_CLI, get_sample
+from ..fixture import assert_rgb_close, FFMPEG_CLI, get_sample
 
 # 5 seconds of 25 FPS video (125 frames) with audio.
 _CMD = (
@@ -40,7 +40,7 @@ class StreamingLoadVideoTest(unittest.TestCase):
                 sizes = [len(c) for c in chunks]
                 self.assertTrue(all(s == num_frames for s in sizes[:-1]))
                 self.assertLessEqual(sizes[-1], num_frames)
-                np.testing.assert_array_equal(np.concatenate(chunks), ref, strict=True)
+                assert_rgb_close(np.concatenate(chunks), ref)
 
     def test_in_memory_source_and_filter(self) -> None:
         """Bytes sources and custom filters work as in `load_video`."""

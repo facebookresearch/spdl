@@ -34,6 +34,20 @@ __all__ = [
 ]
 
 
+def assert_rgb_close(hyp: NDArray, ref: NDArray) -> None:
+    """Assert that two RGB arrays are the same within 3 per value.
+
+    Decoding to RGB24 into a buffer converts YUV to RGB with SPDL's kernel,
+    which differs from the filter graph's (swscale) by up to 3 for 8-bit
+    frames.
+    """
+    np.testing.assert_equal(hyp.shape, ref.shape)
+    np.testing.assert_equal(hyp.dtype, ref.dtype)
+    np.testing.assert_allclose(
+        hyp.astype(np.int32), ref.astype(np.int32), rtol=0, atol=3
+    )
+
+
 def _run_in_tmpdir(cmd: str, tmp_dir: Path) -> None:
     print(f"\n{'-' * 40}", flush=True, file=sys.stderr)
     print(f"- Executing `{cmd}`", flush=True, file=sys.stderr)

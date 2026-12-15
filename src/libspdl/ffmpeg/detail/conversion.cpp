@@ -418,41 +418,50 @@ namespace detail {
 VideoBufferWriter::VideoBufferWriter(size_t capacity)
     : capacity_((std::max)(capacity, size_t{1})) {}
 
-void VideoBufferWriter::init(const AVFrame* frame) {
-  if (static_cast<AVPixelFormat>(frame->format) == AV_PIX_FMT_CUDA) {
+void VideoBufferWriter::init(
+    int format,
+    int width,
+    int height,
+    const AVDictionary* metadata) {
+  if (static_cast<AVPixelFormat>(format) == AV_PIX_FMT_CUDA) {
     SPDL_FAIL_INTERNAL("FFmpeg-native CUDA frames are not supported.");
   }
-  const auto layout = get_frame_layout(frame);
+  const auto layout = get_frame_layout(
+      static_cast<AVPixelFormat>(format),
+      static_cast<size_t>(width),
+      static_cast<size_t>(height));
   std::vector<size_t> shape{1, capacity_};
   shape.insert(shape.end(), layout.shape.begin(), layout.shape.end());
   buf_ = cpu_buffer(shape, ElemClass::UInt, layout.depth);
   frame_bytes_ = layout.bytes();
-  format_ = frame->format;
-  width_ = frame->width;
-  height_ = frame->height;
+  align_ = layout.depth;
+  format_ = format;
+  width_ = width;
+  height_ = height;
   pts_.reserve(capacity_);
-  if (const auto* dict = frame->metadata; av_dict_count(dict) > 0) {
+  if (av_dict_count(metadata) > 0) {
     for (const AVDictionaryEntry* tag =
-             av_dict_get(dict, "", nullptr, AV_DICT_IGNORE_SUFFIX);
+             av_dict_get(metadata, "", nullptr, AV_DICT_IGNORE_SUFFIX);
          tag != nullptr;
-         tag = av_dict_get(dict, "", tag, AV_DICT_IGNORE_SUFFIX)) {
+         tag = av_dict_get(metadata, "", tag, AV_DICT_IGNORE_SUFFIX)) {
       tags_.emplace_back(tag->key, tag->value);
     }
   }
 }
 
 // The same errors as `convert_frames`.
-void VideoBufferWriter::check(const AVFrame* frame) const {
-  if (frame->height != height_ || frame->width != width_) {
-    SPDL_FAIL(format(
-        "Cannot convert the frames as the frames do not have the same size. "
-        "Reference WxH = {}x{}, found {}x{}.",
-        height_,
-        width_,
-        frame->height,
-        frame->width));
+void VideoBufferWriter::check(int format, int width, int height) const {
+  if (height != height_ || width != width_) {
+    SPDL_FAIL(
+        detail::format(
+            "Cannot convert the frames as the frames do not have the same size. "
+            "Reference WxH = {}x{}, found {}x{}.",
+            height_,
+            width_,
+            height,
+            width));
   }
-  if (frame->format != format_) {
+  if (format != format_) {
     SPDL_FAIL(
         "Cannot convert the frames as the frames do not have the same pixel format.");
   }
@@ -467,21 +476,36 @@ void VideoBufferWriter::resize(size_t capacity) {
   buf_ = std::move(buf);
 }
 
-void VideoBufferWriter::write(const AVFrame* frame) {
+uint8_t* VideoBufferWriter::next(
+    int format,
+    int width,
+    int height,
+    int64_t pts,
+    const AVDictionary* metadata,
+    int& align) {
   if (!buf_) {
-    init(frame);
+    init(format, width, height, metadata);
   } else {
-    check(frame);
+    check(format, width, height);
   }
   if (num_frames_ == capacity_) {
     resize(2 * capacity_);
   }
-  copy_frame(
-      frame,
-      static_cast<uint8_t*>(buf_->data()) + num_frames_ * frame_bytes_,
-      get_frame_layout(frame));
-  pts_.push_back(frame->pts);
-  ++num_frames_;
+  pts_.push_back(pts);
+  align = align_;
+  return static_cast<uint8_t*>(buf_->data()) + num_frames_++ * frame_bytes_;
+}
+
+void VideoBufferWriter::write(const AVFrame* frame) {
+  int align = 1;
+  auto* dst = next(
+      frame->format,
+      frame->width,
+      frame->height,
+      frame->pts,
+      frame->metadata,
+      align);
+  copy_frame(frame, dst, get_frame_layout(frame));
 }
 
 CPUBufferPtr VideoBufferWriter::finish(Rational time_base) {

@@ -28,6 +28,7 @@ set(srcs
   detail/bsf.cpp
   detail/encoder.cpp
   detail/decoder.cpp
+  detail/direct_conversion.cpp
   detail/demuxer.cpp
   detail/muxer.cpp
   detail/filter_graph.cpp

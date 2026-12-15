@@ -65,13 +65,18 @@ using CPUBufferPtr = std::unique_ptr<CPUBuffer>;
 // Factory functions
 ////////////////////////////////////////////////////////////////////////////////
 
+/// The bytes a CPU buffer allocates past its data, so that a writer that
+/// stores a little past the end of its region (as some SIMD routines do) does
+/// not corrupt other memory.
+constexpr size_t kCPUBufferTailPadding = 64;
+
 /// Create a CPU buffer with specified shape and data type.
 ///
 /// @param shape Dimensions of the buffer.
 /// @param elem_class Element class (Int, UInt, or Float).
 /// @param depth Size of each element in bytes.
 /// @param storage Optional pre-allocated storage. If not provided, allocates
-/// new storage.
+/// new storage, with `kCPUBufferTailPadding` bytes past the data.
 /// @return CPUBuffer instance.
 [[nodiscard]] CPUBufferPtr cpu_buffer(
     const std::vector<size_t>& shape,

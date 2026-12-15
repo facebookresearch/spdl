@@ -16,7 +16,7 @@ import torch
 from parameterized import parameterized
 from spdl.io import VideoPackets
 
-from ..fixture import FFMPEG_CLI, get_sample
+from ..fixture import assert_rgb_close, FFMPEG_CLI, get_sample
 
 
 class TestDemuxer(unittest.TestCase):
@@ -214,7 +214,7 @@ class TestStreamingDecoding(unittest.TestCase):
             buffers.append(spdl.io.to_numpy(buffer))
         hyp = np.concatenate(buffers)
 
-        np.testing.assert_array_equal(hyp, ref)
+        assert_rgb_close(hyp, ref)
 
     def test_streaming_decoding_multi(self) -> None:
         cmd = f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc -f lavfi -i sine -t 15 sample.mp4"
@@ -272,7 +272,7 @@ class TestStreamingDecoding(unittest.TestCase):
         ref_video = spdl.io.to_numpy(spdl.io.load_video(sample.path))
 
         np.testing.assert_array_equal(hyp_audio, ref_audio)
-        np.testing.assert_array_equal(hyp_video, ref_video)
+        assert_rgb_close(hyp_video, ref_video)
 
     def test_set_buffer_size(self) -> None:
         """Test that set_buffer_size limits the number of frames yielded per iteration."""

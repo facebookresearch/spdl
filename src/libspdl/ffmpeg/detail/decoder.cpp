@@ -17,6 +17,7 @@
 #include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/conversion.h"
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
+#include "libspdl/ffmpeg/detail/direct_conversion.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 
@@ -194,10 +195,12 @@ template <typename Sink>
 void DecoderImpl<media>::decode_window(
     PacketsPtr<media> packets,
     int num_frames,
-    Sink&& sink)
+    Sink&& sink,
+    bool raw)
   requires VideoMedia<media>
 {
-  auto tb = get_output_time_base();
+  std::optional<FilterGraphImpl> no_filter;
+  auto tb = raw ? from_av(codec_ctx_->pkt_timebase) : get_output_time_base();
   Rational s{}, e{};
   if (packets->timestamp) {
     std::tie(s, e) = *(packets->timestamp);
@@ -206,7 +209,7 @@ void DecoderImpl<media>::decode_window(
   for (auto&& frame : detail::decode_packets(
            codec_ctx_,
            detail::get_packets(packets->pkts),
-           filter_graph_,
+           raw ? no_filter : filter_graph_,
            true)) {
     // For video, we manualy apply timestamps.
     if (packets->timestamp && frame &&
@@ -244,9 +247,19 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     capacity = (std::min)(capacity, static_cast<size_t>(num_frames));
   }
   VideoBufferWriter writer{capacity};
-  decode_window(std::move(packets), num_frames, [&](AVFramePtr frame) {
-    writer.write(frame.get());
-  });
+  if (auto converter =
+          filter_desc_ ? DirectConverter::create(*filter_desc_) : nullptr) {
+    decode_window(
+        std::move(packets),
+        num_frames,
+        [&](AVFramePtr frame) { converter->write(frame.get(), writer); },
+        true);
+    converter->flush(writer);
+  } else {
+    decode_window(std::move(packets), num_frames, [&](AVFramePtr frame) {
+      writer.write(frame.get());
+    });
+  }
   return writer.finish(get_output_time_base());
 }
 

@@ -19,7 +19,7 @@ from spdl.io import _core, _fuse, _preprocessing
 from spdl.io._fuse import fuse
 from spdl.io.lib import _libspdl
 
-from ..fixture import FFMPEG_CLI, get_sample, get_samples, SrcInfo
+from ..fixture import assert_rgb_close, FFMPEG_CLI, get_sample, get_samples, SrcInfo
 
 _VIDEO_CMD = (
     f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size=64x48 "
@@ -89,7 +89,8 @@ class _FuseTestCase(unittest.TestCase):
             for h, r in zip(hyp, ref, strict=True):
                 self.assert_same(h, r)
         elif isinstance(ref, np.ndarray):
-            np.testing.assert_array_equal(hyp, ref, strict=True)
+            assert isinstance(hyp, np.ndarray)
+            assert_rgb_close(hyp, ref)
         else:
             self.assertEqual(hyp, ref)
 

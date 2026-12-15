@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+struct AVDictionary;
 struct AVFrame;
 
 namespace spdl::core::detail {
@@ -32,11 +33,12 @@ class VideoBufferWriter {
   int format_ = -1;
   int width_ = 0;
   int height_ = 0;
+  int align_ = 1;
   std::vector<int64_t> pts_;
   std::vector<std::pair<std::string, std::string>> tags_;
 
-  void init(const AVFrame* frame);
-  void check(const AVFrame* frame) const;
+  void init(int format, int width, int height, const AVDictionary* metadata);
+  void check(int format, int width, int height) const;
   void resize(size_t capacity);
 
  public:
@@ -44,6 +46,16 @@ class VideoBufferWriter {
   explicit VideoBufferWriter(size_t capacity);
 
   void write(const AVFrame* frame);
+
+  // The place of the next frame, of the given format, size, timestamp and
+  // tags, for the caller to fill, with the row alignment of the buffer.
+  uint8_t* next(
+      int format,
+      int width,
+      int height,
+      int64_t pts,
+      const AVDictionary* metadata,
+      int& align);
 
   // The frames written, as `convert_frames` returns them for one
   // `VideoFrames` of `time_base`.

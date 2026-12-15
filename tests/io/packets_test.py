@@ -17,7 +17,7 @@ import spdl.io
 from parameterized import parameterized
 from spdl.io import _composite
 
-from ..fixture import FFMPEG_CLI, get_sample
+from ..fixture import assert_rgb_close, FFMPEG_CLI, get_sample
 
 CMDS = {
     "audio": f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i sine=frequency=1000:sample_rate=48000:duration=3 -c:a pcm_s16le sample.wav",
@@ -364,7 +364,7 @@ class TestPacketLen(unittest.TestCase):
         self.assertEqual(num_frames, 25)
 
         array = spdl.io.to_numpy(spdl.io.convert_frames(frames))
-        np.testing.assert_array_equal(array, ref_array[25:50], strict=True)
+        assert_rgb_close(array, ref_array[25:50])
 
     def test_decode_window_without_filter(self) -> None:
         """Decoding without a filter graph keeps the frames' timestamps and
@@ -557,7 +557,7 @@ class TestSampleDecodingWindow(unittest.TestCase):
         frames = spdl.io.decode_packets(packets.clone())
         self.assertEqual(len(frames), 25)
         array = spdl.io.to_numpy(spdl.io.convert_frames(frames))
-        np.testing.assert_array_equal(array, ref_array[25:50], strict=True)
+        assert_rgb_close(array, ref_array[25:50])
 
         # Sample decode should offset the indices
         indices = list(range(0, 25, 2))
@@ -566,7 +566,7 @@ class TestSampleDecodingWindow(unittest.TestCase):
         self.assertEqual(len(frames), 13)
         array = spdl.io.to_numpy(spdl.io.convert_frames(frames))
         print(f"{array.shape=}, {ref_array[25:50:2].shape=}")
-        np.testing.assert_array_equal(array, ref_array[25:50:2], strict=True)
+        assert_rgb_close(array, ref_array[25:50:2])
 
     def test_sample_decoding_window_sync(self) -> None:
         """sample_decode_video returns the correct frame when timestamps is specified."""
@@ -589,7 +589,7 @@ class TestSampleDecodingWindow(unittest.TestCase):
         frames = spdl.io.decode_packets(packets.clone())
         self.assertEqual(len(frames), 25)
         array = spdl.io.to_numpy(spdl.io.convert_frames(frames))
-        np.testing.assert_array_equal(array, ref_array[25:50], strict=True)
+        assert_rgb_close(array, ref_array[25:50])
 
         # Sample decode should offset the indices
         indices = list(range(0, 25, 2))
@@ -598,7 +598,7 @@ class TestSampleDecodingWindow(unittest.TestCase):
         self.assertEqual(len(frames), 13)
         array = spdl.io.to_numpy(spdl.io.convert_frames(frames))
         print(f"{array.shape=}, {ref_array[25:50:2].shape=}")
-        np.testing.assert_array_equal(array, ref_array[25:50:2], strict=True)
+        assert_rgb_close(array, ref_array[25:50:2])
 
 
 class TestSampleDecodeVideoDefaultColorSpace(unittest.TestCase):

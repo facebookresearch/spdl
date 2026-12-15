@@ -26,7 +26,8 @@ TEST(CPUBufferTest, AllocatedStorageCoversShapeTimesDepth) {
   auto buffer = cpu_buffer({2, 3, 4}, ElemClass::Float, sizeof(float));
 
   ASSERT_NE(buffer->storage, nullptr);
-  EXPECT_EQ(buffer->storage->size, 2 * 3 * 4 * sizeof(float));
+  EXPECT_EQ(
+      buffer->storage->size, 2 * 3 * 4 * sizeof(float) + kCPUBufferTailPadding);
   EXPECT_EQ(buffer->shape, std::vector<size_t>({2, 3, 4}));
   EXPECT_EQ(buffer->elem_class, ElemClass::Float);
   EXPECT_EQ(buffer->depth, sizeof(float));
@@ -35,7 +36,7 @@ TEST(CPUBufferTest, AllocatedStorageCoversShapeTimesDepth) {
 TEST(CPUBufferTest, ScalarShapeAllocatesSingleElement) {
   auto buffer = cpu_buffer({}, ElemClass::Int, sizeof(int32_t));
 
-  EXPECT_EQ(buffer->storage->size, sizeof(int32_t));
+  EXPECT_EQ(buffer->storage->size, sizeof(int32_t) + kCPUBufferTailPadding);
 }
 
 TEST(CPUBufferTest, DataIsWritableAcrossWholeBuffer) {

@@ -331,6 +331,44 @@ Here's a complete example showing all stages:
 
    This performs stages 1-4 internally and returns the final buffer ready for conversion.
 
+.. _rgb-conversion:
+
+Conversion to RGB
+-----------------
+
+When the filter graph only converts the pixel format to RGB24 (the default of
+:py:func:`~spdl.io.get_video_filter_desc`), and the frames are decoded into one buffer
+(:py:func:`~spdl.io.load_video`, a fused ``convert_frames(decode_packets(...))`` or
+``convert_frames(sample_decode_video(...))``, and streaming), SPDL converts 8-bit planar YUV
+frames (4:2:0, 4:2:2 and 4:4:4, limited or full range, BT.601, BT.709 or BT.2020) to RGB with its
+own kernel, straight into the buffer. Other formats, other filters and other paths use the filter
+graph (FFmpeg's ``swscale``).
+
+The kernel has several implementations. They give the same bytes, which the tests check for
+every implementation against a scalar reference, and every value is within 1 of the exact
+floating-point conversion. Compared with the filter graph, a value can differ by up to 3, because
+``swscale`` rounds less precisely. The fastest implementation that the CPU supports is chosen at
+run time:
+
+.. list-table::
+   :header-rows: 1
+
+   * - Platform
+     - Implementation
+   * - x86-64 with AVX-512 (BW, VBMI)
+     - AVX-512, about 0.2 ns per pixel per core
+   * - x86-64 with AVX2
+     - AVX2, about 0.3 to 0.4 ns per pixel
+   * - AArch64 (Linux, macOS, Windows)
+     - NEON, about 0.1 to 0.3 ns per pixel
+   * - x86-64 without AVX2, other architectures
+     - Portable C++, about 1 to 1.5 ns per pixel: 3 to 5 times slower than the SIMD
+       implementations, and slower than ``swscale`` for 4:2:0 and 4:2:2
+
+On Windows, MSVC builds include the AVX2, AVX-512 and NEON implementations too. MSVC does not
+vectorize the portable C++ implementation, so there it is about 4 ns per pixel. The numbers are
+for one core, 8-bit 4:2:0, and vary with the CPU.
+
 Decoding to Different Color Formats
 ------------------------------------
 

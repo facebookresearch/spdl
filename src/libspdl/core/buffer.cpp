@@ -63,7 +63,9 @@ CPUBufferPtr cpu_buffer(
   // The following does not compile on Apple clang 15
   // return std::make_unique<CPUBuffer>(storage, shape, elem_class, depth);
   auto ret = std::make_unique<CPUBuffer>();
-  ret->storage = storage ? storage : std::make_shared<CPUStorage>(size);
+  ret->storage = storage
+      ? storage
+      : std::make_shared<CPUStorage>(size + kCPUBufferTailPadding);
   ret->shape = shape;
   ret->elem_class = elem_class;
   ret->depth = depth;

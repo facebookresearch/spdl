@@ -210,6 +210,12 @@ def load_video(
     .. versionchanged:: 0.8.0
        Removed unused arbitrary keyword arguments.
 
+    .. versionchanged:: 0.10.0
+       With the default filter (RGB24), 8-bit YUV frames are converted to RGB
+       straight into the buffer by SPDL's own kernel, instead of the filter
+       graph. The values can differ by up to 3 from the filter graph's; see
+       :ref:`rgb-conversion`.
+
     Args:
         src, timestamp, demux_config: See :py:func:`~spdl.io.demux_video`.
         decode_config, filter_desc: See :py:func:`~spdl.io.decode_packets`.

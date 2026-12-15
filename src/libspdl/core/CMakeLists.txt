@@ -24,6 +24,7 @@ set(deps)
 set(srcs
   detail/container_ops.cpp
   detail/logging.cpp
+  detail/yuv_to_rgb.cpp
   buffer.cpp
   codec.cpp
   color.cpp

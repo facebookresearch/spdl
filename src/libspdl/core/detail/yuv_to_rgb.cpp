@@ -1,0 +1,893 @@
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#include "libspdl/core/detail/yuv_to_rgb.h"
+
+#include "libspdl/core/detail/format.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+
+#if defined(__x86_64__) || defined(_M_X64)
+#define SPDL_YUV_X86
+#if defined(_WIN32)
+#include <intrin.h>
+#endif
+#include <immintrin.h>
+#endif
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+#define SPDL_YUV_NEON
+#include <arm_neon.h>
+#endif
+
+namespace spdl::core::detail {
+namespace {
+
+constexpr int kFractionBits = 13;
+// The fractional bits of the sums.
+constexpr int kSumBits = 5;
+
+int16_t to_fixed(float v) {
+  const auto ret = std::lround(v * (1 << kFractionBits));
+  if (ret < INT16_MIN || ret > INT16_MAX) {
+    throw std::invalid_argument(
+        detail::format("A YUV to RGB coefficient is out of range: {}", v));
+  }
+  return static_cast<int16_t>(ret);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Layouts
+////////////////////////////////////////////////////////////////////////////////
+// The layout of a conversion, as template parameters: the sample type, the
+// horizontal and vertical chroma subsampling shifts and the output order.
+template <typename T, int HS, int VS, bool BGR>
+struct Layout {
+  using Sample = T;
+  static constexpr int kHShift = HS;
+  static constexpr int kVShift = VS;
+  static constexpr bool kBGR = BGR;
+  // The left shift of the samples, so that their values span 15 bits.
+  static constexpr int kShift = sizeof(T) == 1 ? 7 : 5;
+};
+
+template <typename T>
+const T* row(const uint8_t* plane, ptrdiff_t linesize, int y) {
+  return reinterpret_cast<const T*>(plane + linesize * y);
+}
+
+// The planes of a row (or of two rows sharing their chroma).
+template <typename L>
+struct Rows {
+  using T = typename L::Sample;
+  const T* y;
+  const T* y2;
+  const T* u;
+  const T* v;
+
+  Rows(const YuvPlanes& s, int r, bool two)
+      : y{row<T>(s.data[0], s.linesize[0], r)},
+        y2{two ? row<T>(s.data[0], s.linesize[0], r + 1) : nullptr},
+        u{row<T>(s.data[1], s.linesize[1], r >> L::kVShift)},
+        v{row<T>(s.data[2], s.linesize[2], r >> L::kVShift)} {}
+};
+
+////////////////////////////////////////////////////////////////////////////////
+// Scalar
+////////////////////////////////////////////////////////////////////////////////
+inline int32_t mul(int32_t a, int32_t c) {
+  return (a * c + (1 << 14)) >> 15;
+}
+
+inline uint8_t sat(int32_t v) {
+  return static_cast<uint8_t>((std::min)((std::max)(v >> kSumBits, 0), 255));
+}
+
+// The pixels `[x0, x1)` of one row, one at a time.
+template <typename L>
+inline void scalar_pixels(
+    const typename L::Sample* __restrict y,
+    const typename L::Sample* __restrict u,
+    const typename L::Sample* __restrict v,
+    const YuvToRgbCoefficients& coefficients,
+    uint8_t* __restrict d,
+    int x0,
+    int x1) {
+  constexpr int32_t round = 1 << (kSumBits - 1);
+  // Copies, which the output does not alias.
+  const YuvToRgbCoefficients c = coefficients;
+  for (int x = x0; x < x1; ++x) {
+    const int32_t yy = mul((y[x] - c.y_offset) << L::kShift, c.cy);
+    const int32_t us = (u[x >> L::kHShift] - c.c_offset) << L::kShift;
+    const int32_t vs = (v[x >> L::kHShift] - c.c_offset) << L::kShift;
+    const auto r = sat(yy + mul(vs, c.crv) + round);
+    const auto g = sat(yy + mul(us, c.cgu) + mul(vs, c.cgv) + round);
+    const auto b = sat(yy + mul(us, c.cbu) + round);
+    d[3 * x + 0] = L::kBGR ? b : r;
+    d[3 * x + 1] = g;
+    d[3 * x + 2] = L::kBGR ? r : b;
+  }
+}
+
+template <typename L>
+void scalar_rows(
+    const YuvPlanes& s,
+    const YuvToRgbCoefficients& c,
+    uint8_t* d,
+    uint8_t* d2,
+    int y) {
+  const Rows<L> r{s, y, d2 != nullptr};
+  scalar_pixels<L>(r.y, r.u, r.v, c, d, 0, s.width);
+  if (d2) {
+    scalar_pixels<L>(r.y2, r.u, r.v, c, d2, 0, s.width);
+  }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Plain C++ for the compiler to vectorize
+////////////////////////////////////////////////////////////////////////////////
+// The chroma terms are computed once for a block of a row (or two rows), with
+// the chroma spread to the luma width, then each row's channels are computed
+// into separate arrays and interleaved.
+template <typename L>
+void vector_rows(
+    const YuvPlanes& s,
+    const YuvToRgbCoefficients& c,
+    uint8_t* d,
+    uint8_t* d2,
+    int y) {
+  constexpr int kBlock = 256;
+  constexpr int16_t round = 1 << (kSumBits - 1);
+  const Rows<L> rows{s, y, d2 != nullptr};
+  using T = typename L::Sample;
+  const T* __restrict ur = rows.u;
+  const T* __restrict vr = rows.v;
+  alignas(64) int16_t cr[kBlock], cg[kBlock], cb[kBlock];
+  alignas(64) uint8_t rs[kBlock], gs[kBlock], bs[kBlock];
+  const int32_t cy = c.cy, crv = c.crv, cgu = c.cgu, cgv = c.cgv, cbu = c.cbu;
+  const int32_t yo = c.y_offset, co = c.c_offset;
+  for (int x0 = 0; x0 < s.width; x0 += kBlock) {
+    const int n = (std::min)(kBlock, s.width - x0);
+    for (int i = 0; i < n; ++i) {
+      const int ci = (x0 + i) >> L::kHShift;
+      const int32_t us = (ur[ci] - co) << L::kShift;
+      const int32_t vs = (vr[ci] - co) << L::kShift;
+      cr[i] = static_cast<int16_t>(mul(vs, crv) + round);
+      cg[i] = static_cast<int16_t>(mul(us, cgu) + mul(vs, cgv) + round);
+      cb[i] = static_cast<int16_t>(mul(us, cbu) + round);
+    }
+    for (int k = 0; k < (d2 ? 2 : 1); ++k) {
+      const T* __restrict yr = (k ? rows.y2 : rows.y) + x0;
+      for (int i = 0; i < n; ++i) {
+        const int32_t yy = mul((yr[i] - yo) << L::kShift, cy);
+        const int32_t r = (yy + cr[i]) >> kSumBits;
+        const int32_t g = (yy + cg[i]) >> kSumBits;
+        const int32_t b = (yy + cb[i]) >> kSumBits;
+        rs[i] = static_cast<uint8_t>(r < 0 ? 0 : (r > 255 ? 255 : r));
+        gs[i] = static_cast<uint8_t>(g < 0 ? 0 : (g > 255 ? 255 : g));
+        bs[i] = static_cast<uint8_t>(b < 0 ? 0 : (b > 255 ? 255 : b));
+      }
+      uint8_t* __restrict out = (k ? d2 : d) + 3 * x0;
+      const uint8_t* __restrict first = L::kBGR ? bs : rs;
+      const uint8_t* __restrict last = L::kBGR ? rs : bs;
+      for (int i = 0; i < n; ++i) {
+        out[3 * i + 0] = first[i];
+        out[3 * i + 1] = gs[i];
+        out[3 * i + 2] = last[i];
+      }
+    }
+  }
+}
+
+// The blocks of `width` pixels for a vector loop of `n` pixels: `fn(x)` for
+// each block, the last one overlapping the previous one (at an even start,
+// for the chroma). Returns the first pixel not converted (the last pixel of
+// an odd width, or all of a row narrower than `n`).
+template <int N, typename Fn>
+inline int for_each_block(int width, Fn&& fn) {
+  if (width < N) {
+    return 0;
+  }
+  int x = 0;
+  for (; x + N <= width; x += N) {
+    fn(x);
+  }
+  if (x < width) {
+    x = (width - N) & ~1;
+    fn(x);
+    x += N;
+  }
+  return x;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// x86
+////////////////////////////////////////////////////////////////////////////////
+#ifdef SPDL_YUV_X86
+#if defined(__GNUC__) || defined(__clang__)
+#define SPDL_AVX2 __attribute__((target("avx2")))
+#define SPDL_AVX512 __attribute__((target("avx512f,avx512bw,avx512vbmi")))
+#define SPDL_XSAVE __attribute__((target("xsave")))
+#else
+// MSVC compiles AVX2 and AVX-512 intrinsics without `/arch`.
+#define SPDL_AVX2
+#define SPDL_AVX512
+#define SPDL_XSAVE
+#endif
+
+// The SIMD extensions that the CPU has and the OS saves the registers of.
+struct X86Features {
+  bool avx2 = false;
+  bool avx512 = false;
+};
+
+#if defined(_WIN32)
+SPDL_XSAVE X86Features detect_x86_features() {
+  int r[4];
+  __cpuid(r, 0);
+  if (r[0] < 7) {
+    return {};
+  }
+  __cpuid(r, 1);
+  constexpr int kOsxsave = 1 << 27;
+  constexpr int kAvx = 1 << 28;
+  if (!(r[2] & kOsxsave) || !(r[2] & kAvx)) {
+    return {};
+  }
+  // XCR0: XMM and YMM state (bits 1, 2), and opmask and ZMM state (5 to 7).
+  const auto xcr0 = _xgetbv(0);
+  const bool ymm = (xcr0 & 0x6) == 0x6;
+  const bool zmm = (xcr0 & 0xe6) == 0xe6;
+  __cpuidex(r, 7, 0);
+  const bool avx2 = (r[1] >> 5) & 1;
+  const bool avx512 = ((r[1] >> 16) & 1) && ((r[1] >> 30) & 1) &&
+      ((r[2] >> 1) & 1); // F, BW, VBMI
+  return {.avx2 = ymm && avx2, .avx512 = zmm && avx512};
+}
+#else
+// GCC's and Clang's checks include the OS support (XGETBV).
+X86Features detect_x86_features() {
+  return {
+      .avx2 = __builtin_cpu_supports("avx2") != 0,
+      .avx512 = __builtin_cpu_supports("avx512f") &&
+          __builtin_cpu_supports("avx512bw") &&
+          __builtin_cpu_supports("avx512vbmi")};
+}
+#endif
+
+const X86Features& get_x86_features() {
+  static const X86Features features = detect_x86_features();
+  return features;
+}
+
+// 16 samples as 16-bit lanes, in order.
+SPDL_AVX2 inline __m256i load16(const uint8_t* p) {
+  return _mm256_cvtepu8_epi16(
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(p)));
+}
+SPDL_AVX2 inline __m256i load16(const uint16_t* p) {
+  return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
+}
+// 8 chroma samples, each twice, as 16 16-bit lanes.
+SPDL_AVX2 inline __m256i load8x2(const uint8_t* p) {
+  const __m128i c = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(p));
+  return _mm256_cvtepu8_epi16(_mm_unpacklo_epi8(c, c));
+}
+SPDL_AVX2 inline __m256i load8x2(const uint16_t* p) {
+  const __m128i c = _mm_loadu_si128(reinterpret_cast<const __m128i*>(p));
+  return _mm256_set_m128i(_mm_unpackhi_epi16(c, c), _mm_unpacklo_epi16(c, c));
+}
+
+// Interleave 8 pixels (the bytes 0-7 of `ab` are the first channel, 8-15 the
+// second, and 0-7 of `cc` the third) into 24 bytes.
+SPDL_AVX2 inline void store8(__m128i ab, __m128i cc, uint8_t* out) {
+  const __m128i m_ab0 =
+      _mm_setr_epi8(0, 8, -1, 1, 9, -1, 2, 10, -1, 3, 11, -1, 4, 12, -1, 5);
+  const __m128i m_c0 =
+      _mm_setr_epi8(-1, -1, 0, -1, -1, 1, -1, -1, 2, -1, -1, 3, -1, -1, 4, -1);
+  const __m128i m_ab1 = _mm_setr_epi8(
+      13, -1, 6, 14, -1, 7, 15, -1, -1, -1, -1, -1, -1, -1, -1, -1);
+  const __m128i m_c1 = _mm_setr_epi8(
+      -1, 5, -1, -1, 6, -1, -1, 7, -1, -1, -1, -1, -1, -1, -1, -1);
+  const __m128i lo =
+      _mm_or_si128(_mm_shuffle_epi8(ab, m_ab0), _mm_shuffle_epi8(cc, m_c0));
+  const __m128i hi =
+      _mm_or_si128(_mm_shuffle_epi8(ab, m_ab1), _mm_shuffle_epi8(cc, m_c1));
+  _mm_storeu_si128(reinterpret_cast<__m128i*>(out), lo);
+  _mm_storel_epi64(reinterpret_cast<__m128i*>(out + 16), hi);
+}
+
+struct Coef256 {
+  __m256i cy, crv, cgu, cgv, cbu, y_offset, c_offset, round;
+};
+
+SPDL_AVX2 inline Coef256 make_coef256(const YuvToRgbCoefficients& c) {
+  return {
+      _mm256_set1_epi16(c.cy),
+      _mm256_set1_epi16(c.crv),
+      _mm256_set1_epi16(c.cgu),
+      _mm256_set1_epi16(c.cgv),
+      _mm256_set1_epi16(c.cbu),
+      _mm256_set1_epi16(c.y_offset),
+      _mm256_set1_epi16(c.c_offset),
+      _mm256_set1_epi16(1 << (kSumBits - 1))};
+}
+
+// The chroma terms of 16 pixels, with the rounding.
+struct Chroma256 {
+  __m256i r, g, b;
+};
+
+template <typename L>
+SPDL_AVX2 inline Chroma256
+chroma256(const Rows<L>& rows, int x, const Coef256& k) {
+  __m256i u, v;
+  if constexpr (L::kHShift == 1) {
+    u = load8x2(rows.u + x / 2);
+    v = load8x2(rows.v + x / 2);
+  } else {
+    u = load16(rows.u + x);
+    v = load16(rows.v + x);
+  }
+  u = _mm256_slli_epi16(_mm256_sub_epi16(u, k.c_offset), L::kShift);
+  v = _mm256_slli_epi16(_mm256_sub_epi16(v, k.c_offset), L::kShift);
+  return {
+      _mm256_add_epi16(_mm256_mulhrs_epi16(v, k.crv), k.round),
+      _mm256_add_epi16(
+          _mm256_add_epi16(
+              _mm256_mulhrs_epi16(u, k.cgu), _mm256_mulhrs_epi16(v, k.cgv)),
+          k.round),
+      _mm256_add_epi16(_mm256_mulhrs_epi16(u, k.cbu), k.round)};
+}
+
+template <typename L>
+SPDL_AVX2 inline void luma256(
+    const typename L::Sample* y,
+    const Chroma256& ch,
+    const Coef256& k,
+    uint8_t* out) {
+  const __m256i yy = _mm256_mulhrs_epi16(
+      _mm256_slli_epi16(_mm256_sub_epi16(load16(y), k.y_offset), L::kShift),
+      k.cy);
+  const __m256i r = _mm256_srai_epi16(_mm256_add_epi16(yy, ch.r), kSumBits);
+  const __m256i g = _mm256_srai_epi16(_mm256_add_epi16(yy, ch.g), kSumBits);
+  const __m256i b = _mm256_srai_epi16(_mm256_add_epi16(yy, ch.b), kSumBits);
+  // Bytes: the first channel and green, and the last channel, per 128-bit
+  // half (8 pixels each).
+  const __m256i first_g = _mm256_packus_epi16(L::kBGR ? b : r, g);
+  const __m256i last = _mm256_packus_epi16(L::kBGR ? r : b, L::kBGR ? r : b);
+  store8(_mm256_castsi256_si128(first_g), _mm256_castsi256_si128(last), out);
+  store8(
+      _mm256_extracti128_si256(first_g, 1),
+      _mm256_extracti128_si256(last, 1),
+      out + 24);
+}
+
+template <typename L>
+SPDL_AVX2 void avx2_rows(
+    const YuvPlanes& s,
+    const YuvToRgbCoefficients& c,
+    uint8_t* d,
+    uint8_t* d2,
+    int y) {
+  const Rows<L> rows{s, y, d2 != nullptr};
+  const Coef256 k = make_coef256(c);
+  int x = 0;
+  // A loop instead of `for_each_block`: lambdas do not take the target.
+  for (bool last = false; !last && s.width >= 16 && x < s.width; x += 16) {
+    if (x + 16 > s.width) {
+      x = (s.width - 16) & ~1;
+      last = true;
+    }
+    const Chroma256 ch = chroma256<L>(rows, x, k);
+    luma256<L>(rows.y + x, ch, k, d + 3 * x);
+    if (d2) {
+      luma256<L>(rows.y2 + x, ch, k, d2 + 3 * x);
+    }
+  }
+  scalar_pixels<L>(rows.y, rows.u, rows.v, c, d, x, s.width);
+  if (d2) {
+    scalar_pixels<L>(rows.y2, rows.u, rows.v, c, d2, x, s.width);
+  }
+}
+
+// The interleave of three channels of 32 pixels into 96 bytes, for
+// `permutex2var`: after the packs, 128-bit lane `q` of `ab` holds pixels
+// 8q..8q+7 of the first channel (bytes 0-7) and green (8-15), and of `cc`
+// the last channel (0-7); indexes 64-127 select `cc`.
+struct Interleave512 {
+  alignas(64) uint8_t idx[2][64];
+};
+constexpr Interleave512 make_interleave512() {
+  Interleave512 ret{};
+  for (int o = 0; o < 96; ++o) {
+    const int p = o / 3, j = o % 3, q = p / 8, i = p % 8;
+    const int src = j == 0 ? 16 * q + i
+        : j == 1           ? 16 * q + 8 + i
+                           : 64 + 16 * q + i;
+    ret.idx[o / 64][o % 64] = static_cast<uint8_t>(src);
+  }
+  return ret;
+}
+constexpr Interleave512 kInterleave512 = make_interleave512();
+
+// Each of 16 16-bit lanes twice, for `permutexvar`.
+struct Duplicate512 {
+  alignas(64) uint16_t idx[32];
+};
+constexpr Duplicate512 make_duplicate512() {
+  Duplicate512 ret{};
+  for (int i = 0; i < 32; ++i) {
+    ret.idx[i] = static_cast<uint16_t>(i / 2);
+  }
+  return ret;
+}
+constexpr Duplicate512 kDuplicate512 = make_duplicate512();
+
+struct Coef512 {
+  __m512i cy, crv, cgu, cgv, cbu, y_offset, c_offset, round, dup;
+  __m512i perm[2];
+};
+
+SPDL_AVX512 inline Coef512 make_coef512(const YuvToRgbCoefficients& c) {
+  return {
+      _mm512_set1_epi16(c.cy),
+      _mm512_set1_epi16(c.crv),
+      _mm512_set1_epi16(c.cgu),
+      _mm512_set1_epi16(c.cgv),
+      _mm512_set1_epi16(c.cbu),
+      _mm512_set1_epi16(c.y_offset),
+      _mm512_set1_epi16(c.c_offset),
+      _mm512_set1_epi16(1 << (kSumBits - 1)),
+      _mm512_load_si512(kDuplicate512.idx),
+      {_mm512_load_si512(kInterleave512.idx[0]),
+       _mm512_load_si512(kInterleave512.idx[1])}};
+}
+
+// 32 samples as 16-bit lanes, in order.
+SPDL_AVX512 inline __m512i load32(const uint8_t* p) {
+  return _mm512_cvtepu8_epi16(
+      _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p)));
+}
+SPDL_AVX512 inline __m512i load32(const uint16_t* p) {
+  return _mm512_loadu_si512(p);
+}
+// 16 chroma samples, each twice, as 32 16-bit lanes.
+SPDL_AVX512 inline __m512i load16x2(const uint8_t* p, const Coef512& k) {
+  return _mm512_permutexvar_epi16(
+      k.dup,
+      _mm512_cvtepu8_epi16(_mm256_zextsi128_si256(
+          _mm_loadu_si128(reinterpret_cast<const __m128i*>(p)))));
+}
+SPDL_AVX512 inline __m512i load16x2(const uint16_t* p, const Coef512& k) {
+  return _mm512_permutexvar_epi16(
+      k.dup,
+      _mm512_zextsi256_si512(
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p))));
+}
+
+struct Chroma512 {
+  __m512i r, g, b;
+};
+
+template <typename L>
+SPDL_AVX512 inline Chroma512
+chroma512(const Rows<L>& rows, int x, const Coef512& k) {
+  __m512i u, v;
+  if constexpr (L::kHShift == 1) {
+    u = load16x2(rows.u + x / 2, k);
+    v = load16x2(rows.v + x / 2, k);
+  } else {
+    u = load32(rows.u + x);
+    v = load32(rows.v + x);
+  }
+  u = _mm512_slli_epi16(_mm512_sub_epi16(u, k.c_offset), L::kShift);
+  v = _mm512_slli_epi16(_mm512_sub_epi16(v, k.c_offset), L::kShift);
+  return {
+      _mm512_add_epi16(_mm512_mulhrs_epi16(v, k.crv), k.round),
+      _mm512_add_epi16(
+          _mm512_add_epi16(
+              _mm512_mulhrs_epi16(u, k.cgu), _mm512_mulhrs_epi16(v, k.cgv)),
+          k.round),
+      _mm512_add_epi16(_mm512_mulhrs_epi16(u, k.cbu), k.round)};
+}
+
+template <typename L>
+SPDL_AVX512 inline void luma512(
+    const typename L::Sample* y,
+    const Chroma512& ch,
+    const Coef512& k,
+    uint8_t* out) {
+  const __m512i yy = _mm512_mulhrs_epi16(
+      _mm512_slli_epi16(_mm512_sub_epi16(load32(y), k.y_offset), L::kShift),
+      k.cy);
+  const __m512i r = _mm512_srai_epi16(_mm512_add_epi16(yy, ch.r), kSumBits);
+  const __m512i g = _mm512_srai_epi16(_mm512_add_epi16(yy, ch.g), kSumBits);
+  const __m512i b = _mm512_srai_epi16(_mm512_add_epi16(yy, ch.b), kSumBits);
+  const __m512i ab = _mm512_packus_epi16(L::kBGR ? b : r, g);
+  const __m512i cc = _mm512_packus_epi16(L::kBGR ? r : b, L::kBGR ? r : b);
+  _mm512_storeu_si512(out, _mm512_permutex2var_epi8(ab, k.perm[0], cc));
+  _mm256_storeu_si256(
+      reinterpret_cast<__m256i*>(out + 64),
+      _mm512_castsi512_si256(_mm512_permutex2var_epi8(ab, k.perm[1], cc)));
+}
+
+template <typename L>
+SPDL_AVX512 void avx512_rows(
+    const YuvPlanes& s,
+    const YuvToRgbCoefficients& c,
+    uint8_t* d,
+    uint8_t* d2,
+    int y) {
+  const Rows<L> rows{s, y, d2 != nullptr};
+  const Coef512 k = make_coef512(c);
+  int x = 0;
+  for (bool last = false; !last && s.width >= 32 && x < s.width; x += 32) {
+    if (x + 32 > s.width) {
+      x = (s.width - 32) & ~1;
+      last = true;
+    }
+    const Chroma512 ch = chroma512<L>(rows, x, k);
+    luma512<L>(rows.y + x, ch, k, d + 3 * x);
+    if (d2) {
+      luma512<L>(rows.y2 + x, ch, k, d2 + 3 * x);
+    }
+  }
+  scalar_pixels<L>(rows.y, rows.u, rows.v, c, d, x, s.width);
+  if (d2) {
+    scalar_pixels<L>(rows.y2, rows.u, rows.v, c, d2, x, s.width);
+  }
+}
+#endif
+
+////////////////////////////////////////////////////////////////////////////////
+// AArch64
+////////////////////////////////////////////////////////////////////////////////
+#ifdef SPDL_YUV_NEON
+// 16 samples, shifted left by `L::kShift`, as two vectors of 8 16-bit lanes.
+inline int16x8x2_t load16(const uint8_t* p) {
+  const uint8x16_t v = vld1q_u8(p);
+  return {
+      vreinterpretq_s16_u16(vshll_n_u8(vget_low_u8(v), 7)),
+      vreinterpretq_s16_u16(vshll_n_u8(vget_high_u8(v), 7))};
+}
+inline int16x8x2_t load16(const uint16_t* p) {
+  return {
+      vshlq_n_s16(vreinterpretq_s16_u16(vld1q_u16(p)), 5),
+      vshlq_n_s16(vreinterpretq_s16_u16(vld1q_u16(p + 8)), 5)};
+}
+// 8 chroma samples, each twice, shifted as `load16`.
+inline int16x8x2_t load8x2(const uint8_t* p) {
+  const uint8x8_t v = vld1_u8(p);
+  const uint8x8x2_t z = vzip_u8(v, v);
+  return {
+      vreinterpretq_s16_u16(vshll_n_u8(z.val[0], 7)),
+      vreinterpretq_s16_u16(vshll_n_u8(z.val[1], 7))};
+}
+inline int16x8x2_t load8x2(const uint16_t* p) {
+  const int16x8_t v = vshlq_n_s16(vreinterpretq_s16_u16(vld1q_u16(p)), 5);
+  const int16x8x2_t z = vzipq_s16(v, v);
+  return z;
+}
+
+// The chroma terms of 16 pixels (the rounding is in `vqrshrun`).
+struct ChromaNeon {
+  int16x8_t r[2], g[2], b[2];
+};
+
+template <typename L>
+inline ChromaNeon chroma_neon(
+    const Rows<L>& rows,
+    int x,
+    const YuvToRgbCoefficients& c,
+    int16x8_t c_offset) {
+  int16x8x2_t u, v;
+  if constexpr (L::kHShift == 1) {
+    u = load8x2(rows.u + x / 2);
+    v = load8x2(rows.v + x / 2);
+  } else {
+    u = load16(rows.u + x);
+    v = load16(rows.v + x);
+  }
+  ChromaNeon ret;
+  for (int h = 0; h < 2; ++h) {
+    const int16x8_t us = vsubq_s16(u.val[h], c_offset);
+    const int16x8_t vs = vsubq_s16(v.val[h], c_offset);
+    ret.r[h] = vqrdmulhq_n_s16(vs, c.crv);
+    ret.g[h] =
+        vaddq_s16(vqrdmulhq_n_s16(us, c.cgu), vqrdmulhq_n_s16(vs, c.cgv));
+    ret.b[h] = vqrdmulhq_n_s16(us, c.cbu);
+  }
+  return ret;
+}
+
+template <typename L>
+inline void luma_neon(
+    const typename L::Sample* y,
+    const ChromaNeon& ch,
+    const YuvToRgbCoefficients& c,
+    int16x8_t y_offset,
+    uint8_t* out) {
+  const int16x8x2_t yy = load16(y);
+  uint8x8_t r[2], g[2], b[2];
+  for (int h = 0; h < 2; ++h) {
+    const int16x8_t t = vqrdmulhq_n_s16(vsubq_s16(yy.val[h], y_offset), c.cy);
+    r[h] = vqrshrun_n_s16(vaddq_s16(t, ch.r[h]), kSumBits);
+    g[h] = vqrshrun_n_s16(vaddq_s16(t, ch.g[h]), kSumBits);
+    b[h] = vqrshrun_n_s16(vaddq_s16(t, ch.b[h]), kSumBits);
+  }
+  uint8x16x3_t o;
+  o.val[0] = vcombine_u8(L::kBGR ? b[0] : r[0], L::kBGR ? b[1] : r[1]);
+  o.val[1] = vcombine_u8(g[0], g[1]);
+  o.val[2] = vcombine_u8(L::kBGR ? r[0] : b[0], L::kBGR ? r[1] : b[1]);
+  vst3q_u8(out, o);
+}
+
+template <typename L>
+void neon_rows(
+    const YuvPlanes& s,
+    const YuvToRgbCoefficients& c,
+    uint8_t* d,
+    uint8_t* d2,
+    int y) {
+  const Rows<L> rows{s, y, d2 != nullptr};
+  // The offsets, shifted as the samples.
+  const int16x8_t y_offset =
+      vdupq_n_s16(static_cast<int16_t>(c.y_offset << L::kShift));
+  const int16x8_t c_offset =
+      vdupq_n_s16(static_cast<int16_t>(c.c_offset << L::kShift));
+  const int x = for_each_block<16>(s.width, [&](int x0) {
+    const ChromaNeon ch = chroma_neon<L>(rows, x0, c, c_offset);
+    luma_neon<L>(rows.y + x0, ch, c, y_offset, d + 3 * x0);
+    if (d2) {
+      luma_neon<L>(rows.y2 + x0, ch, c, y_offset, d2 + 3 * x0);
+    }
+  });
+  scalar_pixels<L>(rows.y, rows.u, rows.v, c, d, x, s.width);
+  if (d2) {
+    scalar_pixels<L>(rows.y2, rows.u, rows.v, c, d2, x, s.width);
+  }
+}
+#endif
+
+////////////////////////////////////////////////////////////////////////////////
+// Dispatch
+////////////////////////////////////////////////////////////////////////////////
+// Converts one row, or with a second output, also the next row (which has the
+// same chroma row with 4:2:0).
+using RowsFn = void (*)(
+    const YuvPlanes&,
+    const YuvToRgbCoefficients&,
+    uint8_t*,
+    uint8_t*,
+    int);
+
+template <typename L>
+RowsFn select_rows(YuvToRgbImpl impl) {
+  switch (impl) {
+    case YuvToRgbImpl::Scalar:
+      return &scalar_rows<L>;
+    case YuvToRgbImpl::Vector:
+      return &vector_rows<L>;
+#ifdef SPDL_YUV_X86
+    case YuvToRgbImpl::AVX2:
+      return &avx2_rows<L>;
+    case YuvToRgbImpl::AVX512:
+      return &avx512_rows<L>;
+#endif
+#ifdef SPDL_YUV_NEON
+    case YuvToRgbImpl::NEON:
+      return &neon_rows<L>;
+#endif
+    default:
+      throw std::invalid_argument(
+          detail::format("{} is not available.", to_string(impl)));
+  }
+}
+
+template <typename T, bool BGR>
+RowsFn select_layout(YuvSubsampling subsampling, YuvToRgbImpl impl) {
+  switch (subsampling) {
+    case YuvSubsampling::S420:
+      return select_rows<Layout<T, 1, 1, BGR>>(impl);
+    case YuvSubsampling::S422:
+      return select_rows<Layout<T, 1, 0, BGR>>(impl);
+    case YuvSubsampling::S444:
+      return select_rows<Layout<T, 0, 0, BGR>>(impl);
+  }
+  throw std::invalid_argument("Unexpected chroma subsampling.");
+}
+
+constexpr YuvToRgbImpl kImpls[] = {
+    YuvToRgbImpl::Scalar,
+    YuvToRgbImpl::Vector,
+    YuvToRgbImpl::AVX2,
+    YuvToRgbImpl::AVX512,
+    YuvToRgbImpl::NEON};
+
+// The value of the environment variable `name`, if set.
+std::optional<std::string> get_env(const char* name) {
+#ifdef _MSC_VER
+  char* value = nullptr;
+  size_t size = 0;
+  if (_dupenv_s(&value, &size, name) || !value) {
+    return std::nullopt;
+  }
+  std::string ret{value};
+  std::free(value);
+  return ret;
+#else
+  const char* value = std::getenv(name);
+  if (!value) {
+    return std::nullopt;
+  }
+  return std::string{value};
+#endif
+}
+
+// The implementation that `SPDL_YUV_TO_RGB_IMPL` names, if available.
+std::optional<YuvToRgbImpl> get_impl_from_env() {
+  const auto name = get_env("SPDL_YUV_TO_RGB_IMPL");
+  if (!name) {
+    return std::nullopt;
+  }
+  for (const auto impl : kImpls) {
+    if (to_string(impl) == *name && is_available(impl)) {
+      return impl;
+    }
+  }
+  return std::nullopt;
+}
+
+YuvToRgbImpl choose_default_impl() {
+  if (const auto impl = get_impl_from_env()) {
+    return *impl;
+  }
+  for (const auto i :
+       {YuvToRgbImpl::NEON, YuvToRgbImpl::AVX512, YuvToRgbImpl::AVX2}) {
+    if (is_available(i)) {
+      return i;
+    }
+  }
+#if defined(_MSC_VER) && !defined(__clang__)
+  // MSVC does not vectorize `Vector`, which is then slower than `Scalar`.
+  return YuvToRgbImpl::Scalar;
+#else
+  return YuvToRgbImpl::Vector;
+#endif
+}
+
+YuvToRgbImpl resolve(YuvToRgbImpl impl) {
+  if (impl == YuvToRgbImpl::Auto) {
+    return get_default_impl();
+  }
+  if (!is_available(impl)) {
+    throw std::invalid_argument(
+        detail::format("{} is not available.", to_string(impl)));
+  }
+  return impl;
+}
+
+RowsFn select(const YuvPlanes& src, RgbOrder order, YuvToRgbImpl impl) {
+  const bool bgr = order == RgbOrder::BGR;
+  switch (src.bits) {
+    case 8:
+      return bgr ? select_layout<uint8_t, true>(src.subsampling, impl)
+                 : select_layout<uint8_t, false>(src.subsampling, impl);
+    case 10:
+      return bgr ? select_layout<uint16_t, true>(src.subsampling, impl)
+                 : select_layout<uint16_t, false>(src.subsampling, impl);
+    default:
+      throw std::invalid_argument(
+          detail::format("Samples must be 8 or 10 bits. Found: {}", src.bits));
+  }
+}
+} // namespace
+
+YuvToRgbCoefficients make_yuv_to_rgb_coefficients(const YuvToRgb& m, int bits) {
+  if (bits != 8 && bits != 10) {
+    throw std::invalid_argument(
+        detail::format("Samples must be 8 or 10 bits. Found: {}", bits));
+  }
+  if (m.m[0][0] != m.m[1][0] || m.m[0][0] != m.m[2][0] || m.m[0][1] != 0 ||
+      m.m[2][2] != 0) {
+    throw std::invalid_argument("Unsupported YUV to RGB matrix.");
+  }
+  const int scale = 1 << (bits - 8);
+  return YuvToRgbCoefficients{
+      .cy = to_fixed(m.m[0][0]),
+      .crv = to_fixed(m.m[0][2]),
+      .cgu = to_fixed(m.m[1][1]),
+      .cgv = to_fixed(m.m[1][2]),
+      .cbu = to_fixed(m.m[2][1]),
+      .y_offset = static_cast<int16_t>(std::lround(m.y_offset) * scale),
+      .c_offset = static_cast<int16_t>(128 * scale)};
+}
+
+bool is_available(YuvToRgbImpl impl) {
+  switch (impl) {
+    case YuvToRgbImpl::Auto:
+    case YuvToRgbImpl::Scalar:
+    case YuvToRgbImpl::Vector:
+      return true;
+    case YuvToRgbImpl::AVX2:
+#ifdef SPDL_YUV_X86
+      return get_x86_features().avx2;
+#else
+      return false;
+#endif
+    case YuvToRgbImpl::AVX512:
+#ifdef SPDL_YUV_X86
+      return get_x86_features().avx512;
+#else
+      return false;
+#endif
+    case YuvToRgbImpl::NEON:
+#ifdef SPDL_YUV_NEON
+      return true;
+#else
+      return false;
+#endif
+  }
+  return false;
+}
+
+YuvToRgbImpl get_default_impl() {
+  static const YuvToRgbImpl impl = choose_default_impl();
+  return impl;
+}
+
+std::string_view to_string(YuvToRgbImpl impl) {
+  switch (impl) {
+    case YuvToRgbImpl::Auto:
+      return "auto";
+    case YuvToRgbImpl::Scalar:
+      return "scalar";
+    case YuvToRgbImpl::Vector:
+      return "vector";
+    case YuvToRgbImpl::AVX2:
+      return "avx2";
+    case YuvToRgbImpl::AVX512:
+      return "avx512";
+    case YuvToRgbImpl::NEON:
+      return "neon";
+  }
+  return "unknown";
+}
+
+void yuv_to_rgb(
+    const YuvPlanes& src,
+    const YuvToRgbCoefficients& coefficients,
+    RgbOrder order,
+    uint8_t* dst,
+    ptrdiff_t dst_linesize,
+    int row_begin,
+    int row_end,
+    YuvToRgbImpl impl) {
+  const RowsFn fn = select(src, order, resolve(impl));
+  // With 4:2:0, the two rows of a chroma row are converted together.
+  const bool pairs = src.subsampling == YuvSubsampling::S420;
+  int y = row_begin;
+  while (y < row_end) {
+    const bool two = pairs && !(y & 1) && y + 1 < row_end;
+    fn(src,
+       coefficients,
+       dst + dst_linesize * y,
+       two ? dst + dst_linesize * (y + 1) : nullptr,
+       y);
+    y += two ? 2 : 1;
+  }
+}
+
+} // namespace spdl::core::detail
