@@ -65,13 +65,16 @@ void register_packets(nb::module_& m, nb::module_& core) {
       "_resolve_sampling",
       [](const VideoPackets& packets,
          const std::string& kind,
-         const std::vector<int64_t>& indices) {
-        return resolve_sampling(packets, make_sampling_spec(kind, indices));
+         const std::vector<int64_t>& indices,
+         const std::vector<double>& timestamps) {
+        return resolve_sampling(
+            packets, make_sampling_spec(kind, indices, timestamps));
       },
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("packets"),
       nb::kw_only(),
       nb::arg("kind"),
-      nb::arg("indices") = std::vector<int64_t>{});
+      nb::arg("indices") = std::vector<int64_t>{},
+      nb::arg("timestamps") = std::vector<double>{});
 }
 } // namespace spdl::core

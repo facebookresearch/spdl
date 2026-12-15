@@ -59,6 +59,7 @@ def _gpu(buffer: spdl.io.CUDABuffer) -> tuple[torch.Tensor, list[float]]:
 _CONFIGS: dict[str, Any] = {
     "list": [3, 3, 41, 80, 119],
     "index": spdl.io.IndexSampling([0, 21, 21, 22, 100]),
+    "timestamp": spdl.io.TimestampSampling([0.0, 2.05, 2.05, 11.95]),
 }
 
 
@@ -97,15 +98,16 @@ class TestCudaSampling(unittest.TestCase):
                             self.assertEqual(timestamps, ref_ts)
 
     def test_arguments(self) -> None:
-        """`sampling_config` is keyword-only; it or `timestamps` is required,
-        and `indices` is not accepted."""
+        """`sampling_config` is keyword-only and required; `timestamps` and
+        `indices` are not accepted."""
         with spdl.io.cuda_decoders(self.cfg) as decoders:
             with self.assertRaises(TypeError):
                 decoders.sample_decode(_demux(self.src), [0])  # pyre-ignore[19]
             with self.assertRaises(TypeError):
                 decoders.sample_decode_future(_demux(self.src), [0])  # pyre-ignore[19]
-            with self.assertRaises(ValueError):
-                decoders.sample_decode(_demux(self.src))
             with self.assertRaises(TypeError):
-                # pyrefly: ignore[unexpected-keyword]
-                decoders.sample_decode(_demux(self.src), indices=[0])
+                decoders.sample_decode(_demux(self.src))  # pyre-ignore[20]
+            cases: list[dict[str, Any]] = [{"timestamps": [0.0]}, {"indices": [0]}]
+            for kwargs in cases:
+                with self.subTest(kwargs=kwargs), self.assertRaises(TypeError):
+                    decoders.sample_decode(_demux(self.src), **kwargs)

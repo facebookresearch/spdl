@@ -380,13 +380,17 @@ the GPU:
 
 - :py:class:`~spdl.io.IndexSampling`, or a plain list of indices: the frames at these indices
   (in display order).
+- :py:class:`~spdl.io.TimestampSampling`: the frame displayed at each time (in seconds).
 
 .. code-block:: python
 
    packets = spdl.io.demux_video("video.mp4")
    frames = spdl.io.sample_decode_video(packets.clone(), sampling_config=[0, 30, 60])
+   frames = spdl.io.sample_decode_video(
+       packets.clone(), sampling_config=spdl.io.TimestampSampling([1.0, 2.5])
+   )
 
-Each frame is decoded once; a repeated index outputs a copy.
+Each frame is decoded once; a repeated index or time outputs a copy.
 
 Deprecated arguments
 ~~~~~~~~~~~~~~~~~~~~

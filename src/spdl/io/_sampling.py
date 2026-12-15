@@ -13,6 +13,7 @@ frame indices with :py:func:`_resolve_sampling` (natively, so the fused
 functions select the same frames too).
 """
 
+import math
 import operator
 from collections.abc import Sequence, Sized
 from dataclasses import dataclass, field
@@ -31,6 +32,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "IndexSampling",
+    "TimestampSampling",
     "_resolve_sampling",
 ]
 
@@ -69,10 +71,42 @@ class IndexSampling:
             raise ValueError("`indices` must not be empty.")
 
 
-SamplingConfig = IndexSampling
+@dataclass(frozen=True)
+class TimestampSampling:
+    """Select frames by time.
+
+    For each time (in seconds), the frame displayed at that time: the last
+    frame whose presentation time is at or before it. A time before the first
+    frame, or at or after the end of the last frame, raises ``IndexError``.
+    The times must be finite and non-decreasing; two times on the same frame
+    output it twice.
+
+    Args:
+        timestamps: The times in seconds.
+
+    Example:
+        .. code-block:: python
+
+           frames = spdl.io.sample_decode_video(
+               packets, sampling_config=spdl.io.TimestampSampling([0.0, 1.5, 3.0]))
+
+    .. versionadded:: 0.10.0
+    """
+
+    timestamps: Sequence[float] = field(default=())
+
+    def __init__(self, timestamps: Sequence[float]) -> None:
+        object.__setattr__(self, "timestamps", tuple(timestamps))
+        if not self.timestamps:
+            raise ValueError("`timestamps` must not be empty.")
+        if not all(math.isfinite(t) for t in self.timestamps):
+            raise ValueError(f"`timestamps` must be finite. Found {self.timestamps}.")
+
+
+SamplingConfig = IndexSampling | TimestampSampling
 """A sampling config, or a plain sequence of frame indices."""
 
-_CONFIGS = (IndexSampling,)
+_CONFIGS = (IndexSampling, TimestampSampling)
 
 
 def _as_config(
@@ -85,8 +119,8 @@ def _as_config(
         sampling_config, (Sequence, Sized)
     ):
         raise TypeError(
-            "`sampling_config` must be IndexSampling or a sequence of frame "
-            f"indices. Found {type(sampling_config)}."
+            "`sampling_config` must be IndexSampling, TimestampSampling or a "
+            f"sequence of frame indices. Found {type(sampling_config)}."
         )
     return IndexSampling(sampling_config)
 
@@ -102,14 +136,19 @@ def _check_non_decreasing(values: Sequence[float], name: str) -> None:
 def _native_args(config: SamplingConfig) -> dict[str, Any]:
     """The arguments of the native selection (`_resolve_sampling` of the
     extension, and the fused sample decoding)."""
-    _check_non_decreasing(config.indices, "indices")
-    return {"kind": "indices", "indices": list(config.indices)}
+    if isinstance(config, IndexSampling):
+        _check_non_decreasing(config.indices, "indices")
+        return {"kind": "indices", "indices": list(config.indices)}
+    _check_non_decreasing(config.timestamps, "timestamps")
+    return {"kind": "timestamps", "timestamps": list(config.timestamps)}
 
 
 def _num_selected(config: SamplingConfig) -> int | None:
     """The number of frames that ``config`` selects, if it is known without
     the packets."""
-    return len(config.indices)
+    if isinstance(config, IndexSampling):
+        return len(config.indices)
+    return len(config.timestamps)
 
 
 def _resolve_sampling(
@@ -119,6 +158,8 @@ def _resolve_sampling(
     """The indices of the frames to output (frames of the packets' time window,
     in display order), in output order, for any sampling config. Shared by the
     CPU and GPU sample decoding functions, so that they select the same
-    frames. Nothing is decoded."""
+    frames. Nothing is decoded.
+
+    Indices and timestamps given by the user must be non-decreasing."""
     args = _native_args(_as_config(sampling_config))
     return list(_libspdl._resolve_sampling(packets, **args))

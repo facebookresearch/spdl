@@ -21,8 +21,7 @@ from typing import Any, Literal, TYPE_CHECKING
 from spdl._internal import log_api_usage_once
 
 from ._async_decoders import _EventLoops, _NativeFuture
-from ._common import _select_frames
-from ._sampling import SamplingConfig
+from ._sampling import _resolve_sampling, SamplingConfig
 from .lib import _libspdl_rocm
 
 if TYPE_CHECKING:
@@ -386,8 +385,7 @@ class RocmDecoders:
         self,
         packets: "VideoPackets",
         *,
-        sampling_config: "SamplingConfig | IndexLike | None" = None,
-        timestamps: Sequence[float] | None = None,
+        sampling_config: "SamplingConfig | IndexLike",
         pix_fmt: PixFmt = "nv12",
         color_matrix: ColorMatrix = "auto",
         color_range: ColorRange = "auto",
@@ -395,7 +393,7 @@ class RocmDecoders:
         """Decode the selected frames of one clip and return them.
 
         The AMD counterpart of :py:meth:`CudaDecoders.sample_decode`, with
-        the same selection (``sampling_config`` or ``timestamps``). The output is the same as
+        the same selection (``sampling_config``). The output is the same as
         decoding all the frames with :py:meth:`decode` and selecting them, but
         only the decoding
         groups (keyframe to keyframe) of the selected frames are decoded, and
@@ -404,12 +402,12 @@ class RocmDecoders:
 
         Args:
             packets: The packets of one video clip. See :py:meth:`decode`.
-            sampling_config, timestamps: The frames to output (keyword only);
-                see :py:meth:`CudaDecoders.sample_decode`.
+            sampling_config: The frames to output (keyword only); see
+                :py:meth:`CudaDecoders.sample_decode`.
             pix_fmt, color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
-            The selected frames, in the order of the selection.
+            The selected frames, in the order of ``sampling_config``.
             ``buffer.metadata`` (:py:class:`FramesMetadata`) holds the
             presentation timestamp of each frame, in the same order.
 
@@ -425,7 +423,7 @@ class RocmDecoders:
         """
         options = _options(
             pix_fmt,
-            _select_frames(packets, sampling_config, timestamps),
+            _resolve_sampling(packets, sampling_config),
             color_matrix,
             color_range,
         )
@@ -435,8 +433,7 @@ class RocmDecoders:
         self,
         packets: "VideoPackets",
         *,
-        sampling_config: "SamplingConfig | IndexLike | None" = None,
-        timestamps: Sequence[float] | None = None,
+        sampling_config: "SamplingConfig | IndexLike",
         pix_fmt: PixFmt = "nv12",
         color_matrix: ColorMatrix = "auto",
         color_range: ColorRange = "auto",
@@ -445,7 +442,7 @@ class RocmDecoders:
         waiting, like :py:meth:`decode_future`.
 
         Args:
-            packets, sampling_config, timestamps: See :py:meth:`sample_decode`.
+            packets, sampling_config: See :py:meth:`sample_decode`.
             pix_fmt, color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
@@ -455,7 +452,7 @@ class RocmDecoders:
         """
         options = _options(
             pix_fmt,
-            _select_frames(packets, sampling_config, timestamps),
+            _resolve_sampling(packets, sampling_config),
             color_matrix,
             color_range,
         )
@@ -465,8 +462,7 @@ class RocmDecoders:
         self,
         packets: "VideoPackets",
         *,
-        sampling_config: "SamplingConfig | IndexLike | None" = None,
-        timestamps: Sequence[float] | None = None,
+        sampling_config: "SamplingConfig | IndexLike",
         pix_fmt: PixFmt = "nv12",
         color_matrix: ColorMatrix = "auto",
         color_range: ColorRange = "auto",
@@ -475,7 +471,7 @@ class RocmDecoders:
         :py:meth:`decode_async`.
 
         Args:
-            packets, sampling_config, timestamps: See :py:meth:`sample_decode`.
+            packets, sampling_config: See :py:meth:`sample_decode`.
             pix_fmt, color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
@@ -485,7 +481,7 @@ class RocmDecoders:
         """
         options = _options(
             pix_fmt,
-            _select_frames(packets, sampling_config, timestamps),
+            _resolve_sampling(packets, sampling_config),
             color_matrix,
             color_range,
         )

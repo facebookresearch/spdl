@@ -64,10 +64,12 @@ std::vector<size_t> get_frame_indices_at(
 
 /// A sampling config; see `spdl.io._sampling`.
 struct SamplingSpec {
-  enum class Kind { Indices };
+  enum class Kind { Indices, Timestamps };
   Kind kind = Kind::Indices;
   /// `Kind::Indices`: indices of the frames of the time window.
   std::vector<int64_t> indices;
+  /// `Kind::Timestamps`: times in seconds, non-decreasing.
+  std::vector<double> timestamps;
 };
 
 /// The frames that `spec` selects, in output order, as indices of the frames
@@ -75,19 +77,24 @@ struct SamplingSpec {
 /// `extract_packets_at_indices` takes). Computed from the timestamps of the
 /// packets; nothing is decoded.
 /// - `Indices`: the frame at each index.
+/// - `Timestamps`: the frame displayed at each time (see
+///   `get_frame_indices_at`).
 ///
-/// @throws std::invalid_argument If the time window has no frame.
-/// @throws std::out_of_range If an index is beyond the frames.
+/// @throws std::invalid_argument If the time window has no frame, or the
+/// times are decreasing.
+/// @throws std::out_of_range If an index is beyond the frames, or a time is
+/// outside of them.
 std::vector<size_t> resolve_sampling(
     const VideoPackets& packets,
     const SamplingSpec& spec);
 
 /// A sampling spec from its parts, as `spdl.io._sampling` passes them.
 ///
-/// @param kind `"indices"`.
+/// @param kind `"indices"` or `"timestamps"`.
 SamplingSpec make_sampling_spec(
     const std::string& kind,
-    const std::vector<int64_t>& indices);
+    const std::vector<int64_t>& indices,
+    const std::vector<double>& timestamps);
 
 /// Get packet timestamps in seconds.
 ///

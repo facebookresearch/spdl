@@ -534,20 +534,33 @@ std::vector<size_t> resolve_sampling(
         ret.push_back(static_cast<size_t>(k));
       }
       return ret;
+    case SamplingSpec::Kind::Timestamps:
+      for (const double t : spec.timestamps) {
+        if (!std::isfinite(t)) {
+          throw std::invalid_argument(
+              detail::format("`timestamps` must be finite. Found {}.", t));
+        }
+      }
+      return get_frame_indices_at(packets, spec.timestamps);
   }
   SPDL_FAIL_INTERNAL("Unexpected sampling kind.");
 }
 
 SamplingSpec make_sampling_spec(
     const std::string& kind,
-    const std::vector<int64_t>& indices) {
-  if (kind != "indices") {
+    const std::vector<int64_t>& indices,
+    const std::vector<double>& timestamps) {
+  SamplingSpec ret;
+  ret.indices = indices;
+  ret.timestamps = timestamps;
+  if (kind == "indices") {
+    ret.kind = SamplingSpec::Kind::Indices;
+  } else if (kind == "timestamps") {
+    ret.kind = SamplingSpec::Kind::Timestamps;
+  } else {
     throw std::invalid_argument(
         detail::format("Unknown sampling kind: {}", kind));
   }
-  SamplingSpec ret;
-  ret.kind = SamplingSpec::Kind::Indices;
-  ret.indices = indices;
   return ret;
 }
 

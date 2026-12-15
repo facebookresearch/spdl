@@ -62,10 +62,19 @@ class TestSamplingConfig(unittest.TestCase):
                 frames, _ = self._sample(config)
                 np.testing.assert_array_equal(frames, self.full[indices])
 
+    def test_timestamps(self) -> None:
+        """`TimestampSampling` selects the frame displayed at each time."""
+        times = [0.0, 0.05, 2.0, 5.95]
+        frames, _ = self._sample(spdl.io.TimestampSampling(times))
+        np.testing.assert_array_equal(frames, self.full[[0, 0, 20, 59]])
+
     def test_config_errors(self) -> None:
         cases: list[tuple[type[Exception], Any]] = [
             (TypeError, lambda: spdl.io.IndexSampling([0], 15)),  # pyre-ignore[19]
             (ValueError, lambda: spdl.io.IndexSampling([])),
+            (ValueError, lambda: spdl.io.TimestampSampling([])),
+            (ValueError, lambda: spdl.io.TimestampSampling([0.0, float("nan")])),
+            (ValueError, lambda: spdl.io.TimestampSampling([float("inf")])),
         ]
         for i, (error, make) in enumerate(cases):
             with self.subTest(case=i), self.assertRaises(error):
@@ -76,6 +85,9 @@ class TestSamplingConfig(unittest.TestCase):
             (ValueError, [3, 1]),
             (IndexError, [-1]),
             (IndexError, [60]),
+            (ValueError, spdl.io.TimestampSampling([2.0, 1.0])),
+            (IndexError, spdl.io.TimestampSampling([-0.1])),
+            (IndexError, spdl.io.TimestampSampling([6.0])),
             (TypeError, "0, 1"),
             (TypeError, 3),
         ]
@@ -84,17 +96,16 @@ class TestSamplingConfig(unittest.TestCase):
                 spdl.io.sample_decode_video(self._packets(), sampling_config=value)
 
     def test_arguments(self) -> None:
-        """One of `sampling_config` (or the deprecated `indices`) and
-        `timestamps` is required, and they are exclusive; `decode_packets` has
+        """`sampling_config` (or the deprecated `indices`) is required, and
+        they are exclusive; `timestamps` is not accepted; `decode_packets` has
         no sampling."""
-        cases: list[dict[str, Any]] = [
-            {},
-            {"indices": [0], "sampling_config": [0]},
-            {"sampling_config": [0], "timestamps": [0.0]},
-        ]
+        cases: list[dict[str, Any]] = [{}, {"indices": [0], "sampling_config": [0]}]
         for kwargs in cases:
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 spdl.io.sample_decode_video(self._packets(), **kwargs)
+        with self.assertRaises(TypeError):
+            # pyrefly: ignore[unexpected-keyword]
+            spdl.io.sample_decode_video(self._packets(), timestamps=[0.0])
         with self.assertRaises(TypeError):
             # pyrefly: ignore[no-matching-overload]
             spdl.io.decode_packets(self._packets(), sampling_config=[0])
@@ -126,7 +137,11 @@ class TestSamplingConfig(unittest.TestCase):
     def test_fused(self) -> None:
         """Under `spdl.io.fuse`, `sample_decode_video` gives the eager frames,
         for recorded selections and for those that need the packets."""
-        configs: list[Any] = [[0, 10, 20], [0, 10, 10, 20]]
+        configs: list[Any] = [
+            [0, 10, 20],
+            [0, 10, 10, 20],
+            spdl.io.TimestampSampling([0.0, 1.0]),
+        ]
         for config in configs:
 
             def run(path: str, config: Any = config) -> object:

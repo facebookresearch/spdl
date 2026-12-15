@@ -87,15 +87,18 @@ When a clip only needs some of its frames, for example 16 frames sampled from a 
 training, use :py:meth:`~spdl.io.CudaDecoders.sample_decode`, the GPU counterpart of
 :py:func:`~spdl.io.sample_decode_video`.
 The ``sampling_config`` argument says which frames to output, the same way on the CPU and the GPU:
-:py:class:`~spdl.io.IndexSampling`, or a plain list of indices, selects the frames at these
-indices. ``timestamps`` selects frames by time (in seconds) instead: the frame displayed at each
-time.
+
+- :py:class:`~spdl.io.IndexSampling`, or a plain list of indices: the frames at these indices.
+- :py:class:`~spdl.io.TimestampSampling`: the frame displayed at each time (in seconds).
+
 The output holds only the selected frames, the same as decoding all the frames and selecting them:
 
 .. code-block:: python
 
    buffer = decoders.sample_decode(packets, sampling_config=range(0, 64, 4), pix_fmt="rgb")
-   buffer = decoders.sample_decode(packets, timestamps=[0.5, 1.0, 1.5], pix_fmt="rgb")
+   buffer = decoders.sample_decode(
+       packets, sampling_config=spdl.io.TimestampSampling([0.5, 1.0, 1.5]), pix_fmt="rgb"
+   )
 
 Only what the selected frames need is decoded.
 The packets are split at the keyframes that decoding can start from (H.264 and HEVC IDR pictures,

@@ -840,20 +840,26 @@ class TestSampleDecodeGroups(_GpuTestCase):
         indices = [
             max(i for i, s in enumerate(seconds) if s <= t + 1e-9) for t in times
         ]
-        buffer = self.decoders.sample_decode(_demux(path, "h264"), timestamps=times)
+        buffer = self.decoders.sample_decode(
+            _demux(path, "h264"), sampling_config=spdl.io.TimestampSampling(times)
+        )
         torch.testing.assert_close(
             torch.from_dlpack(buffer).cpu(), full[indices], rtol=0, atol=0
         )
         cpu = spdl.io.sample_decode_video(
-            _demux(path, "h264"), timestamps=times, filter_desc=None
+            _demux(path, "h264"),
+            sampling_config=spdl.io.TimestampSampling(times),
+            filter_desc=None,
         )
         self.assertEqual(len(cpu), len(times))
-        cases: list[tuple[type[Exception], dict[str, Any]]] = [
-            (IndexError, {"timestamps": [-0.1]}),
-            (IndexError, {"timestamps": [10.0]}),
-            (ValueError, {"timestamps": [2.0, 1.0]}),
-            (ValueError, {"sampling_config": [0], "timestamps": [0.0]}),
+        cases: list[tuple[type[Exception], list[float]]] = [
+            (IndexError, [-0.1]),
+            (IndexError, [10.0]),
+            (ValueError, [2.0, 1.0]),
         ]
-        for error, kwargs in cases:
-            with self.subTest(kwargs=kwargs), self.assertRaises(error):
-                self.decoders.sample_decode(_demux(path, "h264"), **kwargs)
+        for error, times in cases:
+            with self.subTest(times=times), self.assertRaises(error):
+                self.decoders.sample_decode(
+                    _demux(path, "h264"),
+                    sampling_config=spdl.io.TimestampSampling(times),
+                )

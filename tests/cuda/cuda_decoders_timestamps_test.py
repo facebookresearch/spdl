@@ -37,9 +37,9 @@ def _expected(pts: list[float], times: list[float]) -> list[int]:
     return [bisect.bisect_right(pts, t + 1e-9) - 1 for t in times]
 
 
-def _cpu_nv12(packets: spdl.io.VideoPackets, **selection: Any) -> torch.Tensor:
+def _cpu_nv12(packets: spdl.io.VideoPackets, sampling_config: Any) -> torch.Tensor:
     frames = spdl.io.sample_decode_video(
-        packets, filter_desc="format=pix_fmts=nv12", **selection
+        packets, sampling_config=sampling_config, filter_desc="format=pix_fmts=nv12"
     )
     array = spdl.io.to_numpy(spdl.io.convert_frames(frames))
     return torch.from_numpy(
@@ -81,7 +81,8 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
                     indices = _expected(pts, times)
                     with self.subTest(window=window, case=name):
                         buffer = decoders.sample_decode(
-                            _demux(self.src, window), timestamps=times
+                            _demux(self.src, window),
+                            sampling_config=spdl.io.TimestampSampling(times),
                         )
                         gpu = spdl.io.to_torch(buffer).cpu()
                         self.assertTrue(torch.equal(gpu, full[indices]))
@@ -96,7 +97,9 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
                         self.assertTrue(
                             torch.equal(spdl.io.to_torch(by_index).cpu(), gpu)
                         )
-                        cpu = _cpu_nv12(_demux(self.src, window), timestamps=times)
+                        cpu = _cpu_nv12(
+                            _demux(self.src, window), spdl.io.TimestampSampling(times)
+                        )
                         self.assertTrue(torch.equal(cpu, gpu))
 
     def test_future_and_async(self) -> None:
@@ -105,13 +108,17 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
         times = [0.0, 0.25, 0.25, 4.5]
         with spdl.io.cuda_decoders(self.cfg) as decoders:
             ref = spdl.io.to_torch(
-                decoders.sample_decode(_demux(self.src), timestamps=times)
+                decoders.sample_decode(
+                    _demux(self.src), sampling_config=spdl.io.TimestampSampling(times)
+                )
             ).cpu()
-            future = decoders.sample_decode_future(_demux(self.src), timestamps=times)
+            future = decoders.sample_decode_future(
+                _demux(self.src), sampling_config=spdl.io.TimestampSampling(times)
+            )
 
             async def run() -> spdl.io.CUDABuffer:
                 return await decoders.sample_decode_async(
-                    _demux(self.src), timestamps=times
+                    _demux(self.src), sampling_config=spdl.io.TimestampSampling(times)
                 )
 
             self.assertTrue(torch.equal(spdl.io.to_torch(future.result()).cpu(), ref))
@@ -128,30 +135,33 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
                 _demux(self.src), sampling_config=indices, pix_fmt="nv12"
             )
             self.assertTrue(torch.equal(spdl.io.to_torch(buffer).cpu(), full[indices]))
-        cpu = _cpu_nv12(_demux(self.src), sampling_config=indices)
+        cpu = _cpu_nv12(_demux(self.src), indices)
         self.assertTrue(torch.equal(cpu, full[indices]))
 
     def test_errors(self) -> None:
-        """Times outside of the frames, decreasing times, and invalid
-        combinations of the arguments raise, on the GPU and on the CPU."""
-        cases: list[tuple[type[Exception], dict[str, Any]]] = [
-            (IndexError, {"timestamps": [-0.01]}),
-            (IndexError, {"timestamps": [5.0]}),
-            (ValueError, {"timestamps": [1.0, 0.5]}),
-            (ValueError, {"timestamps": []}),
-            (ValueError, {"timestamps": [float("nan")]}),
-            (ValueError, {"sampling_config": [1], "timestamps": [1.0]}),
-            (ValueError, {}),
+        """Times outside of the frames, decreasing and non-finite times
+        raise, on the GPU and on the CPU."""
+        cases: list[tuple[type[Exception], list[float]]] = [
+            (IndexError, [-0.01]),
+            (IndexError, [5.0]),
+            (ValueError, [1.0, 0.5]),
         ]
+        with self.assertRaises(ValueError):
+            spdl.io.TimestampSampling([float("nan")])
         with spdl.io.cuda_decoders(self.cfg) as decoders:
-            for error, kwargs in cases:
-                with self.subTest(kwargs=kwargs):
+            for error, times in cases:
+                config = spdl.io.TimestampSampling(times)
+                with self.subTest(times=times):
                     with self.assertRaises(error):
-                        decoders.sample_decode(_demux(self.src), **kwargs)
+                        decoders.sample_decode(_demux(self.src), sampling_config=config)
                     with self.assertRaises(error):
-                        spdl.io.sample_decode_video(_demux(self.src), **kwargs)
+                        spdl.io.sample_decode_video(
+                            _demux(self.src), sampling_config=config
+                        )
             # The last frame lasts until 5.0.
-            buffer = decoders.sample_decode(_demux(self.src), timestamps=[4.99])
+            buffer = decoders.sample_decode(
+                _demux(self.src), sampling_config=spdl.io.TimestampSampling([4.99])
+            )
             metadata = buffer.metadata
             assert metadata is not None
             self.assertEqual(list(metadata.timestamps), [4.9])

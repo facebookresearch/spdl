@@ -6,7 +6,6 @@
 
 
 import unittest
-from typing import Any
 from unittest import mock
 
 import numpy as np
@@ -178,7 +177,7 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
             with self.subTest(times=times):
                 frames = spdl.io.sample_decode_video(
                     spdl.io.demux_video(sample.path),
-                    timestamps=times,
+                    sampling_config=spdl.io.TimestampSampling(times),
                     filter_desc="format=pix_fmts=rgb24",
                 )
                 np.testing.assert_array_equal(
@@ -194,13 +193,14 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
 
     def test_errors(self) -> None:
         sample = _sample("libx264")
-        cases: list[tuple[type[Exception], dict[str, Any]]] = [
-            (IndexError, {"timestamps": [-0.1]}),
-            (IndexError, {"timestamps": [6.0]}),
-            (ValueError, {"timestamps": [2.0, 1.0]}),
-            (ValueError, {"indices": [0], "timestamps": [0.0]}),
-            (ValueError, {}),
+        cases: list[tuple[type[Exception], list[float]]] = [
+            (IndexError, [-0.1]),
+            (IndexError, [6.0]),
+            (ValueError, [2.0, 1.0]),
         ]
-        for error, kwargs in cases:
-            with self.subTest(kwargs=kwargs), self.assertRaises(error):
-                spdl.io.sample_decode_video(spdl.io.demux_video(sample.path), **kwargs)
+        for error, times in cases:
+            with self.subTest(times=times), self.assertRaises(error):
+                spdl.io.sample_decode_video(
+                    spdl.io.demux_video(sample.path),
+                    sampling_config=spdl.io.TimestampSampling(times),
+                )
