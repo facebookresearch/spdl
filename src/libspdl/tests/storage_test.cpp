@@ -10,8 +10,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <utility>
+#include <vector>
 
 namespace spdl::core {
 namespace {
@@ -83,6 +86,41 @@ TEST(CPUStorageTest, MoveAssignmentTransfersAllStateAndOwnership) {
   }
   EXPECT_EQ(deallocations_a(), 1);
   EXPECT_EQ(deallocations_b(), 1);
+}
+
+TEST(CPUStorageTest, ReusesFreedLargeBuffers) {
+  // A freed large buffer is given again to a buffer that fits.
+  constexpr size_t size = (size_t{3} << 20) + 123;
+  auto first = std::make_unique<CPUStorage>(size);
+  void* const data = first->data();
+  first.reset();
+  auto second = std::make_unique<CPUStorage>(size - 100);
+  EXPECT_EQ(second->data(), data);
+  // A buffer more than twice as large as needed is not given.
+  second.reset();
+  const CPUStorage other{size / 3};
+  EXPECT_NE(other.data(), data);
+}
+
+TEST(CPUStorageTest, KeepsFewFreedBuffers) {
+  // At most 4 freed buffers are kept.
+  constexpr size_t size = (size_t{5} << 20) + 321;
+  std::vector<std::unique_ptr<CPUStorage>> storages;
+  std::vector<void*> freed;
+  for (int i = 0; i < 6; ++i) {
+    storages.push_back(std::make_unique<CPUStorage>(size));
+    freed.push_back(storages.back()->data());
+  }
+  storages.clear();
+  std::vector<void*> again;
+  for (int i = 0; i < 6; ++i) {
+    storages.push_back(std::make_unique<CPUStorage>(size));
+    again.push_back(storages.back()->data());
+  }
+  // The 4 freed last are given again, most recently freed first. (The other
+  // 2 went back to the allocator, which can give their memory again too.)
+  const std::vector<void*> expected{freed[5], freed[4], freed[3], freed[2]};
+  EXPECT_EQ(std::vector<void*>(again.begin(), again.begin() + 4), expected);
 }
 
 } // namespace
