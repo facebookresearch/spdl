@@ -13,16 +13,29 @@
 #include "libspdl/core/detail/tracing.h"
 
 #include <array>
+#include <map>
+#include <mutex>
 #include <stdexcept>
 #include <utility>
 
 namespace spdl::core {
+namespace detail {
+struct SeriesCache {
+  std::mutex mutex;
+  std::map<std::string, std::shared_ptr<const void>> entries;
+};
+} // namespace detail
 
-PacketSeries::PacketSeries() {}
+PacketSeries::PacketSeries()
+    : cache_(std::make_shared<detail::SeriesCache>()) {}
 
 PacketSeries::PacketSeries(const PacketSeries& other) {
   PacketSeries tmp = other.clone_range(0, other.container_.size());
   *this = std::move(tmp);
+  // The same packets: share the results of their analyses.
+  if (other.cache_) {
+    cache_ = other.cache_;
+  }
 }
 
 PacketSeries::PacketSeries(PacketSeries&& other) noexcept {
@@ -38,7 +51,32 @@ PacketSeries& PacketSeries::operator=(const PacketSeries& other) {
 PacketSeries& PacketSeries::operator=(PacketSeries&& other) noexcept {
   using std::swap;
   swap(container_, other.container_);
+  swap(cache_, other.cache_);
   return *this;
+}
+
+void PacketSeries::reset_cache() {
+  if (cache_ && cache_.use_count() == 1) {
+    std::lock_guard<std::mutex> lock{cache_->mutex};
+    cache_->entries.clear();
+  } else {
+    cache_ = std::make_shared<detail::SeriesCache>();
+  }
+}
+
+std::shared_ptr<const void> PacketSeries::get_cached(
+    const std::string& key,
+    const std::function<std::shared_ptr<const void>()>& compute) const {
+  // A moved-from series has no cache.
+  if (!cache_) {
+    return compute();
+  }
+  std::lock_guard<std::mutex> lock{cache_->mutex};
+  auto& entry = cache_->entries[key];
+  if (!entry) {
+    entry = compute();
+  }
+  return entry;
 }
 
 PacketSeries::~PacketSeries() {

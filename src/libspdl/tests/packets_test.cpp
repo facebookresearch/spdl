@@ -253,6 +253,133 @@ TEST(PacketsTest, H264ConfigurationChangesKeepFollowingIdrsInTheGroup) {
   }
 }
 
+TEST(PacketsTest, CachedResultsAreSharedByCopiesAndResetByNewPackets) {
+  PacketSeries series;
+  detail::push_packet(series, make_key_packet(0));
+  int computed = 0;
+  const auto compute = [&]() -> std::shared_ptr<const void> {
+    ++computed;
+    return std::make_shared<const int>(computed);
+  };
+  const auto get = [&](const PacketSeries& s) {
+    return *std::static_pointer_cast<const int>(s.get_cached("key", compute));
+  };
+  EXPECT_EQ(get(series), 1);
+  EXPECT_EQ(get(series), 1);
+  PacketSeries copy{series};
+  EXPECT_EQ(get(copy), 1);
+  EXPECT_EQ(computed, 1);
+  // Adding a packet discards the cache of that series only.
+  detail::push_packet(copy, make_key_packet(1));
+  EXPECT_EQ(get(copy), 2);
+  EXPECT_EQ(get(series), 1);
+  EXPECT_EQ(computed, 2);
+}
+
+// The decoding groups of key frames at `keys` (the other packets are not key
+// frames) with the given PTS, by the definition: a group runs from its key
+// frame to the last packet whose PTS is below the next key frame's (stray
+// packets included), and counts the packets with a PTS below its own key
+// frame's.
+std::vector<std::tuple<size_t, size_t, size_t>> reference_groups(
+    const std::vector<int64_t>& pts,
+    const std::vector<size_t>& keys) {
+  std::vector<std::tuple<size_t, size_t, size_t>> ret;
+  for (size_t k = 0; k < keys.size(); ++k) {
+    const size_t start = keys[k];
+    const size_t next = k + 1 < keys.size() ? keys[k + 1] : pts.size();
+    const int64_t next_pts =
+        k + 1 < keys.size() ? pts[next] : std::numeric_limits<int64_t>::max();
+    size_t end = next;
+    for (size_t i = next + 1; i < pts.size(); ++i) {
+      if (pts[i] < next_pts) {
+        end = i + 1;
+      }
+    }
+    size_t invalid = 0;
+    for (size_t i = start; i < end; ++i) {
+      invalid += pts[i] < pts[start];
+    }
+    ret.emplace_back(start, end, invalid);
+  }
+  return ret;
+}
+
+TEST(PacketsTest, DecodingGroupsIncludeStrayPackets) {
+  // Shuffled PTS around key frames every 5 packets, with packets that come
+  // well after later key frames.
+  const std::vector<std::vector<int64_t>> cases{
+      {0, 3, 1, 2, 4, 5, 8, 6, 7, 9},
+      {0, 2, 3, 4, 5, 1, 7, 8, 9, 6, 10, 11},
+      {0, 4, 5, 6, 7, 1, 9, 2, 10, 11, 3, 12, 13, 14, 8},
+      {10, 11, 12, 13, 14, 5, 15, 16, 17, 18, 0, 19},
+  };
+  for (const auto& pts : cases) {
+    SCOPED_TRACE(pts.size());
+    VideoPackets packets{"memory://video", 0, Rational{1, 10}};
+    std::vector<size_t> keys;
+    for (size_t i = 0; i < pts.size(); ++i) {
+      auto* packet = make_key_packet(pts[i]);
+      if (i % 5) {
+        packet->flags = 0;
+      } else {
+        keys.push_back(i);
+      }
+      detail::push_packet(packets.pkts, packet);
+    }
+    EXPECT_EQ(get_keyframe_groups(packets), reference_groups(pts, keys));
+  }
+}
+
+// An H.264 access unit in Annex B: optional SPS and PPS (ids 0), then a slice
+// of `nal_type` with `slice_bytes` bytes of slice data.
+std::vector<uint8_t>
+h264_annex_b(bool parameter_sets, int nal_type, size_t slice_bytes) {
+  std::vector<uint8_t> ret;
+  if (parameter_sets) {
+    // SPS: profile_idc, constraint flags, level_idc, then seq_parameter_set_id
+    // 0 (ue "1"). PPS: pic_parameter_set_id 0 and seq_parameter_set_id 0.
+    ret.insert(ret.end(), {0, 0, 0, 1, 0x67, 0x64, 0x00, 0x1e, 0x80});
+    ret.insert(ret.end(), {0, 0, 0, 1, 0x68, 0xc0});
+  }
+  ret.insert(ret.end(), {0, 0, 1, static_cast<uint8_t>(0x60 | nal_type), 0x80});
+  ret.insert(ret.end(), slice_bytes, 0x55);
+  return ret;
+}
+
+TEST(PacketsTest, H264AnnexBGroupsStartAtIdrsWithAllParameterSets) {
+  auto* parameters = avcodec_parameters_alloc();
+  ASSERT_NE(parameters, nullptr);
+  parameters->codec_id = AV_CODEC_ID_H264;
+  VideoPackets packets{
+      "memory://h264",
+      0,
+      detail::make_codec<MediaType::Video>(
+          parameters, Rational{1, 10}, Rational{10, 1})};
+  avcodec_parameters_free(&parameters);
+  // IDR with parameter sets; P; key IDR without parameter sets (its slices
+  // refer to the in-band ones, so it cannot start a group); P; key IDR with
+  // parameter sets.
+  const std::vector<std::vector<uint8_t>> units{
+      h264_annex_b(true, 5, 4096),
+      h264_annex_b(false, 1, 4096),
+      h264_annex_b(false, 5, 4096),
+      h264_annex_b(false, 1, 4096),
+      h264_annex_b(true, 5, 4096),
+  };
+  for (size_t i = 0; i < units.size(); ++i) {
+    auto* packet = make_key_packet(static_cast<int64_t>(i));
+    ASSERT_GE(av_new_packet(packet, static_cast<int>(units[i].size())), 0);
+    std::memcpy(packet->data, units[i].data(), units[i].size());
+    packet->pts = packet->dts = static_cast<int64_t>(i);
+    packet->flags = units[i][4] == 0x67 || i == 2 ? AV_PKT_FLAG_KEY : 0;
+    detail::push_packet(packets.pkts, packet);
+  }
+  const std::vector<std::tuple<size_t, size_t, size_t>> expected{
+      {0, 4, 0}, {4, 5, 0}};
+  EXPECT_EQ(get_keyframe_groups(packets), expected);
+}
+
 TEST(PacketsTest, CopyFailureReleasesPreviouslyClonedPackets) {
   uint8_t invalid_data = 0;
   PacketSeries source;

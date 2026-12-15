@@ -113,6 +113,7 @@ void ContainerAccess::push_packet(PacketSeries& series, AVPacket* packet) {
     SPDL_FAIL_INTERNAL("Packet is NULL.");
   }
   register_container_ops();
+  series.reset_cache();
   series.container_.push_back(packet);
 }
 
