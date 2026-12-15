@@ -17,6 +17,7 @@ import threading
 import time
 import unittest
 import weakref
+from collections.abc import Sequence
 from functools import partial
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
@@ -103,9 +104,9 @@ class _BackendStub(_PoolBackend):
 
 
 class _StubWorkerProcessBackend(_ProcessBackend):
-    """The process backend, with stub workers registered in place of processes."""
+    """The process backend, registering the given workers in place of processes."""
 
-    def __init__(self, workers: list[_WorkerStub]) -> None:
+    def __init__(self, workers: Sequence[_Worker]) -> None:
         super().__init__(mp.get_context("spawn"))
         self.workers = workers
         self.spawned = 0
@@ -1029,6 +1030,20 @@ class PoolCleanupTest(unittest.TestCase):
             stop.join()
         self.assertEqual(most_at_once[0], 1)
 
+    def test_a_pool_retires_a_worker_whose_stop_already_ran(self) -> None:
+        """Catches a pool that cannot retire a worker whose stop already ran."""
+        ctx = mp.get_context("spawn")
+        # Two workers, so the pool stops them on its threads, as in the interrupted case.
+        workers = [_ProcessWorker(ctx.Process(target=int)) for _ in range(2)]
+        # Stands in for a stop that finished on a pool thread after an interrupt
+        # hid its outcome.
+        workers[0].stop()
+        pool = _pool(_StubWorkerProcessBackend(workers), len(workers))
+        pool.shutdown()
+        self.assertEqual(pool._workers, [])
+        self.assertTrue(pool._retired)
+        self.assertEqual(get_pending_pipeline_pool_cleanup_count(), 0)
+
     def test_a_one_worker_process_pool_stops_it_in_the_calling_thread(self) -> None:
         """Catches a pool that starts a stop thread for a single process worker."""
         worker = _WorkerStub()
@@ -1166,6 +1181,26 @@ class WorkerRetirementTest(unittest.TestCase):
         self.assertEqual(proc.join.call_count, 3)
         proc.terminate.assert_called_once_with()
         proc.kill.assert_called_once_with()
+
+    def test_a_stopped_process_worker_is_not_joined_again(self) -> None:
+        """Catches a failed stop not retried, or a successful stop that repeats."""
+        proc = MagicMock(pid=1, exitcode=None)
+        worker = _ProcessWorker(proc)
+        with self.assertRaises(TimeoutError):
+            worker.stop()
+        proc.exitcode = 0
+        worker.stop()
+        self.assertEqual(proc.join.call_count, 4)
+        worker.stop()
+        self.assertEqual(proc.join.call_count, 4)
+        proc.terminate.assert_called_once_with()
+        proc.kill.assert_called_once_with()
+
+    def test_a_never_started_process_worker_can_be_stopped_again(self) -> None:
+        """Catches a second stop of a never-started process worker that raises."""
+        worker = _ProcessWorker(mp.get_context("spawn").Process(target=int))
+        worker.stop()
+        worker.stop()
 
     def test_live_interpreter_is_not_closed(self) -> None:
         """A live interpreter thread prevents close and reports an incomplete retirement."""
