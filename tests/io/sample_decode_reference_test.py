@@ -147,6 +147,8 @@ class TestSampleDecodeGroups(unittest.TestCase):
             "around_keyframes": [i for k in keyframes for i in range(k - 3, k + 2)],
             "after_keyframes": [i for k in keyframes for i in (k, k + 1)],
             "sparse": [7, 100, len(full) - 2],
+            # Dense: decoded in one pass rather than group by group.
+            "every_other": list(range(0, len(full), 2)),
         }
         for threads in (1, 2, 4, 0):
             config = spdl.io.decode_config(decoder_options={"threads": str(threads)})

@@ -8,13 +8,16 @@
 
 #include <libspdl/ffmpeg/decoder.h>
 
+#include <libspdl/core/rational_utils.h>
 #include <libspdl/ffmpeg/packet_utils.h>
 
 #include "libspdl/core/detail/format.h"
+#include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/decoder.h"
 #include "libspdl/ffmpeg/detail/direct_conversion.h"
 #include "libspdl/ffmpeg/detail/filter_graph.h"
 #include "libspdl/ffmpeg/detail/logging.h"
+#include "libspdl/ffmpeg/detail/rational.h"
 
 #include <algorithm>
 #include <atomic>
@@ -134,6 +137,15 @@ int get_num_threads(const std::optional<DecodeConfig>& cfg) {
   return (std::max)(num_threads, 1);
 }
 
+// The decoder threads of each of `num_workers` group workers. The groups are
+// often unequal (e.g. 250 and 50 frames), so an equal share would leave the
+// threads of the shorter groups idle: each worker gets twice its share, up to
+// all the threads.
+int threads_per_worker(int num_threads, size_t num_workers) {
+  const auto workers = static_cast<int>(num_workers);
+  return (std::min)(num_threads, (2 * num_threads + workers - 1) / workers);
+}
+
 std::optional<DecodeConfig> with_threads(
     const std::optional<DecodeConfig>& cfg,
     int num_threads) {
@@ -223,10 +235,10 @@ std::vector<VideoFramesPtr> decode_all_groups(
         errors,
         next);
   } else {
-    // The threads are shared among the workers; each decoder uses its share
-    // for frame threading.
+    // The threads are shared among the workers; each decoder uses up to twice
+    // its share for frame threading (see `threads_per_worker`).
     const auto worker_cfg =
-        with_threads(cfg, num_threads / static_cast<int>(num_workers));
+        with_threads(cfg, threads_per_worker(num_threads, num_workers));
     std::vector<std::thread> workers;
     workers.reserve(num_workers);
     try {
@@ -262,6 +274,57 @@ std::vector<VideoFramesPtr> decode_all_groups(
     }
   }
   return results;
+}
+
+// Whether decoding the groups costs less than decoding up to the last
+// selected frame in one pass. Each group decodes up to its last selected
+// frame, and each group after the first also costs about as many frames as
+// the decoder threads, which go idle while a decoder drains at the end of a
+// group and fills again at the start of the next.
+// The frames before the time window, which one pass decodes too (and which
+// the indices of the first group count, see `extract_packets_at_indices`).
+size_t count_before_window(const VideoPackets& packets) {
+  if (!packets.timestamp) {
+    return 0;
+  }
+  const auto start = detail::to_av(std::get<0>(*packets.timestamp));
+  size_t ret = 0;
+  for (const auto* packet : detail::get_packets(packets.pkts)) {
+    const auto pts = to_rational(packet->pts, packets.time_base);
+    if (av_cmp_q(detail::to_av(pts), start) < 0) {
+      ++ret;
+    }
+  }
+  return ret;
+}
+
+bool saves_decoding(
+    const VideoPackets& packets,
+    const std::vector<Group>& groups,
+    const std::vector<size_t>& indices,
+    int num_threads) {
+  const auto one_pass = count_before_window(packets) + indices.back() + 1;
+  // Fewer frames: the frames each group decodes, plus, for each group after
+  // the first, as many frames as the decoder threads (the drain and fill).
+  size_t num_split = (groups.size() - 1) * static_cast<size_t>(num_threads);
+  // Or faster in parallel: the decoding time in frames per thread, where a
+  // decoder with `t` frame threads decodes `n` frames in about `(n + t) / t`,
+  // and the workers share the threads (see `threads_per_worker`).
+  const auto threads = static_cast<double>(num_threads);
+  const auto per_worker = static_cast<double>(threads_per_worker(
+      num_threads,
+      (std::min)(groups.size(), static_cast<size_t>(num_threads))));
+  double total = 0, longest = 0;
+  for (const auto& [split, local] : groups) {
+    const auto n = *std::max_element(local.begin(), local.end()) + 1;
+    num_split += n;
+    total += static_cast<double>(n) + per_worker;
+    longest =
+        (std::max)(longest, (static_cast<double>(n) + per_worker) / per_worker);
+  }
+  return num_split < one_pass ||
+      (std::max)(longest, total / threads) <
+      (static_cast<double>(one_pass) + threads) / threads;
 }
 
 // Pass the frames of the groups, in order, through one filter graph.
@@ -303,6 +366,13 @@ VideoFramesPtr decode_frames_at(
   std::sort(unique.begin(), unique.end());
   unique.erase(std::unique(unique.begin(), unique.end()), unique.end());
   auto split = extract_packets_at_indices(packets, unique, h264_idr_split);
+  if (h264_idr_split && split.size() > 1 &&
+      !saves_decoding(*packets, split, unique, get_num_threads(cfg))) {
+    // The groups would cost about as much as one pass (e.g. a dense
+    // selection): decode in one pass.
+    split.clear();
+    split.emplace_back(std::make_unique<VideoPackets>(*packets), unique);
+  }
   // Without the IDR split (the original grouping), the groups are decoded as
   // originally: one after another, each by a new decoder. A reset decoder can
   // output the leading pictures of an HEVC CRA keyframe that a new decoder
