@@ -840,7 +840,9 @@ class _Worker:
 
         Called after a ``_POOL_SHUTDOWN`` marker has been broadcast. A normal
         return is positive proof that the backend has retired the worker, not
-        merely that a shutdown request was issued.
+        merely that a shutdown request was issued. Once a call has returned
+        normally, later calls return at once: a retry can reach a worker whose
+        earlier stop succeeded but was never reported.
         """
         raise NotImplementedError
 
@@ -921,12 +923,18 @@ class _ProcessWorker(_Worker):
         # Stops run on other threads; one an interrupt left running must finish before a
         # retry joins or signals the same process.
         self._stop_lock = threading.Lock()
+        # Set once a stop succeeds. A stop can finish after an interrupt hid its outcome
+        # from the pool, which then stops the worker again; that stop returns at once.
+        self._stopped = False
 
     def stop(self) -> None:
         with self._stop_lock:
+            if self._stopped:
+                return
             p = self._proc
             if p.pid is None:
                 p.close()
+                self._stopped = True
                 return
             p.join(3)
             if p.exitcode is None:
@@ -939,6 +947,7 @@ class _ProcessWorker(_Worker):
                 raise TimeoutError("Execution-region process survived kill/join")
             # Named spawn synchronization stays owned until the child is reaped.
             p._spdl_spawn_args = None
+            self._stopped = True
 
 
 class _ProcessBackend(_PoolBackend):
@@ -991,10 +1000,10 @@ class _ProcessBackend(_PoolBackend):
         worker still gets the same wait before it is terminated. Every stop the pool
         tracks returns before anything is yielded, even when this thread is
         interrupted; one whose thread an interrupt left untracked can still be running,
-        and the worker's stop lock orders a retry after it. A ``BaseException`` that is
-        not an ``Exception`` propagates once every outcome has been yielded. At
-        interpreter exit, when no thread can be started, the workers are stopped one
-        after another.
+        and the worker's stop lock orders a retry after it, which then returns at once
+        if that stop succeeded. A ``BaseException`` that is not an ``Exception``
+        propagates once every outcome has been yielded. At interpreter exit, when no
+        thread can be started, the workers are stopped one after another.
         """
         if len(workers) <= 1:
             yield from super().stop_workers(workers)
