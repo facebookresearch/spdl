@@ -29,6 +29,7 @@
 #include <thread>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 extern "C" {
 #include <libavutil/frame.h>
@@ -312,6 +313,18 @@ struct DirectConverter::Impl {
     }
   }
 
+  // Convert a frame into `dst`, on the worker if any.
+  void
+  convert(const Kernel* kernel, const AVFrame* frame, uint8_t* dst, int align) {
+    if (worker) {
+      worker->submit(frame, kernel, dst, format, align);
+    } else {
+      detail::convert(
+          kernel, frame, dst, format, frame->width, frame->height, align);
+    }
+    ++num_direct;
+  }
+
   // The kernel of the frame's kind, or nullptr if it takes the filter graph.
   const Kernel* get_kernel(const AVFrame* frame) {
     const auto kind = get_kind(frame);
@@ -367,22 +380,39 @@ void DirectConverter::write(const AVFrame* frame, VideoBufferWriter& writer) {
         frame->pts,
         frame->metadata,
         align);
-    if (impl_->worker) {
-      impl_->worker->submit(frame, kernel, dst, impl_->format, align);
-    } else {
-      convert(
-          kernel,
-          frame,
-          dst,
-          impl_->format,
-          frame->width,
-          frame->height,
-          align);
-    }
-    ++impl_->num_direct;
+    impl_->convert(kernel, frame, dst, align);
   } else {
     impl_->filter(frame, writer);
   }
+}
+
+void DirectConverter::write(
+    const AVFrame* frame,
+    VideoSlotWriter& writer,
+    size_t k) {
+  if (const auto* kernel = impl_->get_kernel(frame)) {
+    int align = 1;
+    auto* dst = writer.slot(
+        k,
+        impl_->format,
+        frame->width,
+        frame->height,
+        frame->pts,
+        frame->metadata,
+        align);
+    impl_->convert(kernel, frame, dst, align);
+    return;
+  }
+  std::vector<AVFramePtr> outs;
+  for (auto&& out : impl_->graph.filter(const_cast<AVFrame*>(frame))) {
+    outs.push_back(std::move(out));
+  }
+  if (outs.size() != 1) {
+    SPDL_FAIL_INTERNAL(
+        detail::format(
+            "The pixel format conversion output {} frames.", outs.size()));
+  }
+  writer.write(k, outs[0].get());
 }
 
 void DirectConverter::flush(VideoBufferWriter& writer) {

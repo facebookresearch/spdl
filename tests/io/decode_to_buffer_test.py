@@ -9,10 +9,11 @@ the frames and converting them, with any number of decoder threads."""
 
 import unittest
 from typing import Any
+from unittest import mock
 
 import spdl.io
 from parameterized import parameterized
-from spdl.io import _core, _fuse
+from spdl.io import _core, _fuse, _sampling
 from spdl.io.lib import _libspdl
 
 from ..fixture import assert_rgb_close, FFMPEG_CLI, get_sample, SrcInfo
@@ -168,6 +169,105 @@ class TestDecodeToBuffer(unittest.TestCase):
         self.assert_same(buffer, ref)
         self.assertEqual(list(pts), list(ref.metadata.pts))
 
+    @parameterized.expand(
+        [
+            (c, f)
+            for c in _CLIPS
+            for f in _FILTERS
+            if not (c in ("10bit", "444") and f == "native")
+        ]
+        + [("8bit", "fps")]
+    )
+    def test_sampled_same_as_convert_frames(self, clip: str, filter_name: str) -> None:
+        """Decoding selected frames into the buffer (repeated, reordered by
+        overlapping clips, or by time) gives the buffer of converting the
+        selected frames, with any number of decoder threads, with one pass or
+        several groups."""
+        path = _sample(clip)
+        desc = (
+            "fps=5,format=pix_fmts=rgb24"
+            if filter_name == "fps"
+            else _FILTERS[filter_name]
+        )
+        configs: list[Any] = [
+            [0, 5, 5, 17, 29],
+            [0, 1, 2, 12, 13, 25],
+            spdl.io.TimestampSampling([0.1, 0.5, 0.9]),
+            spdl.io.ClipSampling(4, 12, policy="regular"),
+        ]
+        if filter_name == "fps":
+            configs = [[0, 5, 17, 29]]
+        for threads in (1, 2, 0):
+            for config in configs:
+                with self.subTest(threads=threads, config=config):
+                    packets = spdl.io.demux_video(path)
+                    codec = packets.codec
+                    assert codec is not None
+                    graph = (
+                        None
+                        if desc is None
+                        else _core._resolve_filter_graph(desc, codec)
+                    )
+                    indices = _sampling._resolve_sampling(packets, config)
+                    kwargs: dict[str, Any] = {
+                        "decode_config": _config(threads),
+                        "filter_desc": graph,
+                    }
+                    frames = _libspdl._decode_frames_at(
+                        packets.clone(), indices, **kwargs
+                    )
+                    ref = spdl.io.convert_frames(frames)
+                    buffer = _libspdl._decode_frames_at_to_buffer(
+                        packets, indices, **kwargs
+                    )
+                    self.assert_same(buffer, ref)
+
+    def test_sampled_fused(self) -> None:
+        """A fused `sample_decode_video` and batch conversion decodes into the
+        buffer, with the eager result: the same data, and one metadata entry
+        per frame."""
+        path = _sample("8bit")
+        configs: list[Any] = [
+            spdl.io.ClipSampling(4, 12, policy="regular"),
+            spdl.io.IndexSampling([0, 3, 3, 9], frame_rate=12),
+        ]
+        for config in configs:
+
+            def run(src: str, config: Any = config) -> spdl.io.CPUBuffer:
+                frames = spdl.io.sample_decode_video(
+                    spdl.io.demux_video(src), sampling_config=config
+                )
+                return spdl.io.convert_frames(frames)
+
+            ref = run(path)
+            fused = spdl.io.fuse(run)
+            merged: list[str] = []
+            original = _fuse._decode_to_buffer
+
+            def merge(
+                *args: Any, original: Any = original, merged: list[str] = merged
+            ) -> Any:
+                ret = original(*args)
+                merged.extend(op for op, *_ in ret)
+                return ret
+
+            with (
+                self.subTest(config=config),
+                mock.patch.object(_fuse, "_decode_to_buffer", merge),
+            ):
+                for _ in range(3):
+                    buffer = fused(path)
+                    assert_rgb_close(spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref))
+                    # One entry per frame (batch metadata).
+                    metadata: Any = buffer.metadata
+                    ref_metadata: Any = ref.metadata
+                    self.assertEqual(
+                        [(m.pts, m.time_base) for m in metadata],
+                        [(m.pts, m.time_base) for m in ref_metadata],
+                    )
+            self.assertIn("sample_decode", merged)
+            self.assertNotIn("convert", merged)
+
     def test_merge(self) -> None:
         """Only a video decoding whose frames have no other use is merged with
         their conversion."""
@@ -190,6 +290,43 @@ class TestDecodeToBuffer(unittest.TestCase):
                 )
             ],
         )
+        sampled = ("sample_decode", {"src": 0, "outs": [1, 2]}, [0], [1, 2])
+        batch: Any = (
+            "convert",
+            {
+                "media": "image",
+                "srcs": [1, 2],
+                "out": 3,
+                "batch": True,
+                "storage": None,
+            },
+            [1, 2],
+            [3],
+        )
+        self.assertEqual(
+            _fuse._decode_to_buffer([sampled, batch], {1, 2}),
+            [
+                (
+                    "sample_decode",
+                    {"src": 0, "outs": [3], "to_buffer": True, "num_frames": 2},
+                    [0],
+                    [3],
+                )
+            ],
+        )
+        # Not all the frames, or not in order.
+        for srcs in ([1], [2, 1]):
+            partial = (
+                "convert",
+                {**batch[1], "srcs": srcs},
+                srcs,
+                [3],
+            )
+            with self.subTest(srcs=srcs):
+                self.assertEqual(
+                    _fuse._decode_to_buffer([sampled, partial], {1, 2}),
+                    [sampled, partial],
+                )
         query = ("query", {"src": 1, "out": 3}, [1], [3])
         for ops, dead in (
             ([decode, convert], set()),  # The frames are used later.

@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -67,6 +68,47 @@ class VideoBufferWriter {
 
   // The frames written, as `convert_frames` returns them for one
   // `VideoFrames` of `time_base`.
+  CPUBufferPtr finish(Rational time_base);
+};
+
+// Writes decoded video frames into given places of one buffer of a known
+// number of frames, from any thread. The result is the same as
+// `convert_frames` of a `VideoFrames` holding the frames in the order of the
+// places.
+class VideoSlotWriter {
+  size_t num_frames_;
+  std::mutex mutex_;
+  CPUBufferPtr buf_;
+  size_t frame_bytes_ = 0;
+  int format_ = -1;
+  int width_ = 0;
+  int height_ = 0;
+  int align_ = 1;
+  std::vector<int64_t> pts_;
+  std::vector<bool> written_;
+  std::vector<std::pair<std::string, std::string>> tags_;
+
+ public:
+  explicit VideoSlotWriter(size_t num_frames);
+
+  // The place of the `k`-th frame, of the given format, size, timestamp and
+  // tags, for the caller to fill, with the row alignment of the buffer.
+  uint8_t* slot(
+      size_t k,
+      int format,
+      int width,
+      int height,
+      int64_t pts,
+      const AVDictionary* metadata,
+      int& align);
+
+  // Copy `frame` into the `k`-th place.
+  void write(size_t k, const AVFrame* frame);
+
+  // Copy the `from`-th frame into the `to`-th place.
+  void copy(size_t from, size_t to);
+
+  // All the places must be written.
   CPUBufferPtr finish(Rational time_base);
 };
 

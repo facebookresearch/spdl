@@ -1409,39 +1409,60 @@ _Op = tuple[str, dict[str, Any], list[int], list[int]]
 
 
 def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
-    """Merge the decoding of video and the conversion of its frames, when
-    nothing else uses the frames: the frames are then written into the buffer
-    as they are decoded (`decode_packets_to_buffer`), which saves keeping them
-    and copying them afterwards.
+    """Merge the decoding of video (all frames, or the selected ones) and the
+    conversion of its frames, when nothing else uses the frames: the frames
+    are then written into the buffer as they are decoded
+    (`decode_packets_to_buffer`, `decode_frames_at_to_buffer`), which saves
+    keeping them and copying them afterwards. The frames of sample decoding
+    merge when one batch conversion converts all of them, in order.
 
     ``dead``: the registers that no operation after ``ops`` uses."""
     uses: dict[int, int] = {}
     for _, _, u, _ in ops:
         for r in u:
             uses[r] = uses.get(r, 0) + 1
-    decoded = {
-        kwargs["out"]
-        for op, kwargs, _, _ in ops
-        if op == "decode" and kwargs["media"] == "video"
-    }
-    merged: dict[int, int] = {}  # The frames register to the buffer register.
+    # The frames registers of each decoding, as a batch conversion takes them.
+    decoded: dict[tuple[int, ...], bool] = {}
     for op, kwargs, _, _ in ops:
+        if op == "decode" and kwargs["media"] == "video":
+            decoded[(kwargs["out"],)] = False
+        elif op == "sample_decode":
+            decoded[tuple(kwargs["outs"])] = True
+    # The frames registers to the buffer register.
+    merged: dict[tuple[int, ...], int] = {}
+    for op, kwargs, _, _ in ops:
+        srcs = tuple(kwargs.get("srcs", ()))
         if (
             op == "convert"
-            and kwargs["srcs"][0] in decoded
-            and kwargs["media"] == "video"
-            and not kwargs["batch"]
+            and srcs in decoded
+            and kwargs["batch"] == decoded[srcs]
+            and kwargs["media"] == ("image" if decoded[srcs] else "video")
             and kwargs["storage"] is None
-            and (src := kwargs["srcs"][0]) in dead
-            and uses.get(src) == 1
+            and all(src in dead and uses.get(src) == 1 for src in srcs)
         ):
-            merged[src] = kwargs["out"]
+            merged[srcs] = kwargs["out"]
     ret: list[_Op] = []
     for op, kwargs, u, d in ops:
-        if op == "decode" and kwargs["out"] in merged:
-            out = merged[kwargs["out"]]
+        if op == "decode" and (kwargs["out"],) in merged:
+            out = merged[(kwargs["out"],)]
             ret.append((op, {**kwargs, "out": out, "to_buffer": True}, u, [out]))
-        elif not (op == "convert" and kwargs["srcs"][0] in merged):
+        elif op == "sample_decode" and tuple(kwargs["outs"]) in merged:
+            outs = kwargs["outs"]
+            out = merged[tuple(outs)]
+            ret.append(
+                (
+                    op,
+                    {
+                        **kwargs,
+                        "outs": [out],
+                        "to_buffer": True,
+                        "num_frames": len(outs),
+                    },
+                    u,
+                    [out],
+                )
+            )
+        elif not (op == "convert" and tuple(kwargs["srcs"]) in merged):
             ret.append((op, kwargs, u, d))
     return ret
 

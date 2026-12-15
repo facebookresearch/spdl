@@ -148,6 +148,10 @@ struct SampleDecodeOp {
   std::optional<std::string> filter_desc;
   std::optional<DecodeConfig> decode_config;
   bool optimized;
+  // Output the buffer of the frames, as `ConvertOp` of the frames does (batch
+  // conversion): `outs` is the buffer, of `num_frames` frames.
+  bool to_buffer = false;
+  size_t num_frames = 0;
 };
 
 struct ConvertOp {
@@ -368,10 +372,46 @@ void execute(Registers& regs, const DecodeOp& op) {
 }
 
 // Mirrors `spdl.io._composite.sample_decode_video`.
+// One metadata entry per frame, as `convert_frames` of the frames one by one
+// gives.
+void split_metadata(CPUBuffer& buffer) {
+  const auto metadata = buffer.metadata.at(0);
+  buffer.metadata.clear();
+  for (const auto pts : metadata->pts) {
+    buffer.metadata.push_back(
+        std::make_shared<FramesMetadata>(FramesMetadata{
+            .pts = {pts},
+            .time_base = metadata->time_base,
+            .tags = metadata->tags}));
+  }
+  buffer.batch_metadata = true;
+}
+
+void check_num_frames(size_t expected, size_t num_frames) {
+  if (num_frames != expected) {
+    throw std::runtime_error(
+        core::detail::format(
+            "Expected {} frames but decoded {}.", expected, num_frames));
+  }
+}
+
 void execute(Registers& regs, const SampleDecodeOp& op) {
   const auto& packets = get<VideoPacketsPtr>(regs, op.src);
   if (!packets->codec) {
     throw std::runtime_error("Packets does not have codec info.");
+  }
+  if (op.to_buffer) {
+    auto buffer = decode_frames_at_to_buffer(
+        packets,
+        resolve_sampling(*packets, op.spec),
+        op.decode_config,
+        get_filter_graph(*packets->codec, op.filter_desc),
+        op.optimized,
+        op.optimized);
+    check_num_frames(op.num_frames, buffer->shape.at(0));
+    split_metadata(*buffer);
+    regs.at(op.outs.at(0)) = std::move(buffer);
+    return;
   }
   auto frames = decode_frames_at(
       packets,
@@ -380,13 +420,7 @@ void execute(Registers& regs, const SampleDecodeOp& op) {
       get_filter_graph(*packets->codec, op.filter_desc),
       op.optimized,
       op.optimized);
-  if (static_cast<size_t>(frames->get_num_frames()) != op.outs.size()) {
-    throw std::runtime_error(
-        core::detail::format(
-            "Expected {} frames but decoded {}.",
-            op.outs.size(),
-            frames->get_num_frames()));
-  }
+  check_num_frames(op.outs.size(), frames->get_num_frames());
   for (size_t i = 0; i < op.outs.size(); ++i) {
     regs.at(op.outs[i]) = frames->slice(static_cast<int64_t>(i));
   }
@@ -1055,11 +1089,13 @@ class FusedPlan {
       std::optional<double> end,
       const std::optional<std::string>& filter_desc,
       const std::optional<DecodeConfig>& decode_config,
-      bool optimized) {
+      bool optimized,
+      bool to_buffer,
+      size_t num_frames) {
     check(src);
     check(outs);
-    if (outs.empty()) {
-      throw std::invalid_argument("Sample decoding needs an output.");
+    if (outs.empty() || (to_buffer && (outs.size() != 1 || !num_frames))) {
+      throw std::invalid_argument("Invalid outputs for sample decoding.");
     }
     ops_.emplace_back(
         SampleDecodeOp{
@@ -1076,7 +1112,9 @@ class FusedPlan {
                 end),
             .filter_desc = filter_desc,
             .decode_config = decode_config,
-            .optimized = optimized});
+            .optimized = optimized,
+            .to_buffer = to_buffer,
+            .num_frames = num_frames});
   }
 
   void add_convert(
@@ -1467,7 +1505,9 @@ void register_fused(nb::module_& m) {
           nb::arg("end") = nb::none(),
           nb::arg("filter_desc") = nb::none(),
           nb::arg("decode_config") = nb::none(),
-          nb::arg("optimized") = true)
+          nb::arg("optimized") = true,
+          nb::arg("to_buffer") = false,
+          nb::arg("num_frames") = 0)
       .def(
           "add_convert",
           &FusedPlan::add_convert,

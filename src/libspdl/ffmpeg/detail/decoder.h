@@ -66,6 +66,18 @@ class DecoderImpl {
       PacketsPtr<media> packets,
       const std::vector<int64_t>& frame_indices)
     requires VideoMedia<media>;
+  void decode_packets(
+      PacketsPtr<media> packets,
+      const std::vector<int64_t>& frame_indices,
+      const std::function<void(const AVFrame*)>& sink)
+    requires VideoMedia<media>;
+  // Pass the selected frames, filtered, to `sink` (`AVFramePtr`).
+  template <typename Sink>
+  void decode_selected(
+      PacketsPtr<media> packets,
+      const std::vector<int64_t>& frame_indices,
+      Sink&& sink)
+    requires VideoMedia<media>;
   CPUBufferPtr decode_packets_to_buffer(
       PacketsPtr<media> packets,
       int num_frames)

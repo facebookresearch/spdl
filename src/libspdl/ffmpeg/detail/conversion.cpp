@@ -585,6 +585,117 @@ AVBufferRef* create_reference_buffer(uint8_t* data, int size) {
 }
 } // namespace
 
+////////////////////////////////////////////////////////////////////////////////
+// VideoSlotWriter
+////////////////////////////////////////////////////////////////////////////////
+VideoSlotWriter::VideoSlotWriter(size_t num_frames)
+    : num_frames_(num_frames), pts_(num_frames), written_(num_frames) {
+  if (!num_frames) {
+    SPDL_FAIL("No frame to convert to buffer.");
+  }
+}
+
+uint8_t* VideoSlotWriter::slot(
+    size_t k,
+    int format,
+    int width,
+    int height,
+    int64_t pts,
+    const AVDictionary* metadata,
+    int& align) {
+  std::lock_guard lock{mutex_};
+  if (k >= num_frames_) {
+    SPDL_FAIL_INTERNAL(detail::format("Invalid frame place: {}.", k));
+  }
+  if (!buf_) {
+    if (static_cast<AVPixelFormat>(format) == AV_PIX_FMT_CUDA) {
+      SPDL_FAIL_INTERNAL("FFmpeg-native CUDA frames are not supported.");
+    }
+    const auto layout = get_frame_layout(
+        static_cast<AVPixelFormat>(format),
+        static_cast<size_t>(width),
+        static_cast<size_t>(height));
+    std::vector<size_t> shape{num_frames_};
+    shape.insert(shape.end(), layout.shape.begin(), layout.shape.end());
+    buf_ = cpu_buffer(shape, ElemClass::UInt, layout.depth);
+    frame_bytes_ = layout.bytes();
+    align_ = layout.depth;
+    format_ = format;
+    width_ = width;
+    height_ = height;
+  } else if (height != height_ || width != width_) {
+    SPDL_FAIL(
+        detail::format(
+            "Cannot convert the frames as the frames do not have the same size. "
+            "Reference WxH = {}x{}, found {}x{}.",
+            width_,
+            height_,
+            width,
+            height));
+  } else if (format != format_) {
+    SPDL_FAIL(
+        "Cannot convert the frames as the frames do not have the same pixel format.");
+  }
+  // The tags of the first frame, as `convert_frames` gives, whichever worker
+  // writes first.
+  if (k == 0 && av_dict_count(metadata) > 0) {
+    for (const AVDictionaryEntry* tag =
+             av_dict_get(metadata, "", nullptr, AV_DICT_IGNORE_SUFFIX);
+         tag != nullptr;
+         tag = av_dict_get(metadata, "", tag, AV_DICT_IGNORE_SUFFIX)) {
+      tags_.emplace_back(tag->key, tag->value);
+    }
+  }
+  pts_[k] = pts;
+  written_[k] = true;
+  align = align_;
+  return static_cast<uint8_t*>(buf_->data()) + k * frame_bytes_;
+}
+
+void VideoSlotWriter::write(size_t k, const AVFrame* frame) {
+  int align = 1;
+  auto* dst = slot(
+      k,
+      frame->format,
+      frame->width,
+      frame->height,
+      frame->pts,
+      frame->metadata,
+      align);
+  copy_frame(frame, dst, get_frame_layout(frame));
+}
+
+void VideoSlotWriter::copy(size_t from, size_t to) {
+  std::lock_guard lock{mutex_};
+  if (from >= num_frames_ || to >= num_frames_ || !written_[from]) {
+    SPDL_FAIL_INTERNAL("Invalid frame places to copy.");
+  }
+  auto* data = static_cast<uint8_t*>(buf_->data());
+  std::memcpy(
+      data + to * frame_bytes_, data + from * frame_bytes_, frame_bytes_);
+  pts_[to] = pts_[from];
+  written_[to] = true;
+}
+
+CPUBufferPtr VideoSlotWriter::finish(Rational time_base) {
+  std::lock_guard lock{mutex_};
+  for (size_t k = 0; k < num_frames_; ++k) {
+    if (!written_[k]) {
+      SPDL_FAIL(
+          detail::format(
+              "Decoded only some of the {} selected frames.", num_frames_));
+    }
+  }
+  auto ret = std::move(buf_);
+  ret->metadata.push_back(
+      std::make_shared<FramesMetadata>(FramesMetadata{
+          .pts = std::move(pts_),
+          .time_base = time_base,
+          .tags = std::move(tags_)}));
+  ret->batch_metadata = false;
+  return ret;
+}
+
 } // namespace detail
 
 ////////////////////////////////////////////////////////////////////////////////

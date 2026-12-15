@@ -9,10 +9,12 @@
 #include <libspdl/ffmpeg/decoder.h>
 
 #include <libspdl/core/rational_utils.h>
+#include <libspdl/ffmpeg/conversion.h>
 #include <libspdl/ffmpeg/packet_utils.h>
 
 #include "libspdl/core/detail/format.h"
 #include "libspdl/ffmpeg/detail/containers.h"
+#include "libspdl/ffmpeg/detail/conversion.h"
 #include "libspdl/ffmpeg/detail/decoder.h"
 #include "libspdl/ffmpeg/detail/direct_conversion.h"
 #include "libspdl/ffmpeg/detail/filter_graph.h"
@@ -27,6 +29,7 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <utility>
 
 extern "C" {
 #include <libavutil/cpu.h>
@@ -77,6 +80,16 @@ FramesPtr<media> Decoder<media>::decode_packets(
   requires VideoMedia<media>
 {
   return pImpl_->decode_packets(std::move(packets), frame_indices);
+}
+
+template <MediaType media>
+void Decoder<media>::decode_packets(
+    PacketsPtr<media> packets,
+    const std::vector<int64_t>& frame_indices,
+    const std::function<void(const AVFrame*)>& sink)
+  requires VideoMedia<media>
+{
+  pImpl_->decode_packets(std::move(packets), frame_indices, sink);
 }
 
 template <MediaType media>
@@ -174,20 +187,21 @@ decode_group(Decoder<MediaType::Video>& decoder, Group& group, bool selected) {
   return frames->slice(std::vector<int64_t>(indices.begin(), indices.end()));
 }
 
-// Decode the groups `next` hands out with one decoder, reset between them
-// when `reuse`, else created for each group.
+// Call `fn(decoder, g, w)` for the groups `next` hands out, with one decoder,
+// reset between them when `reuse`, else created for each group. `w` is the
+// worker.
+template <typename Fn>
 void decode_groups(
     const Codec<MediaType::Video>& codec,
     const std::optional<DecodeConfig>& cfg,
     const std::optional<std::string>& filter_desc,
-    bool selected,
     bool reuse,
-    std::vector<Group>& groups,
-    std::vector<VideoFramesPtr>& results,
+    size_t worker,
     std::vector<std::exception_ptr>& errors,
-    std::atomic<size_t>& next) {
+    std::atomic<size_t>& next,
+    const Fn& fn) {
   std::unique_ptr<Decoder<MediaType::Video>> decoder;
-  for (size_t g = next++; g < groups.size(); g = next++) {
+  for (size_t g = next++; g < errors.size(); g = next++) {
     try {
       if (decoder && reuse) {
         decoder->reset();
@@ -195,70 +209,60 @@ void decode_groups(
         decoder = std::make_unique<Decoder<MediaType::Video>>(
             codec, cfg, filter_desc);
       }
-      results[g] = decode_group(*decoder, groups[g], selected);
+      fn(*decoder, g, worker);
     } catch (...) {
       errors[g] = std::current_exception();
-      next = groups.size();
+      next = errors.size();
     }
   }
 }
 
-// The frames of the groups, in order. When the decoder threads (`threads` of
+// The workers that decode the groups. When the decoder threads (`threads` of
 // the decoder options; `0` for as many as the CPUs, at most 16) are more than
 // one and there are several groups, the groups are decoded in parallel, by as
 // many decoders as the threads (at most one per group), which share the
 // threads for frame threading. Otherwise, one decoder decodes the groups one
-// after another, reset between them.
-std::vector<VideoFramesPtr> decode_all_groups(
+// after another.
+size_t get_num_workers(
+    const std::optional<DecodeConfig>& cfg,
+    size_t num_groups,
+    bool reuse) {
+  return reuse
+      ? (std::min)(static_cast<size_t>(get_num_threads(cfg)), num_groups)
+      : size_t{1};
+}
+
+// Call `fn(decoder, g, w)` for each group `g`, on `num_workers` workers `w`.
+template <typename Fn>
+void for_each_group(
     const Codec<MediaType::Video>& codec,
-    std::vector<Group>& groups,
+    size_t num_groups,
+    size_t num_workers,
     const std::optional<DecodeConfig>& cfg,
     const std::optional<std::string>& filter_desc,
-    bool selected,
-    bool reuse) {
-  const int num_threads = get_num_threads(cfg);
-  const auto num_workers = reuse
-      ? (std::min)(static_cast<size_t>(num_threads), groups.size())
-      : size_t{1};
-  std::vector<VideoFramesPtr> results(groups.size());
-  std::vector<std::exception_ptr> errors(groups.size());
+    bool reuse,
+    const Fn& fn) {
+  std::vector<std::exception_ptr> errors(num_groups);
   std::atomic<size_t> next{0};
   if (num_workers <= 1) {
-    decode_groups(
-        codec,
-        cfg,
-        filter_desc,
-        selected,
-        reuse,
-        groups,
-        results,
-        errors,
-        next);
+    decode_groups(codec, cfg, filter_desc, reuse, 0, errors, next, fn);
   } else {
     // The threads are shared among the workers; each decoder uses up to twice
     // its share for frame threading (see `threads_per_worker`).
-    const auto worker_cfg =
-        with_threads(cfg, threads_per_worker(num_threads, num_workers));
+    const auto worker_cfg = with_threads(
+        cfg, threads_per_worker(get_num_threads(cfg), num_workers));
     std::vector<std::thread> workers;
     workers.reserve(num_workers);
     try {
       for (size_t w = 0; w < num_workers; ++w) {
-        workers.emplace_back([&] {
+        workers.emplace_back([&, w] {
           decode_groups(
-              codec,
-              worker_cfg,
-              filter_desc,
-              selected,
-              reuse,
-              groups,
-              results,
-              errors,
-              next);
+              codec, worker_cfg, filter_desc, reuse, w, errors, next, fn);
         });
       }
     } catch (...) {
       // The workers started use the locals: stop and join them first.
-      next = groups.size();
+      next = num_groups;
       for (auto& worker : workers) {
         worker.join();
       }
@@ -273,6 +277,27 @@ std::vector<VideoFramesPtr> decode_all_groups(
       std::rethrow_exception(error);
     }
   }
+}
+
+// The frames of the groups, in order.
+std::vector<VideoFramesPtr> decode_all_groups(
+    const Codec<MediaType::Video>& codec,
+    std::vector<Group>& groups,
+    const std::optional<DecodeConfig>& cfg,
+    const std::optional<std::string>& filter_desc,
+    bool selected,
+    bool reuse) {
+  std::vector<VideoFramesPtr> results(groups.size());
+  for_each_group(
+      codec,
+      groups.size(),
+      get_num_workers(cfg, groups.size(), reuse),
+      cfg,
+      filter_desc,
+      reuse,
+      [&](Decoder<MediaType::Video>& decoder, size_t g, size_t) {
+        results[g] = decode_group(decoder, groups[g], selected);
+      });
   return results;
 }
 
@@ -327,6 +352,32 @@ bool saves_decoding(
       (static_cast<double>(one_pass) + threads) / threads;
 }
 
+// The sorted unique indices, and the groups to decode them.
+std::pair<std::vector<size_t>, std::vector<Group>> plan_groups(
+    const VideoPacketsPtr& packets,
+    const std::vector<size_t>& indices,
+    const std::optional<DecodeConfig>& cfg,
+    bool h264_idr_split) {
+  if (!packets->codec) {
+    throw std::runtime_error("Packets does not have codec info.");
+  }
+  if (indices.empty()) {
+    throw std::invalid_argument("No frame is selected.");
+  }
+  std::vector<size_t> unique{indices};
+  std::sort(unique.begin(), unique.end());
+  unique.erase(std::unique(unique.begin(), unique.end()), unique.end());
+  auto split = extract_packets_at_indices(packets, unique, h264_idr_split);
+  if (h264_idr_split && split.size() > 1 &&
+      !saves_decoding(*packets, split, unique, get_num_threads(cfg))) {
+    // The groups would cost about as much as one pass (e.g. a dense
+    // selection): decode in one pass.
+    split.clear();
+    split.emplace_back(std::make_unique<VideoPackets>(*packets), unique);
+  }
+  return {std::move(unique), std::move(split)};
+}
+
 // Pass the frames of the groups, in order, through one filter graph.
 VideoFramesPtr filter_all(
     uint64_t id,
@@ -356,23 +407,7 @@ VideoFramesPtr decode_frames_at(
     const std::optional<std::string>& filter_desc,
     bool h264_idr_split,
     bool selected) {
-  if (!packets->codec) {
-    throw std::runtime_error("Packets does not have codec info.");
-  }
-  if (indices.empty()) {
-    throw std::invalid_argument("No frame is selected.");
-  }
-  std::vector<size_t> unique{indices};
-  std::sort(unique.begin(), unique.end());
-  unique.erase(std::unique(unique.begin(), unique.end()), unique.end());
-  auto split = extract_packets_at_indices(packets, unique, h264_idr_split);
-  if (h264_idr_split && split.size() > 1 &&
-      !saves_decoding(*packets, split, unique, get_num_threads(cfg))) {
-    // The groups would cost about as much as one pass (e.g. a dense
-    // selection): decode in one pass.
-    split.clear();
-    split.emplace_back(std::make_unique<VideoPackets>(*packets), unique);
-  }
+  auto [unique, split] = plan_groups(packets, indices, cfg, h264_idr_split);
   // Without the IDR split (the original grouping), the groups are decoded as
   // originally: one after another, each by a new decoder. A reset decoder can
   // output the leading pictures of an HEVC CRA keyframe that a new decoder
@@ -432,6 +467,83 @@ VideoFramesPtr decode_frames_at(
     ret->push_back(CHECK_AVALLOCATE(av_frame_clone(by_index[k])));
   }
   return ret;
+}
+
+CPUBufferPtr decode_frames_at_to_buffer(
+    const VideoPacketsPtr& packets,
+    const std::vector<size_t>& indices,
+    const std::optional<DecodeConfig>& cfg,
+    const std::optional<std::string>& filter_desc,
+    bool h264_idr_split,
+    bool selected) {
+  if (!selected ||
+      (filter_desc && !detail::is_rgb24_conversion(*filter_desc))) {
+    // The filter can change the number of frames, or is not converted
+    // directly: convert the frames.
+    auto frames = decode_frames_at(
+        packets, indices, cfg, filter_desc, h264_idr_split, selected);
+    return convert_frames<MediaType::Video>(frames.get());
+  }
+  auto [unique, groups] = plan_groups(packets, indices, cfg, h264_idr_split);
+  // The output places of each unique frame.
+  std::vector<std::vector<size_t>> places(unique.size());
+  for (size_t n = 0; n < indices.size(); ++n) {
+    const auto k = static_cast<size_t>(
+        std::lower_bound(unique.begin(), unique.end(), indices[n]) -
+        unique.begin());
+    places[k].push_back(n);
+  }
+  // The position of the first frame of each group among the unique frames.
+  std::vector<size_t> offsets(groups.size());
+  for (size_t g = 1; g < groups.size(); ++g) {
+    offsets[g] = offsets[g - 1] + std::get<1>(groups[g - 1]).size();
+  }
+  const auto num_workers = get_num_workers(cfg, groups.size(), h264_idr_split);
+  // Declared before the converters, whose pending conversions write into it.
+  detail::VideoSlotWriter writer{indices.size()};
+  // One converter per worker. With one worker and decoder threads, the
+  // conversions run on a thread of their own, so that converting a frame does
+  // not delay feeding the decoder; with several workers, they run in parallel
+  // already.
+  std::vector<std::unique_ptr<detail::DirectConverter>> converters(num_workers);
+  if (filter_desc) {
+    const bool async = num_workers == 1 && get_num_threads(cfg) > 1;
+    for (auto& converter : converters) {
+      converter = detail::DirectConverter::create(*filter_desc, async);
+    }
+  }
+  for_each_group(
+      *packets->codec,
+      groups.size(),
+      num_workers,
+      cfg,
+      std::nullopt,
+      h264_idr_split,
+      [&](Decoder<MediaType::Video>& decoder, size_t g, size_t w) {
+        auto& [split, local] = groups[g];
+        auto* converter = converters[w].get();
+        size_t k = offsets[g];
+        decoder.decode_packets(
+            std::move(split),
+            std::vector<int64_t>(local.begin(), local.end()),
+            [&](const AVFrame* frame) {
+              const auto place = places.at(k++).front();
+              if (converter) {
+                converter->write(frame, writer, place);
+              } else {
+                writer.write(place, frame);
+              }
+            });
+        if (converter) {
+          converter->wait();
+        }
+      });
+  for (const auto& kplaces : places) {
+    for (size_t i = 1; i < kplaces.size(); ++i) {
+      writer.copy(kplaces[0], kplaces[i]);
+    }
+  }
+  return writer.finish(packets->codec->get_time_base());
 }
 
 } // namespace spdl::core

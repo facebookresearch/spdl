@@ -11,7 +11,6 @@
 #include <libspdl/ffmpeg/decoder.h>
 
 #include <nanobind/nanobind.h>
-#include <nanobind/stl/function.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
@@ -230,6 +229,18 @@ void register_decoding(nb::module_& m) {
   m.def(
       "_decode_frames_at",
       &decode_frames_at,
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("packets"),
+      nb::arg("indices"),
+      nb::kw_only(),
+      nb::arg("decode_config") = nb::none(),
+      nb::arg("filter_desc") = nb::none(),
+      nb::arg("h264_idr_split") = true,
+      nb::arg("selected") = true);
+
+  m.def(
+      "_decode_frames_at_to_buffer",
+      &decode_frames_at_to_buffer,
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("packets"),
       nb::arg("indices"),

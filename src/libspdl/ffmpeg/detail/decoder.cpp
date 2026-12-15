@@ -326,6 +326,34 @@ FramesPtr<media> DecoderImpl<media>::decode_packets(
     const std::vector<int64_t>& frame_indices)
   requires VideoMedia<media>
 {
+  auto ret =
+      std::make_unique<Frames<media>>(packets->id, get_output_time_base());
+  decode_selected(std::move(packets), frame_indices, [&](AVFramePtr frame) {
+    ret->push_back(frame.release());
+  });
+  return ret;
+}
+
+template <MediaType media>
+void DecoderImpl<media>::decode_packets(
+    PacketsPtr<media> packets,
+    const std::vector<int64_t>& frame_indices,
+    const std::function<void(const AVFrame*)>& sink)
+  requires VideoMedia<media>
+{
+  decode_selected(std::move(packets), frame_indices, [&](AVFramePtr frame) {
+    sink(frame.get());
+  });
+}
+
+template <MediaType media>
+template <typename Sink>
+void DecoderImpl<media>::decode_selected(
+    PacketsPtr<media> packets,
+    const std::vector<int64_t>& frame_indices,
+    Sink&& sink)
+  requires VideoMedia<media>
+{
   const auto& pkts = detail::get_packets(packets->pkts);
   if (pkts.empty()) {
     SPDL_FAIL("Packets cannot be empty.");
@@ -352,16 +380,14 @@ FramesPtr<media> DecoderImpl<media>::decode_packets(
     return false;
   };
   const bool skip = codec_ctx_->codec_id == AV_CODEC_ID_H264;
-  auto ret =
-      std::make_unique<Frames<media>>(packets->id, get_output_time_base());
   // `frame == nullptr` flushes the filter graph.
   auto add = [&](AVFramePtr frame) {
     if (!filter_graph_) {
-      ret->push_back(frame.release());
+      sink(std::move(frame));
       return;
     }
     for (auto&& filtered : filter_graph_->filter(frame.get())) {
-      ret->push_back(filtered.release());
+      sink(std::move(filtered));
     }
   };
   size_t remaining = selected.size();
@@ -387,7 +413,7 @@ FramesPtr<media> DecoderImpl<media>::decode_packets(
           add(nullptr);
         }
         codec_ctx_->skip_frame = AVDISCARD_DEFAULT;
-        return ret;
+        return;
       }
     }
   }

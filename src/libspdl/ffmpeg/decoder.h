@@ -15,6 +15,7 @@
 #include <libspdl/core/types.h>
 #include <libspdl/ffmpeg/frames.h>
 
+#include <functional>
 #include <memory>
 #include <optional>
 
@@ -101,6 +102,19 @@ class Decoder {
       const std::vector<int64_t>& frame_indices)
     requires VideoMedia<media>;
 
+  /// Decode the frames at the given indices, as `decode_packets` with frame
+  /// indices, and pass each frame to `sink` as it is decoded (and filtered),
+  /// instead of keeping them.
+  ///
+  /// @param packets Packets to decode.
+  /// @param frame_indices Indices of the frames, strictly increasing.
+  /// @param sink Called with each frame, which is valid during the call.
+  void decode_packets(
+      PacketsPtr<media> packets,
+      const std::vector<int64_t>& frame_indices,
+      const std::function<void(const AVFrame*)>& sink)
+    requires VideoMedia<media>;
+
   /// Decode video packets into one buffer.
   ///
   /// The same as `convert_frames(decode_packets(packets, num_frames).get())`,
@@ -179,6 +193,19 @@ using DecoderPtr = std::unique_ptr<Decoder<media>>;
 /// frames than selected (e.g. `fps=`), the frames it outputs from the
 /// selected frames, each selected once, in display order.
 VideoFramesPtr decode_frames_at(
+    const VideoPacketsPtr& packets,
+    const std::vector<size_t>& indices,
+    const std::optional<DecodeConfig>& cfg,
+    const std::optional<std::string>& filter_desc,
+    bool h264_idr_split,
+    bool selected);
+
+/// `convert_frames(decode_frames_at(...))`, but with a pixel format conversion
+/// (or no filter), each selected frame is written into its place in the
+/// buffer as it is decoded (with swscale straight into the buffer, see
+/// `DirectConverter`), and a repeated frame is copied there; the frames are
+/// not kept. Other filters take `decode_frames_at`.
+CPUBufferPtr decode_frames_at_to_buffer(
     const VideoPacketsPtr& packets,
     const std::vector<size_t>& indices,
     const std::optional<DecodeConfig>& cfg,

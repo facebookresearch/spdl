@@ -17,6 +17,7 @@ struct AVFrame;
 namespace spdl::core::detail {
 
 class VideoBufferWriter;
+class VideoSlotWriter;
 
 // Whether the filter graph only converts the pixel format
 // (`buffer=...,format=pix_fmts=X,buffersink`), so that it outputs one frame
@@ -61,6 +62,9 @@ class DirectConverter {
   // Write a frame into the next place of `writer`. With `async`, the frames
   // written are complete only after `wait`.
   void write(const AVFrame* frame, VideoBufferWriter& writer);
+  // Write a frame into the `k`-th place of `writer`. With `async`, the frame
+  // is complete only after `wait`.
+  void write(const AVFrame* frame, VideoSlotWriter& writer, size_t k);
   // Flush the filter graph, after the last frame, and wait.
   void flush(VideoBufferWriter& writer);
   // Wait for the conversions started; rethrow their error, if any.
