@@ -37,6 +37,7 @@ set(srcs
   adaptor/bytes.cpp
   encoder.cpp
   bsf.cpp
+  chunk_decoder.cpp
   frames.cpp
   filter_graph.cpp
   decoder.cpp

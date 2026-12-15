@@ -508,6 +508,28 @@ void VideoBufferWriter::write(const AVFrame* frame) {
   copy_frame(frame, dst, get_frame_layout(frame));
 }
 
+size_t VideoBufferWriter::num_frames() const {
+  return num_frames_;
+}
+
+bool VideoBufferWriter::full() const {
+  return buf_ && num_frames_ == capacity_;
+}
+
+void VideoBufferWriter::move_tail(size_t n, VideoBufferWriter& other) {
+  for (size_t k = n; k < num_frames_; ++k) {
+    int align = 1;
+    auto* dst = other.next(format_, width_, height_, pts_[k], nullptr, align);
+    std::memcpy(
+        dst,
+        static_cast<const uint8_t*>(buf_->data()) + k * frame_bytes_,
+        frame_bytes_);
+  }
+  other.tags_ = tags_;
+  num_frames_ = (std::min)(n, num_frames_);
+  pts_.resize(num_frames_);
+}
+
 CPUBufferPtr VideoBufferWriter::finish(Rational time_base) {
   if (!num_frames_) {
     SPDL_FAIL("No frame to convert to buffer.");

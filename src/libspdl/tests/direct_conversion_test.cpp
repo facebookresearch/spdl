@@ -155,12 +155,15 @@ TEST(DirectConverterTest, RgbFollowsTheTags) {
   // graph (whose swscale is less precise, and may interpolate the chroma).
   const auto frames = make_frames();
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
-  auto converter = DirectConverter::create(desc);
-  ASSERT_NE(converter, nullptr);
-  const auto out = convert(*converter, frames);
-  EXPECT_EQ(converter->num_direct(), frames.size());
-  EXPECT_LE(max_diff(out, reference(frames)), 1);
-  EXPECT_LE(max_diff(out, filter(desc, frames)), 8);
+  for (const bool async : {false, true}) {
+    SCOPED_TRACE(async ? "async" : "sync");
+    auto converter = DirectConverter::create(desc, async);
+    ASSERT_NE(converter, nullptr);
+    const auto out = convert(*converter, frames);
+    EXPECT_EQ(converter->num_direct(), frames.size());
+    EXPECT_LE(max_diff(out, reference(frames)), 1);
+    EXPECT_LE(max_diff(out, filter(desc, frames)), 8);
+  }
 }
 
 TEST(DirectConverterTest, OtherMatricesTakeTheFilterGraph) {
@@ -182,11 +185,33 @@ TEST(DirectConverterTest, OtherMatricesTakeTheFilterGraph) {
           expected.begin() + frame_bytes));
 }
 
+TEST(DirectConverterTest, AsyncGrowingBuffer) {
+  // With `async`, the conversions finish before the buffer grows (moves),
+  // and the output is the same as without.
+  std::vector<AVFramePtr> frames;
+  frames.reserve(20);
+  for (int i = 0; i < 20; ++i) {
+    frames.push_back(make_frame(i, AVCOL_SPC_BT709, AVCOL_RANGE_MPEG));
+  }
+  const auto desc = get_filter_desc("format=pix_fmts=rgb24");
+  auto converter = DirectConverter::create(desc, /*async=*/true);
+  ASSERT_NE(converter, nullptr);
+  VideoBufferWriter writer{2};
+  for (const auto& frame : frames) {
+    converter->write(frame.get(), writer);
+  }
+  converter->flush(writer);
+  EXPECT_EQ(
+      get_bytes(writer.finish(Rational{1, 25})),
+      convert(*DirectConverter::create(desc), frames));
+}
+
 TEST(DirectConverterTest, NeverDirect) {
   // With `never_direct`, the output is the filter graph's.
   const auto frames = make_frames();
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
-  auto converter = DirectConverter::create(desc, /*never_direct=*/true);
+  auto converter =
+      DirectConverter::create(desc, /*async=*/false, /*never_direct=*/true);
   ASSERT_NE(converter, nullptr);
   EXPECT_EQ(convert(*converter, frames), filter(desc, frames));
   EXPECT_EQ(converter->num_direct(), 0);

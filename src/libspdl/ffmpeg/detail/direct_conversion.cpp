@@ -18,11 +18,17 @@
 
 #include <algorithm>
 #include <cctype>
+#include <condition_variable>
+#include <deque>
+#include <exception>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <string_view>
+#include <thread>
 #include <tuple>
+#include <utility>
 
 extern "C" {
 #include <libavutil/frame.h>
@@ -171,6 +177,121 @@ void convert(
 }
 } // namespace
 
+namespace {
+// Runs conversions on one worker thread, in order.
+class Worker {
+  struct Task {
+    AVFramePtr frame;
+    const Kernel* kernel;
+    uint8_t* dst;
+    AVPixelFormat format;
+    int align;
+  };
+  // Frames held for conversion at most; the caller waits beyond.
+  static constexpr size_t kMaxPending = 8;
+
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  std::deque<Task> tasks_;
+  size_t pending_ = 0;
+  uint64_t submitted_ = 0;
+  uint64_t completed_ = 0;
+  bool stop_ = false;
+  std::exception_ptr error_;
+  std::thread thread_;
+
+  void run() {
+    std::unique_lock lock{mutex_};
+    while (true) {
+      cv_.wait(lock, [&] { return stop_ || !tasks_.empty(); });
+      if (tasks_.empty()) {
+        return;
+      }
+      auto task = std::move(tasks_.front());
+      tasks_.pop_front();
+      // After an error, the remaining conversions are skipped.
+      const bool skip = error_ != nullptr;
+      lock.unlock();
+      try {
+        if (!skip) {
+          const auto* f = task.frame.get();
+          convert(
+              task.kernel,
+              f,
+              task.dst,
+              task.format,
+              f->width,
+              f->height,
+              task.align);
+        }
+      } catch (...) {
+        lock.lock();
+        error_ = std::current_exception();
+        lock.unlock();
+      }
+      task.frame.reset();
+      lock.lock();
+      --pending_;
+      ++completed_;
+      cv_.notify_all();
+    }
+  }
+
+ public:
+  Worker() : thread_{[this] { run(); }} {}
+  ~Worker() {
+    {
+      std::lock_guard lock{mutex_};
+      stop_ = true;
+    }
+    cv_.notify_all();
+    thread_.join();
+  }
+  Worker(const Worker&) = delete;
+  Worker& operator=(const Worker&) = delete;
+  Worker(Worker&&) = delete;
+  Worker& operator=(Worker&&) = delete;
+
+  void submit(
+      const AVFrame* frame,
+      const Kernel* kernel,
+      uint8_t* dst,
+      AVPixelFormat format,
+      int align) {
+    AVFramePtr ref{CHECK_AVALLOCATE(av_frame_clone(frame))};
+    std::unique_lock lock{mutex_};
+    cv_.wait(lock, [&] { return pending_ < kMaxPending; });
+    tasks_.push_back(Task{std::move(ref), kernel, dst, format, align});
+    ++pending_;
+    ++submitted_;
+    cv_.notify_all();
+  }
+
+  uint64_t submitted() {
+    std::lock_guard lock{mutex_};
+    return submitted_;
+  }
+
+  // Wait until the first `n` conversions submitted are done.
+  void wait(uint64_t n) {
+    std::unique_lock lock{mutex_};
+    cv_.wait(lock, [&] { return completed_ >= n; });
+    // An error stays: the conversions after it were skipped.
+    if (error_) {
+      std::rethrow_exception(error_);
+    }
+  }
+
+  void wait() {
+    std::unique_lock lock{mutex_};
+    cv_.wait(lock, [&] { return pending_ == 0; });
+    if (error_) {
+      std::rethrow_exception(error_);
+    }
+  }
+};
+} // namespace
+
 struct DirectConverter::Impl {
   AVPixelFormat format;
   FilterGraphImpl graph;
@@ -180,6 +301,9 @@ struct DirectConverter::Impl {
   std::map<Kind, Kernel> direct;
   std::set<Kind> filtered;
   size_t num_direct = 0;
+  // Last, so that it is destroyed first: its queued conversions use the
+  // kernels of `direct`.
+  std::unique_ptr<Worker> worker;
 
   // Pass a frame through the filter graph.
   void filter(const AVFrame* frame, VideoBufferWriter& writer) {
@@ -213,6 +337,7 @@ DirectConverter::~DirectConverter() = default;
 
 std::unique_ptr<DirectConverter> DirectConverter::create(
     const std::string& filter_desc,
+    bool async,
     bool never_direct) {
   if (!is_rgb24_conversion(filter_desc)) {
     return nullptr;
@@ -224,10 +349,15 @@ std::unique_ptr<DirectConverter> DirectConverter::create(
           .never_direct = never_direct,
           .direct = {},
           .filtered = {},
-          .num_direct = 0}}}};
+          .num_direct = 0,
+          .worker = async ? std::make_unique<Worker>() : nullptr}}}};
 }
 
 void DirectConverter::write(const AVFrame* frame, VideoBufferWriter& writer) {
+  if (writer.full()) {
+    // The buffer moves: the conversions must finish first.
+    wait();
+  }
   if (const auto* kernel = impl_->get_kernel(frame)) {
     int align = 1;
     auto* dst = writer.next(
@@ -237,8 +367,18 @@ void DirectConverter::write(const AVFrame* frame, VideoBufferWriter& writer) {
         frame->pts,
         frame->metadata,
         align);
-    convert(
-        kernel, frame, dst, impl_->format, frame->width, frame->height, align);
+    if (impl_->worker) {
+      impl_->worker->submit(frame, kernel, dst, impl_->format, align);
+    } else {
+      convert(
+          kernel,
+          frame,
+          dst,
+          impl_->format,
+          frame->width,
+          frame->height,
+          align);
+    }
     ++impl_->num_direct;
   } else {
     impl_->filter(frame, writer);
@@ -246,7 +386,24 @@ void DirectConverter::write(const AVFrame* frame, VideoBufferWriter& writer) {
 }
 
 void DirectConverter::flush(VideoBufferWriter& writer) {
+  wait();
   impl_->filter(nullptr, writer);
+}
+
+void DirectConverter::wait() {
+  if (impl_->worker) {
+    impl_->worker->wait();
+  }
+}
+
+uint64_t DirectConverter::mark() {
+  return impl_->worker ? impl_->worker->submitted() : 0;
+}
+
+void DirectConverter::wait(uint64_t mark) {
+  if (impl_->worker) {
+    impl_->worker->wait(mark);
+  }
 }
 
 size_t DirectConverter::num_direct() const {

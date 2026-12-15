@@ -247,8 +247,12 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     capacity = (std::min)(capacity, static_cast<size_t>(num_frames));
   }
   VideoBufferWriter writer{capacity};
-  if (auto converter =
-          filter_desc_ ? DirectConverter::create(*filter_desc_) : nullptr) {
+  // With decoder threads, the conversions run on a thread of their own, so
+  // that converting a frame does not delay feeding the decoder.
+  if (auto converter = filter_desc_
+          ? DirectConverter::create(
+                *filter_desc_, codec_ctx_->thread_count != 1)
+          : nullptr) {
     decode_window(
         std::move(packets),
         num_frames,

@@ -57,6 +57,14 @@ class VideoBufferWriter {
       const AVDictionary* metadata,
       int& align);
 
+  size_t num_frames() const;
+
+  // Whether the next frame grows the buffer, which moves it.
+  bool full() const;
+
+  // Move the frames after the first `n` into `other`, which is empty.
+  void move_tail(size_t n, VideoBufferWriter& other);
+
   // The frames written, as `convert_frames` returns them for one
   // `VideoFrames` of `time_base`.
   CPUBufferPtr finish(Rational time_base);

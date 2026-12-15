@@ -5,6 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 import unittest
+from typing import Any
 
 import numpy as np
 import spdl.io
@@ -67,6 +68,45 @@ class StreamingLoadVideoTest(unittest.TestCase):
             for b in streaming_load_video(sample.path, 64, filter_desc=None)
         ]
         np.testing.assert_array_equal(np.concatenate(chunks), ref, strict=True)
+
+    def test_threads_and_filters(self) -> None:
+        """With decoder threads (where the pixel format conversion runs on a
+        thread of its own) or without, and with a pixel format conversion or
+        another filter, the chunks equal the whole video, timestamps
+        included."""
+        sample = get_sample(_CMD)
+        filters = [
+            spdl.io.get_video_filter_desc(pix_fmt="rgb24"),
+            spdl.io.get_video_filter_desc(pix_fmt="yuv420p"),
+            spdl.io.get_video_filter_desc(scale_width=32, scale_height=24),
+        ]
+        for threads in ("1", "0"):
+            cfg = spdl.io.decode_config(decoder_options={"threads": threads})
+            for desc in filters:
+                frames = spdl.io.decode_packets(
+                    spdl.io.demux_video(sample.path),
+                    filter_desc=desc,
+                    decode_config=cfg,
+                )
+                ref_pts = frames.metadata.pts
+                ref = spdl.io.to_numpy(spdl.io.convert_frames(frames))
+                for num_frames in (1, 32):
+                    with self.subTest(
+                        threads=threads, desc=desc, num_frames=num_frames
+                    ):
+                        bufs = list(
+                            streaming_load_video(
+                                sample.path,
+                                num_frames,
+                                decode_config=cfg,
+                                filter_desc=desc,
+                            )
+                        )
+                        metadata: list[Any] = [b.metadata for b in bufs]
+                        pts = [p for m in metadata for p in m.pts]
+                        chunks = [spdl.io.to_numpy(b) for b in bufs]
+                        self.assertEqual(pts, ref_pts)
+                        assert_rgb_close(np.concatenate(chunks), ref)
 
     def test_errors(self) -> None:
         """Invalid sources raise when iterating, and `num_frames` is checked."""

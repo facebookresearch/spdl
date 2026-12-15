@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 
@@ -43,9 +44,12 @@ class DirectConverter {
 
  public:
   // nullptr if `filter_desc` does more than converting the pixel format to
-  // RGB. With `never_direct` (for tests), every frame takes the filter graph.
+  // RGB. With `async`, the direct conversions run on a worker thread, in
+  // order, while the caller decodes the next frames; `wait` waits for them.
+  // With `never_direct` (for tests), every frame takes the filter graph.
   static std::unique_ptr<DirectConverter> create(
       const std::string& filter_desc,
+      bool async = false,
       bool never_direct = false);
   ~DirectConverter();
 
@@ -54,9 +58,16 @@ class DirectConverter {
   DirectConverter(DirectConverter&&) = delete;
   DirectConverter& operator=(DirectConverter&&) = delete;
 
+  // Write a frame into the next place of `writer`. With `async`, the frames
+  // written are complete only after `wait`.
   void write(const AVFrame* frame, VideoBufferWriter& writer);
-  // Flush the filter graph, after the last frame.
+  // Flush the filter graph, after the last frame, and wait.
   void flush(VideoBufferWriter& writer);
+  // Wait for the conversions started; rethrow their error, if any.
+  void wait();
+  // The conversions started so far, to wait for with `wait(mark)`.
+  uint64_t mark();
+  void wait(uint64_t mark);
 
   // The number of frames converted directly (for tests).
   size_t num_direct() const;

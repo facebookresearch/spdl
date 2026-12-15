@@ -10,6 +10,7 @@
 
 #include <libspdl/core/rational_utils.h>
 #include <libspdl/ffmpeg/bsf.h>
+#include <libspdl/ffmpeg/chunk_decoder.h>
 #include <libspdl/ffmpeg/conversion.h>
 #include <libspdl/ffmpeg/decoder.h>
 #include <libspdl/ffmpeg/demuxing.h>
@@ -1210,6 +1211,10 @@ class StreamingLoader {
   std::optional<AnyPacketsGenerator> packets_;
   std::optional<Generator<FramesPtr<media>>> decoding_;
   FramesPtr<media> pending_;
+  // Video without a custom storage: the frames are written into the buffer of
+  // their chunk as they are decoded (`VideoChunkDecoder`), instead of
+  // `decoder_` and `pending_`.
+  std::unique_ptr<VideoChunkDecoder> chunks_;
   bool flushed_ = false;
   std::mutex mutex_;
 
@@ -1222,20 +1227,34 @@ class StreamingLoader {
             .src = 0, .out = 0, .demux_config = demux_config_, .name = name_});
     const int index = demuxer->template get_default_stream_index<media>();
     const auto codec = demuxer->template get_default_codec<media>();
-    auto decoder = std::make_unique<Decoder<media>>(
-        codec, decode_config_, get_filter_graph(codec, filter_desc_));
+    std::unique_ptr<VideoChunkDecoder> chunks;
+    std::unique_ptr<Decoder<media>> decoder;
     if constexpr (media == MediaType::Video) {
-      decoder->set_buffer_size(num_frames_);
+      if (!storage_) {
+        chunks = std::make_unique<VideoChunkDecoder>(
+            codec,
+            decode_config_,
+            get_filter_graph(codec, filter_desc_),
+            num_frames_);
+      }
+    }
+    if (!chunks) {
+      decoder = std::make_unique<Decoder<media>>(
+          codec, decode_config_, get_filter_graph(codec, filter_desc_));
+      if constexpr (media == MediaType::Video) {
+        decoder->set_buffer_size(num_frames_);
+      }
     }
     // A packet usually decodes to one frame.
-    auto packets =
-        demuxer->streaming_demux({index}, static_cast<int>(num_frames_), -1);
+    auto packets = demuxer->streaming_demux(
+        {index}, chunks ? 1 : static_cast<int>(num_frames_), -1);
     auto pending = std::make_unique<Frames<media>>(
         reinterpret_cast<uintptr_t>(this), codec.get_time_base());
 
     demuxer_ = std::move(demuxer);
     index_ = index;
     decoder_ = std::move(decoder);
+    chunks_ = std::move(chunks);
     packets_.emplace(std::move(packets));
     pending_ = std::move(pending);
   }
@@ -1292,11 +1311,39 @@ class StreamingLoader {
   StreamingLoader& operator=(StreamingLoader&&) = delete;
   ~StreamingLoader() = default;
 
+  // The next chunk of `chunks_`, or nullptr at the end of the stream.
+  CPUBufferPtr next_chunk() {
+    while (true) {
+      if (auto ret = chunks_->pop()) {
+        return ret;
+      }
+      if (flushed_) {
+        return nullptr;
+      }
+      bool added = false;
+      while (!added && *packets_) {
+        auto chunk = (*packets_)();
+        if (auto it = chunk.find(index_); it != chunk.end()) {
+          chunks_->add_packets(
+              std::move(std::get<VideoPacketsPtr>(it->second)));
+          added = true;
+        }
+      }
+      if (!added) {
+        flushed_ = true;
+        chunks_->flush();
+      }
+    }
+  }
+
   // Returns nullptr at the end of the stream. Called without the GIL.
   CPUBufferPtr next() {
     std::lock_guard lock{mutex_};
     if (!pending_) {
       init();
+    }
+    if (chunks_) {
+      return next_chunk();
     }
     // `get_num_frames` counts samples for audio, so count `AVFrame`s.
     while (pending_->get_frames().size() < num_frames_) {
