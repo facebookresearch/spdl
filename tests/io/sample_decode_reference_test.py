@@ -132,7 +132,9 @@ class TestSampleDecodeGroups(unittest.TestCase):
     """`sample_decode_video` outputs the same frames as a full decoding when
     the selected frames are leading pictures (presented before a keyframe,
     decoded after it), right after keyframes, or across a parameter-set
-    change."""
+    change, with one decoder reset between the groups (1 thread) or groups
+    decoded in parallel (2, 4 or automatic threads), with and without the
+    sample decoding optimizations."""
 
     @parameterized.expand(list(_GOP_CLIPS))
     def test_selected_frames_match_full_decoding(self, name: str) -> None:
@@ -145,12 +147,20 @@ class TestSampleDecodeGroups(unittest.TestCase):
             "after_keyframes": [i for k in keyframes for i in (k, k + 1)],
             "sparse": [7, 100, len(full) - 2],
         }
-        for case, indices in cases.items():
-            with self.subTest(case=case):
-                actual = _sampled(
-                    sample.path, None, None, "format=pix_fmts=rgb24", indices
-                )
-                np.testing.assert_array_equal(actual, full[indices])
+        for threads in (1, 2, 4, 0):
+            config = spdl.io.decode_config(decoder_options={"threads": str(threads)})
+            for enabled in (True, False):
+                for case, indices in cases.items():
+                    with (
+                        self.subTest(threads=threads, enabled=enabled, case=case),
+                        mock.patch.object(
+                            _composite, "_SAMPLE_DECODE_ENABLED", enabled
+                        ),
+                    ):
+                        actual = _sampled(
+                            sample.path, None, config, "format=pix_fmts=rgb24", indices
+                        )
+                        np.testing.assert_array_equal(actual, full[indices])
 
 
 class TestSampleDecodeTimestamps(unittest.TestCase):

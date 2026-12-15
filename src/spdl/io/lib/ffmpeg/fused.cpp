@@ -380,40 +380,6 @@ bool is_format_filter(const std::optional<std::string>& filter_desc) {
   });
 }
 
-// Mirrors `spdl.io._composite._decode_selected` and `_decode_partial`.
-void decode_group(
-    VideoPacketsPtr packets,
-    const std::vector<size_t>& indices,
-    const SampleDecodeOp& op,
-    std::vector<ImageFramesPtr>& out) {
-  const auto n = indices.size();
-  const auto max = *std::max_element(indices.begin(), indices.end());
-  if (op.optimized && is_format_filter(op.filter_desc)) {
-    if (!packets->codec) {
-      throw std::runtime_error("Packets does not have codec info.");
-    }
-    Decoder<MediaType::Video> decoder{
-        *packets->codec,
-        op.decode_config,
-        get_filter_graph(*packets->codec, op.filter_desc)};
-    auto frames = decoder.decode_packets(
-        std::move(packets),
-        std::vector<int64_t>(indices.begin(), indices.end()));
-    for (size_t i = 0; i < n; ++i) {
-      out.push_back(frames->slice(static_cast<int64_t>(i)));
-    }
-    return;
-  }
-  auto frames = decode<MediaType::Video>(
-      std::move(packets),
-      op.decode_config,
-      op.filter_desc,
-      static_cast<int>(max + 1));
-  for (const auto i : indices) {
-    out.push_back(frames->slice(static_cast<int64_t>(i)));
-  }
-}
-
 void execute(Registers& regs, const SampleDecodeOp& op) {
   const auto& packets = get<VideoPacketsPtr>(regs, op.src);
   const auto num_packets = get_timestamps(*packets).size();
@@ -425,11 +391,17 @@ void execute(Registers& regs, const SampleDecodeOp& op) {
     }
     indices.push_back(static_cast<size_t>(i));
   }
-  std::vector<ImageFramesPtr> frames;
-  for (auto& [split, idxes] :
-       extract_packets_at_indices(packets, indices, op.optimized)) {
-    decode_group(std::move(split), idxes, op, frames);
+  if (!packets->codec) {
+    throw std::runtime_error("Packets does not have codec info.");
   }
+  // Mirrors `spdl.io._composite.sample_decode_video`.
+  auto frames = decode_frames_at_indices(
+      packets,
+      indices,
+      op.decode_config,
+      get_filter_graph(*packets->codec, op.filter_desc),
+      op.optimized,
+      op.optimized && is_format_filter(op.filter_desc));
   if (frames.size() != op.outs.size()) {
     throw std::runtime_error(
         core::detail::format(

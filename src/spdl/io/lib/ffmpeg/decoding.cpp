@@ -228,6 +228,18 @@ void register_decoding(nb::module_& m) {
       nb::arg("num_frames") = -1);
 
   m.def(
+      "_decode_frames_at_indices",
+      &decode_frames_at_indices,
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("packets"),
+      nb::arg("indices"),
+      nb::kw_only(),
+      nb::arg("decode_config") = nb::none(),
+      nb::arg("filter_desc") = nb::none(),
+      nb::arg("h264_idr_split") = true,
+      nb::arg("selected") = true);
+
+  m.def(
       "_decode_selected_frames",
       &decode_selected_frames,
       nb::call_guard<nb::gil_scoped_release>(),

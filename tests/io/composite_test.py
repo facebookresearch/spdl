@@ -88,183 +88,105 @@ class SampleDecodeSelectionTest(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def test_rollback_uses_original_split_and_prefix(self) -> None:
-        """Disabling the internal policy restores original grouping and decoding."""
+    def _sample(
+        self, indices: list[int], desc: str | None = "format=pix_fmts=rgb24"
+    ) -> mock.MagicMock:
+        """Call `sample_decode_video` and return the mock of the native call."""
         packets = mock.MagicMock()
         packets.__len__.return_value = 50
-        output = list(range(20))
         with (
-            mock.patch.object(_composite, "_SAMPLE_DECODE_ENABLED", False),
+            mock.patch.object(
+                _composite._core, "_resolve_filter_graph", return_value="graph"
+            ),
             mock.patch.object(
                 _composite._libspdl,
-                "_extract_packets_at_indices",
-                return_value=[(mock.sentinel.split, [19])],
-            ) as extract,
-            mock.patch.object(
-                _composite._core, "decode_packets", return_value=output
+                "_decode_frames_at_indices",
+                create=True,
+                return_value=[mock.sentinel.frame] * len(indices),
             ) as decode,
-            mock.patch.object(_composite, "_decode_selected") as optimized,
         ):
-            result = spdl.io.sample_decode_video(packets, [49])
-        self.assertEqual(result, [19])
-        extract.assert_called_once_with(packets, [49], h264_idr_split=False)
-        decode.assert_called_once_with(
-            mock.sentinel.split,
-            decode_config=None,
-            filter_desc="format=pix_fmts=rgb24",
-            num_frames=20,
+            self.assertEqual(
+                spdl.io.sample_decode_video(packets, indices, filter_desc=desc),
+                [mock.sentinel.frame] * len(indices),
+            )
+        self.assertEqual(decode.call_args.args, (packets, indices))
+        return decode
+
+    def test_rollback_uses_original_split_and_prefix(self) -> None:
+        """Disabling the internal policy restores the original grouping and
+        decoding of every frame up to the last selected one."""
+        with mock.patch.object(_composite, "_SAMPLE_DECODE_ENABLED", False):
+            decode = self._sample([49])
+        self.assertEqual(
+            decode.call_args.kwargs,
+            {
+                "decode_config": None,
+                "filter_desc": "graph",
+                "h264_idr_split": False,
+                "selected": False,
+            },
         )
-        optimized.assert_not_called()
 
     def test_enabled_policy_and_validation_order(self) -> None:
-        """Decoding reads the cached flag without consulting policy on any request."""
-        packets = mock.MagicMock()
-        packets.__len__.return_value = 50
-        with (
-            mock.patch.object(
-                _composite,
-                "_is_sample_decode_enabled",
-                side_effect=AssertionError("hot-path policy lookup"),
-            ) as policy,
-            mock.patch.object(
-                _composite._libspdl,
-                "_extract_packets_at_indices",
-                return_value=[(mock.sentinel.split, [19])],
-            ) as extract,
-            mock.patch.object(
-                _composite, "_decode_selected", return_value=[mock.sentinel.last]
-            ),
-        ):
-            with self.assertRaises(ValueError):
+        """Decoding reads the cached flag without consulting policy on any
+        request, and validates the indices first."""
+        with mock.patch.object(
+            _composite,
+            "_is_sample_decode_enabled",
+            side_effect=AssertionError("hot-path policy lookup"),
+        ) as policy:
+            with (
+                mock.patch.object(
+                    _composite._libspdl, "_decode_frames_at_indices", create=True
+                ) as decode,
+                self.assertRaises(ValueError),
+            ):
+                packets = mock.MagicMock()
+                packets.__len__.return_value = 50
                 spdl.io.sample_decode_video(packets, [49, 0])
-            extract.assert_not_called()
+            decode.assert_not_called()
             for _ in range(3):
-                self.assertEqual(
-                    spdl.io.sample_decode_video(packets, [49]), [mock.sentinel.last]
-                )
+                kwargs = self._sample([49]).call_args.kwargs
+                self.assertTrue(kwargs["h264_idr_split"])
             policy.assert_not_called()
-            self.assertEqual(
-                extract.call_args_list,
-                [mock.call(packets, [49], h264_idr_split=True)] * 3,
-            )
-
-    def test_default_filter_and_local_indices(self) -> None:
-        """The public helper resolves default RGB and decodes the extracted local
-        ordinals of each group, only those frames."""
-        packets = mock.MagicMock()
-        packets.__len__.return_value = 50
-        split = mock.MagicMock()
-        selected = [mock.sentinel.last]
-        with (
-            mock.patch.object(
-                _composite._libspdl,
-                "_extract_packets_at_indices",
-                return_value=[(split, [19])],
-            ),
-            mock.patch.object(
-                _composite._core,
-                "_resolve_filter_graph",
-                return_value=mock.sentinel.graph,
-            ) as resolve,
-            mock.patch.object(
-                _composite._libspdl,
-                "_decode_selected_frames",
-                create=True,
-                return_value=selected,
-            ) as decode,
-        ):
-            result = spdl.io.sample_decode_video(packets, [49])
-        self.assertEqual(result, selected)
-        resolve.assert_called_once_with("format=pix_fmts=rgb24", split.codec)
-        decode.assert_called_once_with(
-            split, [19], decode_config=None, filter_desc=mock.sentinel.graph
-        )
 
     def test_format_filters_decode_only_selected_frames(self) -> None:
         """No filter or a pixel format conversion decodes only the selected
         frames, dense or sparse."""
         cases: list[tuple[list[int], str | None]] = [
             (list(range(10)), "format=pix_fmts=rgb24"),
-            (list(range(0, 100, 3)), "format=pix_fmts=rgb24"),
+            (list(range(0, 50, 3)), "format=pix_fmts=rgb24"),
             ([0, 2, 19], None),
             ([0, 2, 19], "format=pix_fmts=nv12"),
             ([0, 2, 19], "format=pix_fmts=rgba"),
         ]
         for indices, desc in cases:
             with self.subTest(indices=indices, desc=desc):
-                packets = mock.MagicMock()
-                with (
-                    mock.patch.object(
-                        _composite._core,
-                        "_resolve_filter_graph",
-                        return_value=mock.sentinel.graph,
-                    ),
-                    mock.patch.object(
-                        _composite._libspdl,
-                        "_decode_selected_frames",
-                        create=True,
-                        return_value=list(range(len(indices))),
-                    ) as decode,
-                    mock.patch.object(_composite._core, "decode_packets") as prefix,
-                ):
-                    result = _composite._decode_selected(packets, indices, None, desc)
-                self.assertEqual(result, list(range(len(indices))))
-                self.assertEqual(decode.call_args.args, (packets, indices))
+                kwargs = self._sample(indices, desc).call_args.kwargs
+                self.assertTrue(kwargs["selected"])
                 self.assertEqual(
-                    decode.call_args.kwargs["filter_desc"],
-                    None if desc is None else mock.sentinel.graph,
+                    kwargs["filter_desc"], None if desc is None else "graph"
                 )
-                prefix.assert_not_called()
 
     def test_other_filters_use_prefix(self) -> None:
         """Arbitrary filter semantics retain the original path: the filter sees
         every decoded frame up to the last selected one."""
-        cases: list[tuple[list[int], str | None]] = []
-        cases.extend(
-            ([0, 2, 19], desc)
-            for desc in (
-                "format=pix_fmts=rgb24|rgba",
-                "format=pix_fmts=rgb24:color_spaces=bt709",
-                "fps=10,format=pix_fmts=rgb24",
-                "setpts=PTS+1/TB,format=pix_fmts=rgb24",
-                "trim=start_frame=2,format=pix_fmts=rgb24",
-                "tpad=stop=2,format=pix_fmts=rgb24",
-                "scale=32:24,format=pix_fmts=rgb24",
-                "crop=16:16,format=pix_fmts=rgb24",
-                " format=pix_fmts=rgb24",
-                "format=pix_fmts='rgb24'",
-                "split[a][b];[a][b]hstack",
-            )
-        )
-        for indices, desc in cases:
-            with self.subTest(indices=indices, desc=desc):
-                output = list(range(max(indices) + 1))
-                with mock.patch.object(
-                    _composite._core, "decode_packets", return_value=output
-                ) as decode:
-                    result = _composite._decode_selected(
-                        mock.sentinel.packets, indices, None, desc
-                    )
-                self.assertEqual(result, indices)
-                self.assertEqual(decode.call_args.kwargs["filter_desc"], desc)
-                self.assertEqual(
-                    decode.call_args.kwargs["num_frames"], max(indices) + 1
-                )
-
-    def test_short_selected_output_is_not_silently_accepted(self) -> None:
-        """A missing requested frame raises instead of shortening sampled output."""
-        with (
-            mock.patch.object(_composite._core, "_resolve_filter_graph"),
-            mock.patch.object(
-                _composite._libspdl,
-                "_decode_selected_frames",
-                create=True,
-                return_value=[],
-            ),
+        for desc in (
+            "format=pix_fmts=rgb24|rgba",
+            "format=pix_fmts=rgb24:color_spaces=bt709",
+            "fps=10,format=pix_fmts=rgb24",
+            "setpts=PTS+1/TB,format=pix_fmts=rgb24",
+            "trim=start_frame=2,format=pix_fmts=rgb24",
+            "tpad=stop=2,format=pix_fmts=rgb24",
+            "scale=32:24,format=pix_fmts=rgb24",
+            "crop=16:16,format=pix_fmts=rgb24",
+            " format=pix_fmts=rgb24",
+            "format=pix_fmts='rgb24'",
+            "split[a][b];[a][b]hstack",
         ):
-            with self.assertRaises(IndexError):
-                _composite._decode_selected(
-                    mock.MagicMock(), [19], None, "format=pix_fmts=rgb24"
+            with self.subTest(desc=desc):
+                self.assertFalse(
+                    self._sample([0, 2, 19], desc).call_args.kwargs["selected"]
                 )
 
     def test_invalid_indices_keep_public_errors(self) -> None:

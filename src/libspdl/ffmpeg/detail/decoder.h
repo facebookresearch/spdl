@@ -25,6 +25,9 @@ namespace spdl::core::detail {
 template <MediaType media>
 class DecoderImpl {
   AVCodecContextPtr codec_ctx_;
+  // The configured `skip_frame`, restored by `reset`.
+  int skip_frame_;
+  std::optional<std::string> filter_desc_;
   std::optional<FilterGraphImpl> filter_graph_;
 
   // Used only for video streaming decoding.
@@ -48,6 +51,8 @@ class DecoderImpl {
   DecoderImpl& operator=(DecoderImpl&&) = delete;
 
   Rational get_output_time_base() const;
+
+  void reset();
 
   FramesPtr<media> decode_packets(
       PacketsPtr<media> packets,

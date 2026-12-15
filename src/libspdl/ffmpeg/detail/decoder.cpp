@@ -136,7 +136,18 @@ DecoderImpl<media>::DecoderImpl(
             cfg ? cfg->decoder : default_decoder,
             cfg ? cfg->decoder_options : empty_option);
       }()),
+      skip_frame_(codec_ctx_->skip_frame),
+      filter_desc_(filter_desc),
       filter_graph_(filter_desc) {}
+
+template <MediaType media>
+void DecoderImpl<media>::reset() {
+  avcodec_flush_buffers(codec_ctx_.get());
+  codec_ctx_->skip_frame = static_cast<AVDiscard>(skip_frame_);
+  filter_graph_ = filter_desc_
+      ? std::optional<FilterGraphImpl>{std::in_place, *filter_desc_}
+      : std::nullopt;
+}
 
 template <MediaType media>
 Rational DecoderImpl<media>::get_output_time_base() const {

@@ -808,49 +808,6 @@ def streaming_load_audio(
 ################################################################################
 
 
-def _decode_partial(
-    packets: "VideoPackets",
-    indices: list[int],
-    decode_config: "DecodeConfig | None",
-    filter_desc: str | None,
-) -> "VideoFrames":
-    """Decode packets but return early when requested frames are decoded."""
-    num_frames = max(indices) + 1
-    frames = _core.decode_packets(
-        packets,
-        decode_config=decode_config,
-        filter_desc=filter_desc,
-        num_frames=num_frames,
-    )
-    return frames
-
-
-def _decode_selected(
-    packets: "VideoPackets",
-    indices: list[int],
-    decode_config: "DecodeConfig | None",
-    filter_desc: str | None,
-) -> "list[ImageFrames]":
-    # Decode only the selected frames, without the H.264 pictures that are
-    # neither selected nor referenced, and stop after the last selected one.
-    # Only the selected frames go through the filter graph, so this applies to
-    # filters that process each frame on its own (none, or a pixel format
-    # conversion); other filters see every decoded frame, as before.
-    if filter_desc is None or _FORMAT_FILTER.fullmatch(filter_desc):
-        if filter_desc is not None:
-            assert (codec := packets.codec) is not None
-            filter_desc = _core._resolve_filter_graph(filter_desc, codec)
-        frames = _libspdl._decode_selected_frames(  # type: ignore[attr-defined]
-            packets,
-            indices,
-            decode_config=decode_config,
-            filter_desc=filter_desc,
-        )
-        return [frames[i] for i in range(len(indices))]  # type: ignore[arg-type]
-    frames = _decode_partial(packets, indices, decode_config, filter_desc)
-    return [frames[i] for i in indices]  # type: ignore[arg-type]
-
-
 def _check_indices_order(indices: list[int]) -> None:
     if sorted(indices) != indices:
         raise ValueError("Frame indices must be sorted in ascending order.")
@@ -1016,15 +973,26 @@ def sample_decode_video(
         filter_desc = _preprocessing.get_video_filter_desc()
 
     enabled = _SAMPLE_DECODE_ENABLED
-    ret: "list[ImageFrames]" = []
-    for split, idxes in _libspdl._extract_packets_at_indices(  # type: ignore[attr-defined]
-        packets, unique, h264_idr_split=enabled
-    ):
-        if enabled:
-            ret.extend(_decode_selected(split, idxes, decode_config, filter_desc))
-        else:
-            frames = _decode_partial(split, idxes, decode_config, filter_desc)
-            ret.extend([frames[i] for i in idxes])  # type: ignore[arg-type]
+    # Decode only the selected frames, without the H.264 pictures that are
+    # neither selected nor referenced, and stop after the last selected one.
+    # Only the selected frames go through the filter graph, so this applies to
+    # filters that process each frame on its own (none, or a pixel format
+    # conversion); other filters see every decoded frame of a group, up to its
+    # last selected frame.
+    selected = enabled and (
+        filter_desc is None or _FORMAT_FILTER.fullmatch(filter_desc) is not None
+    )
+    if filter_desc is not None:
+        assert (codec := packets.codec) is not None
+        filter_desc = _core._resolve_filter_graph(filter_desc, codec)
+    ret: "list[ImageFrames]" = _libspdl._decode_frames_at_indices(
+        packets,
+        unique,
+        decode_config=decode_config,
+        filter_desc=filter_desc,
+        h264_idr_split=enabled,
+        selected=selected,
+    )
     if len(unique) == len(indices):
         return ret
     by_index = dict(zip(unique, ret, strict=True))
