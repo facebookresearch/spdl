@@ -169,11 +169,15 @@ using DecoderPtr = std::unique_ptr<Decoder<media>>;
 /// @param cfg Decoder configuration.
 /// @param filter_desc Filter graph description.
 /// @param h264_idr_split Split H.264 at IDR access units only.
-/// @param selected Decode only the selected frames, and pass only them through
-/// the filter graph (see `Decoder::decode_packets` with frame indices); for
-/// filters that process each frame on its own. Otherwise, all the frames of a
-/// group up to its last selected frame are decoded and filtered.
-/// @return One frame per index, in order.
+/// @param selected Decode only the selected frames (see
+/// `Decoder::decode_packets` with frame indices), and pass them, from all the
+/// groups in display order, through one filter graph. Otherwise, all the
+/// frames of a group up to its last selected frame are decoded and filtered
+/// (one filter graph per group), and the selected ones are taken from the
+/// filtered frames.
+/// @return The frames. If the filter graph outputs a different number of
+/// frames than selected (e.g. `fps=`), the frames it outputs from the
+/// selected frames, each selected once, in display order.
 VideoFramesPtr decode_frames_at(
     const VideoPacketsPtr& packets,
     const std::vector<size_t>& indices,

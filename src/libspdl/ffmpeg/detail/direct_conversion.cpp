@@ -32,16 +32,44 @@ extern "C" {
 
 namespace spdl::core::detail {
 
-bool is_rgb24_conversion(const std::string& desc) {
+namespace {
+// The output format of `buffer=...,format=pix_fmts=X,buffersink`.
+std::optional<AVPixelFormat> get_output_format(const std::string& desc) {
   constexpr std::string_view source = "buffer=";
-  constexpr std::string_view body = "format=pix_fmts=rgb24";
+  constexpr std::string_view format = "format=pix_fmts=";
   constexpr std::string_view sink = "buffersink";
   const auto first = desc.find(',');
   const auto last = desc.rfind(',');
-  return first != std::string::npos && first != last &&
-      std::string_view{desc}.starts_with(source) &&
-      std::string_view{desc}.substr(last + 1) == sink &&
-      std::string_view{desc}.substr(first + 1, last - first - 1) == body;
+  if (first == std::string::npos || first == last ||
+      !std::string_view{desc}.starts_with(source) ||
+      std::string_view{desc}.substr(last + 1) != sink) {
+    return std::nullopt;
+  }
+  const auto body = std::string_view{desc}.substr(first + 1, last - first - 1);
+  if (!body.starts_with(format) || body.size() == format.size()) {
+    return std::nullopt;
+  }
+  const std::string name{body.substr(format.size())};
+  if (!std::all_of(name.begin(), name.end(), [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+      })) {
+    return std::nullopt;
+  }
+  const auto fmt = av_get_pix_fmt(name.c_str());
+  if (fmt == AV_PIX_FMT_NONE) {
+    return std::nullopt;
+  }
+  return fmt;
+}
+
+} // namespace
+
+bool is_pixel_format_conversion(const std::string& filter_desc) {
+  return get_output_format(filter_desc).has_value();
+}
+
+bool is_rgb24_conversion(const std::string& filter_desc) {
+  return get_output_format(filter_desc) == AV_PIX_FMT_RGB24;
 }
 
 namespace {

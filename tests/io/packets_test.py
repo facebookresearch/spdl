@@ -494,7 +494,9 @@ class TestSparseRgbSelection(unittest.TestCase):
                     np.testing.assert_array_equal(actual, expected, strict=True)
 
     def test_fractional_window_and_rgb_fallback_filters(self) -> None:
-        """Adjusted window ordinals and non-RGB filter contracts stay unchanged."""
+        """Adjusted window ordinals and per-frame filters give the frames of a
+        decoding of the whole group. (A filter that changes the number of
+        frames runs on the selected frames only; see `sampling_test.py`.)"""
         sample = get_sample(
             f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size=64x48:rate=10 "
             "-frames:v 40 -g 40 -bf 2 -c:v libx264 sample.mp4"
@@ -503,14 +505,11 @@ class TestSparseRgbSelection(unittest.TestCase):
             "format=pix_fmts=rgb24",
             None,
             "format=pix_fmts=rgb8,format=pix_fmts=rgb24",
-            "fps=5,format=pix_fmts=rgb24",
             "scale=32:24,format=pix_fmts=rgb24",
             "setpts=PTS+1/TB,format=pix_fmts=rgb24",
         ):
             with self.subTest(filter_desc=desc):
-                indices = (
-                    [0, 4, 14] if desc != "fps=5,format=pix_fmts=rgb24" else [0, 2, 4]
-                )
+                indices = [0, 4, 14]
                 packets = spdl.io.demux_video(sample.path, timestamp=(0.55, 2.05))
                 expected: list[spdl.io.ImageFrames] = []
                 for split, local in _composite._libspdl._extract_packets_at_indices(

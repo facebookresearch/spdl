@@ -364,22 +364,6 @@ void execute(Registers& regs, const DecodeOp& op) {
   });
 }
 
-// `spdl.io._composite._FORMAT_FILTER`: no filter, or a pixel format conversion.
-bool is_format_filter(const std::optional<std::string>& filter_desc) {
-  constexpr std::string_view prefix = "format=pix_fmts=";
-  if (!filter_desc) {
-    return true;
-  }
-  std::string_view body{*filter_desc};
-  if (!body.starts_with(prefix) || body.size() == prefix.size()) {
-    return false;
-  }
-  body.remove_prefix(prefix.size());
-  return std::all_of(body.begin(), body.end(), [](char c) {
-    return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
-  });
-}
-
 void execute(Registers& regs, const SampleDecodeOp& op) {
   const auto& packets = get<VideoPacketsPtr>(regs, op.src);
   const auto num_packets = get_timestamps(*packets).size();
@@ -401,7 +385,7 @@ void execute(Registers& regs, const SampleDecodeOp& op) {
       op.decode_config,
       get_filter_graph(*packets->codec, op.filter_desc),
       op.optimized,
-      op.optimized && is_format_filter(op.filter_desc));
+      op.optimized);
   if (static_cast<size_t>(frames->get_num_frames()) != op.outs.size()) {
     throw std::runtime_error(
         core::detail::format(

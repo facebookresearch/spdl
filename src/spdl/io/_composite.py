@@ -18,7 +18,6 @@ __all__ = [
 
 import builtins
 import logging
-import re
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
@@ -28,9 +27,6 @@ from . import _config, _core, _cuda_decoders, _fuse, _preprocessing, _sampling
 from ._common import _resolve_src
 from ._core import _FILTER_DESC_DEFAULT, TimeWindow
 from .lib import _libspdl, _libspdl_cuda
-
-# A filter that only converts the pixel format of each frame.
-_FORMAT_FILTER: re.Pattern[str] = re.compile(r"format=pix_fmts=\w+")
 
 _LG: logging.Logger = logging.getLogger(__name__)
 
@@ -836,13 +832,18 @@ def sample_decode_video(
     group. Uncertain framing or parameter-set updates retain a larger group.
     Leading pictures, which are decoded after a keyframe but presented before
     it (e.g. the RASL pictures of HEVC open GOPs), are decoded with the group
-    before the keyframe. Filters operate within each decoding group.
+    before the keyframe.
 
     Within a group, decoding stops after the last selected frame, and H.264
     pictures that are neither selected nor referenced by another picture are
-    not decoded. When ``filter_desc`` is ``None`` or only converts the pixel
-    format (``format=pix_fmts=...``, the default), only the selected frames
-    go through it; other filters see every decoded frame of the group.
+    not decoded. Only the selected frames go through ``filter_desc``, each
+    once, in display order. Filters that process each frame on their own (the
+    default pixel format conversion, ``scale``, ``crop``, ``pad``, ...) give
+    the same frames as filtering the whole video and selecting. Other filters
+    (temporal ones, frame-rate and trimming filters such as ``fps`` and
+    ``trim``, or unknown ones) emit a ``UserWarning`` and see only the
+    selected frames; use ``frame_rate``, ``start`` and ``end`` of the
+    sampling config to resample or trim. See :ref:`decoding-selected-frames`.
 
     .. versionchanged:: 0.10.0
        H.264 pictures that are neither selected nor referenced are not
@@ -947,11 +948,14 @@ def sample_decode_video(
         decode_config:
             *Optional:* Decode config.
             See :py:func:`~spdl.io.decode_config`.
-        filter_desc: *Optional:* Filter description.
-            See :py:func:`~spdl.io.decode_packets` for detail.
+        filter_desc: *Optional:* Filter description, applied to the
+            selected frames. See :py:func:`~spdl.io.decode_packets` for
+            detail. Filters that do not process each frame on their own emit
+            a ``UserWarning`` (see above).
 
     Returns:
-        The selected frames, in the order of the selection.
+        The selected frames, in the order of ``sampling_config``. (If a
+        filter changes the number of frames, the frames it outputs.)
 
     Raises:
         ValueError: Neither ``sampling_config`` nor ``indices`` is given, or
@@ -981,12 +985,7 @@ def sample_decode_video(
     config = _sampling._as_config(sampling_config)
     if filter_desc == _FILTER_DESC_DEFAULT:
         filter_desc = _preprocessing.get_video_filter_desc()
-    # Only the selected frames go through filters that process each frame on
-    # its own (none, or a pixel format conversion); other filters see every
-    # decoded frame of a group, up to its last selected frame.
-    selected_only = (
-        filter_desc is None or _FORMAT_FILTER.fullmatch(filter_desc) is not None
-    )
+    _sampling._check_filters(filter_desc, stacklevel=2)
 
     packets = _fuse._unwrap_materialized(packets)
     if _fuse._is_symbol(packets):
@@ -997,18 +996,18 @@ def sample_decode_video(
             and config.frame_rate is None
             and config.start is None
             and config.end is None
-            and selected_only
+            and len(set(config.indices)) == len(config.indices)
+            and (filter_desc is None or _sampling._is_per_frame(filter_desc))
         ):
             indices = list(config.indices)
-            if len(set(indices)) == len(indices):
-                _check_indices_order(indices)
-                return _fuse._record_sample_decode(
-                    packets,
-                    indices,
-                    filter_desc=filter_desc,
-                    decode_config=decode_config,
-                    optimized=_core._SAMPLE_DECODE_ENABLED,
-                )
+            _check_indices_order(indices)
+            return _fuse._record_sample_decode(
+                packets,
+                indices,
+                filter_desc=filter_desc,
+                decode_config=decode_config,
+                optimized=_core._SAMPLE_DECODE_ENABLED,
+            )
         packets = cast("VideoPackets", _fuse._actual(packets, unrecorded=True))
 
     selected = _sampling._resolve_sampling(packets, config)
@@ -1022,7 +1021,7 @@ def sample_decode_video(
         decode_config=decode_config,
         filter_desc=filter_desc,
         h264_idr_split=enabled,
-        selected=enabled and selected_only,
+        selected=enabled,
     )
     return [frames[i] for i in range(len(frames))]
 

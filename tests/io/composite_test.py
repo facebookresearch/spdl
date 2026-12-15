@@ -125,47 +125,6 @@ class SampleDecodeSelectionTest(unittest.TestCase):
                 self.assertTrue(kwargs["selected"])
             policy.assert_not_called()
 
-    def test_format_filters_decode_only_selected_frames(self) -> None:
-        """No filter or a pixel format conversion decodes only the selected
-        frames, dense or sparse."""
-        cases: list[tuple[list[int], str | None]] = [
-            (list(range(10)), "format=pix_fmts=rgb24"),
-            (list(range(0, 50, 3)), "format=pix_fmts=rgb24"),
-            ([0, 2, 19], None),
-            ([0, 2, 19], "format=pix_fmts=nv12"),
-            ([0, 2, 19], "format=pix_fmts=rgba"),
-        ]
-        for indices, desc in cases:
-            with self.subTest(indices=indices, desc=desc):
-                kwargs = self._decode(indices, filter_desc=desc).call_args.kwargs
-                self.assertTrue(kwargs["selected"])
-                self.assertEqual(
-                    kwargs["filter_desc"], None if desc is None else "graph"
-                )
-
-    def test_other_filters_use_prefix(self) -> None:
-        """Arbitrary filter semantics retain the original path: the filter sees
-        every decoded frame up to the last selected one."""
-        for desc in (
-            "format=pix_fmts=rgb24|rgba",
-            "format=pix_fmts=rgb24:color_spaces=bt709",
-            "fps=10,format=pix_fmts=rgb24",
-            "setpts=PTS+1/TB,format=pix_fmts=rgb24",
-            "trim=start_frame=2,format=pix_fmts=rgb24",
-            "tpad=stop=2,format=pix_fmts=rgb24",
-            "scale=32:24,format=pix_fmts=rgb24",
-            "crop=16:16,format=pix_fmts=rgb24",
-            " format=pix_fmts=rgb24",
-            "format=pix_fmts='rgb24'",
-            "split[a][b];[a][b]hstack",
-        ):
-            with self.subTest(desc=desc):
-                self.assertFalse(
-                    self._decode([0, 2, 19], filter_desc=desc).call_args.kwargs[
-                        "selected"
-                    ]
-                )
-
     def test_filters(self) -> None:
         """The default filter converts to RGB; any filter is resolved with the
         codec, and `None` disables filtering."""

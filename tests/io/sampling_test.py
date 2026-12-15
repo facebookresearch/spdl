@@ -8,6 +8,7 @@
 
 import subprocess
 import unittest
+import warnings
 from fractions import Fraction
 from typing import Any
 
@@ -299,6 +300,96 @@ class TestSamplingConfig(unittest.TestCase):
         self.assertEqual(len(frames), 3)
         with self.assertRaises(TypeError):
             spdl.io.IndexSampling([0.5])  # pyrefly: ignore[bad-argument-type]
+
+    def test_filter_warnings(self) -> None:
+        """Filters that process each frame on their own, and the default, do
+        not warn; temporal, timing and unknown filters do, and run on the
+        selected frames."""
+        quiet: list[str | None] = [
+            None,
+            "format=pix_fmts=rgb24",
+            "scale=w=32:h=24,crop=w=16:h=16,format=pix_fmts=gray",
+            "hflip,vflip",
+            "fade=t=in:st=0:d=1",
+            spdl.io.get_video_filter_desc(scale_width=32, scale_height=24),
+        ]
+        for desc in quiet:
+            with self.subTest(desc=desc), warnings.catch_warnings():
+                warnings.simplefilter("error")
+                spdl.io.sample_decode_video(
+                    self._packets(), sampling_config=[0, 5], filter_desc=desc
+                )
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            spdl.io.sample_decode_video(self._packets(), sampling_config=[0, 5])
+        loud = [
+            "fps=5",
+            "trim=end_frame=2",
+            "select='eq(n\\,0)'",
+            "yadif",
+            "tmix=frames=3",
+            "my_filter",
+            "fade=in:0:30",
+            "fade=t=in:s=0:n=30",
+            "drawtext=text=%{n}:fontsize=8",
+            spdl.io.get_video_filter_desc(frame_rate=(5, 1)),
+        ]
+        for desc in loud:
+            with (
+                self.subTest(desc=desc),
+                self.assertWarnsRegex(UserWarning, "frame_rate"),
+            ):
+                try:
+                    spdl.io.sample_decode_video(
+                        self._packets(), sampling_config=[0, 10], filter_desc=desc
+                    )
+                except RuntimeError:
+                    pass  # An unknown filter fails after the warning.
+
+    def test_filter_names(self) -> None:
+        """Filter names are found across labels, options, quotes and escaped
+        separators."""
+        self.assertEqual(
+            _sampling._filter_names(
+                "[in]scale=w=32:h=24,select='eq(n,0)';[a]fps=fps=5[out],"
+                "drawtext=text=a\\,b"
+            ),
+            ["scale", "select", "fps", "drawtext"],
+        )
+        # `fade` by time and `drawtext` without the frame number are per frame.
+        self.assertTrue(_sampling._is_per_frame("fade=t=out:st=4:d=1"))
+        self.assertTrue(_sampling._is_per_frame("drawtext=text=%{pts}:x=1"))
+        for desc in ("fade=in:0:30", "fade=n=5", "drawtext=text=%{n}"):
+            with self.subTest(desc=desc):
+                self.assertFalse(_sampling._is_per_frame(desc))
+
+    def test_frame_count_changing_filter(self) -> None:
+        """A frame-count changing filter runs on the selected frames only, each
+        once in display order: `fps=` fills the time between them by
+        repeating each. A selection with repeated frames or overlapping clips
+        gives the frames of its sorted unique frames."""
+
+        def run(config: Any) -> tuple[np.ndarray, list[float]]:
+            with self.assertWarns(UserWarning):
+                frames = spdl.io.sample_decode_video(
+                    self._packets(),
+                    sampling_config=config,
+                    filter_desc="fps=5,format=pix_fmts=rgb24",
+                )
+            timestamps = [f.metadata.timestamps[0] for f in frames]
+            return _frames(frames), timestamps
+
+        array, timestamps = run([0, 10, 20])  # 1 second apart at 10 fps
+        # 5 frames per second from the first selected frame to the last.
+        self.assertEqual(timestamps[:10], [i / 5 for i in range(10)])
+        for t, frame in zip(timestamps, array):
+            np.testing.assert_array_equal(frame, self.full[10 * int(t)])
+        np.testing.assert_array_equal(run([0, 10, 10, 20])[0], array)
+        # Clips starting at 0, 15 and 30 cover all the frames.
+        np.testing.assert_array_equal(
+            run(spdl.io.ClipSampling(3, 30, policy="regular"))[0],
+            run(list(range(_NUM_FRAMES)))[0],
+        )
 
     def test_fused(self) -> None:
         """Under `spdl.io.fuse`, `sample_decode_video` gives the eager frames,

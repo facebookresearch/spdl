@@ -17,6 +17,11 @@ namespace spdl::core::detail {
 
 class VideoBufferWriter;
 
+// Whether the filter graph only converts the pixel format
+// (`buffer=...,format=pix_fmts=X,buffersink`), so that it outputs one frame
+// per frame.
+bool is_pixel_format_conversion(const std::string& filter_desc);
+
 // Whether the filter graph only converts the pixel format to RGB24
 // (`buffer=...,format=pix_fmts=rgb24,buffersink`), as `DirectConverter`
 // handles.

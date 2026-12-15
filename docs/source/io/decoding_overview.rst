@@ -460,6 +460,46 @@ a video at 10 frames per second (frames at 0.0, 0.1, 0.2, ... seconds) and ``fra
        sampling_config=spdl.io.ClipSampling(2, 16, policy="regular", frame_rate=10),
    )
 
+Filters
+~~~~~~~
+
+Only the selected frames go through ``filter_desc``, each once, in display order. For a filter
+that processes each frame on its own, this gives the same frames as filtering the whole video and
+selecting. Other filters see only the selected frames, not the video, so their output differs.
+They emit a ``UserWarning``, and then run on the selected frames:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 45 35
+
+   * - Kind
+     - Filters
+     - With sample decoding
+   * - Per frame
+     - ``format``, ``scale``, ``crop``, ``pad``, ``transpose``, ``hflip``, ``vflip``, ``rotate``,
+       ``colorspace``, ``eq``, ``lut*``, ``setsar``, ``setdar``, ``null``, ``copy``, ``setparams``;
+       ``fade`` by time (``st``, ``d``) and ``drawtext`` without the frame number
+     - Same frames as filtering all and selecting. No warning. The default filter and the
+       resizing and cropping of :py:func:`~spdl.io.get_video_filter_desc` are per frame.
+   * - Timing
+     - ``fps``, ``framestep``, ``select``, ``thumbnail``, ``mpdecimate``, ``trim``, ``setpts``,
+       ``minterpolate``, ``reverse``, ``loop``, ``tpad``, telecine
+     - Warning. They count and time the selected frames: e.g. ``fps=5`` on frames one second apart
+       repeats each about five times. Use ``frame_rate``, ``start`` and ``end`` instead. ``fade`` by
+       frame number and ``drawtext`` with the frame number (``%{n}``) count the selected frames
+       too.
+   * - Temporal
+     - Deinterlacing (``yadif``, ``bwdif``), temporal denoising (``hqdn3d``, ``atadenoise``),
+       ``tmix``, stabilization (``deshake``)
+     - Warning. Neighboring frames are the neighboring selected frames.
+   * - Unknown
+     - Any other filter
+     - Warning, since it may be timing or temporal.
+
+When a filter changes the number of frames, the output is the frames that it outputs, not one frame
+per selected index: the frames of a selection with repeated indices or overlapping clips go
+through the filter once each, in display order.
+
 Deprecated arguments
 ~~~~~~~~~~~~~~~~~~~~
 

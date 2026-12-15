@@ -12,6 +12,8 @@
 
 #include "libspdl/core/detail/format.h"
 #include "libspdl/ffmpeg/detail/decoder.h"
+#include "libspdl/ffmpeg/detail/direct_conversion.h"
+#include "libspdl/ffmpeg/detail/filter_graph.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 
 #include <algorithm>
@@ -262,6 +264,26 @@ std::vector<VideoFramesPtr> decode_all_groups(
   return results;
 }
 
+// Pass the frames of the groups, in order, through one filter graph.
+VideoFramesPtr filter_all(
+    uint64_t id,
+    const std::vector<VideoFramesPtr>& groups,
+    const std::string& filter_desc) {
+  detail::FilterGraphImpl graph{filter_desc};
+  auto ret = std::make_unique<VideoFrames>(id, graph.get_sink_time_base());
+  const auto add = [&](AVFrame* frame) {
+    for (auto&& f : graph.filter(frame)) {
+      ret->push_back(f.release());
+    }
+  };
+  for (const auto& frames : groups) {
+    for (auto* f : frames->get_frames()) {
+      add(f);
+    }
+  }
+  add(nullptr);
+  return ret;
+}
 } // namespace
 
 VideoFramesPtr decode_frames_at(
@@ -285,8 +307,24 @@ VideoFramesPtr decode_frames_at(
   // originally: one after another, each by a new decoder. A reset decoder can
   // output the leading pictures of an HEVC CRA keyframe that a new decoder
   // drops, which shifts the frames counted up to the last selected one.
+  // With `selected`, the selected frames of all the groups go through one
+  // filter graph, in display order. A pixel format conversion outputs one
+  // frame per frame, so it runs in the group decoders instead, overlapping the
+  // decoding, with the same output.
+  const bool filter_in_decoders = !selected ||
+      (filter_desc && detail::is_pixel_format_conversion(*filter_desc));
   auto groups = decode_all_groups(
-      *packets->codec, split, cfg, filter_desc, selected, h264_idr_split);
+      *packets->codec,
+      split,
+      cfg,
+      filter_in_decoders ? filter_desc : std::nullopt,
+      selected,
+      h264_idr_split);
+  if (!filter_in_decoders && filter_desc) {
+    auto filtered = filter_all(packets->id, groups, *filter_desc);
+    groups.clear();
+    groups.push_back(std::move(filtered));
+  }
   size_t num_frames = 0;
   for (const auto& frames : groups) {
     num_frames += frames->get_num_frames();
@@ -294,11 +332,22 @@ VideoFramesPtr decode_frames_at(
   auto ret =
       std::make_unique<VideoFrames>(packets->id, groups.at(0)->get_time_base());
   if (num_frames != unique.size()) {
-    throw std::runtime_error(
-        detail::format(
-            "Decoded {} frames for the {} selected frames.",
-            num_frames,
-            unique.size()));
+    if (filter_in_decoders || !filter_desc) {
+      throw std::runtime_error(
+          detail::format(
+              "Decoded {} frames for the {} selected frames.",
+              num_frames,
+              unique.size()));
+    }
+    // The filter graph changed the number of frames: the frames cannot be
+    // placed in the order of the selection, so they are output as the filter
+    // graph outputs them.
+    for (const auto& frames : groups) {
+      for (const auto* f : frames->get_frames()) {
+        ret->push_back(CHECK_AVALLOCATE(av_frame_clone(f)));
+      }
+    }
+    return ret;
   }
   std::vector<const AVFrame*> by_index;
   by_index.reserve(unique.size());

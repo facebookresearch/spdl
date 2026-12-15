@@ -25,6 +25,8 @@ Every config selects on a timeline, built from common options:
 
 import math
 import operator
+import re
+import warnings
 from collections.abc import Sequence, Sized
 from dataclasses import dataclass, field, KW_ONLY
 from fractions import Fraction
@@ -477,3 +479,118 @@ def _resolve_sampling(
     each frame once and output it in this order."""
     args = _native_args(_as_config(sampling_config))
     return list(_libspdl._resolve_sampling(packets, **args))
+
+
+################################################################################
+# Filters
+################################################################################
+# The filters that process each frame on their own, so that applying them to
+# the selected frames is the same as applying them to all the frames and
+# selecting (`fade` and `drawtext` only when they do not count frames; see
+# `_is_frame_filter`). Other filters (temporal, timing, or unknown) emit a warning with
+# sample decoding. The filters of `get_video_filter_desc` that process each
+# frame (scale, crop, pad, format) are here, so its default never warns.
+_PER_FRAME_FILTERS: frozenset[str] = frozenset(
+    {
+        "format",
+        "scale",
+        "crop",
+        "pad",
+        "transpose",
+        "hflip",
+        "vflip",
+        "rotate",
+        "colorspace",
+        "eq",
+        "lut",
+        "lutrgb",
+        "lutyuv",
+        "lut1d",
+        "lut3d",
+        "setsar",
+        "setdar",
+        "fade",
+        "drawtext",
+        "null",
+        "copy",
+        "setparams",
+    }
+)
+
+# Filter separators outside of quotes; `\\,` is an escaped comma.
+_SEPARATOR: re.Pattern[str] = re.compile(r"(?<!\\)[,;]")
+_LABEL: re.Pattern[str] = re.compile(r"\[[^\]]*\]")
+
+
+def _filters(filter_desc: str) -> list[tuple[str, str]]:
+    """The names and options of the filters of a filter chain description."""
+    ret = []
+    # Drop quoted parts, where separators do not separate.
+    unquoted = re.sub(r"'[^']*'", "''", filter_desc)
+    for part in _SEPARATOR.split(unquoted):
+        part = _LABEL.sub("", part).strip()
+        if not part:
+            continue
+        name, _, options = part.partition("=")
+        ret.append((re.split(r"[@ ]", name, maxsplit=1)[0], options))
+    return ret
+
+
+def _filter_names(filter_desc: str) -> list[str]:
+    """The names of the filters of a filter chain description."""
+    return [name for name, _ in _filters(filter_desc)]
+
+
+# `fade` by time (`st`, `d`) and `drawtext` without the frame number process
+# each frame on its own; `fade` by frame number (`s`, `n`, or positional) and
+# `drawtext` with the frame number count the frames they receive.
+_FADE_BY_TIME: re.Pattern[str] = re.compile(r"(^|:)(st|start_time|d|duration)=")
+_FADE_BY_FRAME: re.Pattern[str] = re.compile(r"(^|:)(s|start_frame|n|nb_frames)=|:\d")
+_FRAME_NUMBER: re.Pattern[str] = re.compile(r"%\{(n|frame_num|expr)\b|frame_num")
+
+
+def _is_frame_filter(name: str, options: str) -> bool:
+    if name == "fade":
+        return bool(_FADE_BY_TIME.search(options)) and not _FADE_BY_FRAME.search(
+            options
+        )
+    if name == "drawtext":
+        return not _FRAME_NUMBER.search(options)
+    return name in _PER_FRAME_FILTERS
+
+
+def _other_filters(filter_desc: str) -> list[str]:
+    """The filters of ``filter_desc`` that do not process each frame on their
+    own."""
+    return [n for n, o in _filters(filter_desc) if not _is_frame_filter(n, o)]
+
+
+def _is_per_frame(filter_desc: str) -> bool:
+    """Whether all the filters of ``filter_desc`` process each frame on their
+    own."""
+    return not _other_filters(filter_desc)
+
+
+def _check_filters(filter_desc: str | None, stacklevel: int) -> None:
+    """Warn if ``filter_desc`` has filters that do not process each frame on
+    its own (see `_PER_FRAME_FILTERS`)."""
+    if filter_desc is None:
+        return
+    others = _other_filters(filter_desc)
+    if not others:
+        return
+    warnings.warn(
+        f"`filter_desc` has filters that do not process each frame on its own "
+        f"({', '.join(sorted(set(others)))}). With sample decoding, the filter "
+        "graph sees only the selected frames, each once, in display order "
+        "(not in the order of the selection), not the whole video: e.g. a "
+        "frame-rate filter (`fps`) resamples the selected frames, and `trim` "
+        "or `select` counts and times them. When the filter changes the "
+        "number of frames, the output is the frames the filter graph outputs, "
+        "not one frame per selected index (repeated indices and the order of "
+        "overlapping clips are lost). To resample or trim the video, use the "
+        "`frame_rate`, `start` and `end` of the sampling config (e.g. "
+        "`spdl.io.AllFrames(frame_rate=15)`).",
+        UserWarning,
+        stacklevel=stacklevel + 1,
+    )
