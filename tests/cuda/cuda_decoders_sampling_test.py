@@ -15,6 +15,7 @@ import numpy as np
 import spdl.io
 import spdl.io.utils
 import torch
+from spdl.io import _sampling
 
 from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
 
@@ -60,6 +61,8 @@ _CONFIGS: dict[str, Any] = {
     "list": [3, 3, 41, 80, 119],
     "index": spdl.io.IndexSampling([0, 21, 21, 22, 100]),
     "timestamp": spdl.io.TimestampSampling([0.0, 2.05, 2.05, 11.95]),
+    "clips_random": spdl.io.ClipSampling(3, 4, step=3, seed=7),
+    "clips_regular": spdl.io.ClipSampling(4, 3, step=10, policy="regular"),
 }
 
 
@@ -97,6 +100,38 @@ class TestCudaSampling(unittest.TestCase):
                             self.assertTrue(torch.equal(frames, ref))
                             self.assertEqual(timestamps, ref_ts)
 
+    def test_overlapping_clips(self) -> None:
+        """Overlapping clips across keyframe groups output their frames clip
+        by clip (each frame decoded once), also when the clip is split over
+        lanes."""
+        # 120 frames: clips spanning 39 frames start at 0, 27, 54 and 81.
+        config = spdl.io.ClipSampling(4, 20, step=2, policy="regular")
+        indices = [s + 2 * j for s in (0, 27, 54, 81) for j in range(20)]
+        self.assertEqual(_sampling._resolve_sampling(_demux(self.src), config), indices)
+        ref, ref_ts = _cpu_nv12(self.src, config)
+        for num_lanes in (1, 4):
+            with spdl.io.cuda_decoders(self.cfg, num_lanes=num_lanes) as decoders:
+                full = spdl.io.to_torch(decoders.decode(_demux(self.src))).cpu()
+                buffer = decoders.sample_decode(
+                    _demux(self.src), sampling_config=config
+                )
+            frames, timestamps = _gpu(buffer)
+            with self.subTest(num_lanes=num_lanes):
+                self.assertTrue(torch.equal(frames, full[indices]))
+                self.assertTrue(torch.equal(frames, ref))
+                self.assertEqual(timestamps, ref_ts)
+
+    def test_reshape_to_clips(self) -> None:
+        """The flat output reshapes to one clip per row."""
+        config = spdl.io.ClipSampling(2, 5, seed=0)
+        with spdl.io.cuda_decoders(self.cfg) as decoders:
+            buffer = decoders.sample_decode(
+                _demux(self.src), sampling_config=config, pix_fmt="rgb"
+            )
+        frames = spdl.io.to_torch(buffer)
+        clips = frames.reshape(2, 5, *frames.shape[1:])
+        self.assertEqual(tuple(clips.shape), (2, 5, 3, 240, 320))
+
     def test_arguments(self) -> None:
         """`sampling_config` is keyword-only and required; `timestamps` and
         `indices` are not accepted."""
@@ -111,3 +146,7 @@ class TestCudaSampling(unittest.TestCase):
             for kwargs in cases:
                 with self.subTest(kwargs=kwargs), self.assertRaises(TypeError):
                     decoders.sample_decode(_demux(self.src), **kwargs)
+            with self.assertRaises(ValueError):
+                decoders.sample_decode(
+                    _demux(self.src), sampling_config=spdl.io.ClipSampling(1, 200)
+                )

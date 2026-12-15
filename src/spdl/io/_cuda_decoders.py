@@ -500,8 +500,9 @@ class CudaDecoders:
 
         The GPU counterpart of :py:func:`sample_decode_video`, with the same
         selection: ``sampling_config`` gives the frames by index
-        (:py:class:`IndexSampling`, or a plain list of indices) or by time
-        (:py:class:`TimestampSampling`). The output is the same as decoding all the frames with
+        (:py:class:`IndexSampling`, or a plain list of indices), by time
+        (:py:class:`TimestampSampling`) or as clips (:py:class:`ClipSampling`).
+        The output is the same as decoding all the frames with
         :py:meth:`decode` and selecting them, but only what the selected
         frames need is decoded. The packets are split
         at the keyframes that decoding can start from (H.264 and HEVC IDR
@@ -515,11 +516,11 @@ class CudaDecoders:
         Args:
             packets: See :py:meth:`decode`.
             sampling_config: The frames to output (keyword only):
-                :py:class:`IndexSampling`, :py:class:`TimestampSampling`, or a
-                sequence of frame indices (``[0, 30, 60]`` is
-                ``IndexSampling([0, 30, 60])``). Each frame is decoded once; a
-                frame output several times (a repeated index or time) is
-                copied.
+                :py:class:`IndexSampling`, :py:class:`TimestampSampling`,
+                :py:class:`ClipSampling`, or a sequence of frame indices
+                (``[0, 30, 60]`` is ``IndexSampling([0, 30, 60])``). Each frame
+                is decoded once; a frame output several times (a repeated index
+                or time, overlapping clips) is copied.
             pix_fmt: See :py:meth:`decode`.
             crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
             scale_width, scale_height: See :py:meth:`decode`.
@@ -533,6 +534,14 @@ class CudaDecoders:
                # The frames displayed at 1.0 and 2.5 seconds.
                buffer = decoders.sample_decode(
                    packets, sampling_config=spdl.io.TimestampSampling([1.0, 2.5]))
+               # 4 random clips of 8 frames, as [4, 8, 3, H, W].
+               buffer = decoders.sample_decode(
+                   packets,
+                   sampling_config=spdl.io.ClipSampling(4, 8, seed=0),
+                   pix_fmt="rgb",
+               )
+               frames = spdl.io.to_torch(buffer)
+               clips = frames.reshape(4, 8, *frames.shape[1:])
 
         Returns:
             The selected frames, in the order of ``sampling_config``.
@@ -542,8 +551,8 @@ class CudaDecoders:
         Raises:
             NvDecUnsupportedStreamError: The GPU does not support the stream.
             ValueError: The selection is invalid (an empty or decreasing list,
-                a non-finite time), or the options are invalid (see
-                :py:meth:`decode`).
+                a non-finite time, a video too short for a clip), or the
+                options are invalid (see :py:meth:`decode`).
             IndexError: An index is beyond the frames of the time window, or a
                 time is before its first frame, or at or after the end of its
                 last frame.

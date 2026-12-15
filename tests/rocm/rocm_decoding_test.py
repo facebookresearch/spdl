@@ -20,6 +20,7 @@ from typing import Any, Literal
 
 import numpy as np
 import spdl.io
+import spdl.io._sampling
 import spdl.io.utils
 import torch
 from numpy.typing import NDArray
@@ -863,3 +864,44 @@ class TestSampleDecodeGroups(_GpuTestCase):
                     _demux(path, "h264"),
                     sampling_config=spdl.io.TimestampSampling(times),
                 )
+
+    def test_sampling_configs(self) -> None:
+        """Each sampling config selects the same frames as the CPU decoding,
+        including overlapping clips (each frame decoded once, output clip by
+        clip); the selection is keyword-only."""
+        path = _encode("h264", 320, 240, seconds=10, gop=60)
+        full, seconds = self._full(path, "h264")
+        configs: list[Any] = [
+            [3, 3, 70, 299],
+            spdl.io.ClipSampling(3, 4, step=3, seed=7),
+            spdl.io.ClipSampling(2, 3, step=5, policy="regular"),
+        ]
+        for config in configs:
+            with self.subTest(config=config):
+                indices = spdl.io._sampling._resolve_sampling(
+                    _demux(path, "h264"), config
+                )
+                buffer = self.decoders.sample_decode(
+                    _demux(path, "h264"), sampling_config=config
+                )
+                meta = buffer.metadata
+                assert meta is not None
+                torch.testing.assert_close(
+                    torch.from_dlpack(buffer).cpu(), full[indices], rtol=0, atol=0
+                )
+                self.assertEqual(list(meta.timestamps), [seconds[i] for i in indices])
+        # Clips spanning 119 frames, evenly spaced: they overlap.
+        config = spdl.io.ClipSampling(5, 60, step=2, policy="regular")
+        last = len(seconds) - 119
+        indices = [k * last // 4 + 2 * j for k in range(5) for j in range(60)]
+        self.assertEqual(
+            spdl.io._sampling._resolve_sampling(_demux(path, "h264"), config), indices
+        )
+        buffer = self.decoders.sample_decode(
+            _demux(path, "h264"), sampling_config=config
+        )
+        torch.testing.assert_close(
+            torch.from_dlpack(buffer).cpu(), full[indices], rtol=0, atol=0
+        )
+        with self.assertRaises(TypeError):
+            self.decoders.sample_decode(_demux(path, "h264"), [0])  # pyre-ignore[19]

@@ -14,6 +14,7 @@
 #include <libspdl/ffmpeg/packet_utils.h>
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/unique_ptr.h>
@@ -66,15 +67,19 @@ void register_packets(nb::module_& m, nb::module_& core) {
       [](const VideoPackets& packets,
          const std::string& kind,
          const std::vector<int64_t>& indices,
-         const std::vector<double>& timestamps) {
+         const std::vector<double>& timestamps,
+         const std::optional<
+             std::tuple<size_t, size_t, size_t, bool, std::optional<uint64_t>>>&
+             clips) {
         return resolve_sampling(
-            packets, make_sampling_spec(kind, indices, timestamps));
+            packets, make_sampling_spec(kind, indices, timestamps, clips));
       },
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("packets"),
       nb::kw_only(),
       nb::arg("kind"),
       nb::arg("indices") = std::vector<int64_t>{},
-      nb::arg("timestamps") = std::vector<double>{});
+      nb::arg("timestamps") = std::vector<double>{},
+      nb::arg("clips") = nb::none());
 }
 } // namespace spdl::core

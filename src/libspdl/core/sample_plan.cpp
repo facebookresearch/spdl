@@ -303,4 +303,23 @@ std::optional<SamplePlan> plan_sample_decode(
       .selected_pts = std::move(selected)};
 }
 
+std::vector<size_t> sort_frame_indices(std::vector<int64_t>& frame_indices) {
+  if (std::is_sorted(frame_indices.begin(), frame_indices.end())) {
+    return {};
+  }
+  std::vector<size_t> slots(frame_indices.size());
+  for (size_t i = 0; i < slots.size(); ++i) {
+    slots[i] = i;
+  }
+  std::stable_sort(slots.begin(), slots.end(), [&](size_t a, size_t b) {
+    return frame_indices[a] < frame_indices[b];
+  });
+  std::vector<int64_t> sorted(frame_indices.size());
+  for (size_t n = 0; n < slots.size(); ++n) {
+    sorted[n] = frame_indices[slots[n]];
+  }
+  frame_indices = std::move(sorted);
+  return slots;
+}
+
 } // namespace spdl::core

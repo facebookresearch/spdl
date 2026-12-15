@@ -52,6 +52,10 @@ struct Job {
   // selected frames, which identify them (see `core::plan_sample_decode`).
   std::vector<std::pair<size_t, size_t>> ranges;
   std::vector<int64_t> selected_pts;
+  // The output position of each frame in decoding order, when the frames
+  // were selected out of order; empty if the output order is the decoding
+  // order (see `core::sort_frame_indices`).
+  std::vector<size_t> output_slots;
   // The RGB/BGR conversion, and the color tags of the clip's codec.
   core::ColorMatrix color_matrix = core::ColorMatrix::Auto;
   core::ColorRange color_range = core::ColorRange::Auto;

@@ -75,6 +75,11 @@ struct DecodeJob {
   std::vector<int64_t> selected_pts;
   // The number of selected frames each range outputs.
   std::vector<size_t> range_frames;
+  // The output position of each frame in decoding order, when the frames
+  // were selected out of order (`frame_indices` is sorted for decoding);
+  // empty if the output order is the decoding order. See
+  // `core::sort_frame_indices`.
+  std::vector<size_t> output_slots;
   // Set for a part of a clip whose ranges are decoded on several lanes: the
   // state shared by the parts, and the output slot of the part's first frame.
   // The packets, the output and the future are those of the clip.
@@ -125,6 +130,8 @@ struct SplitClip {
 // The packets and the output of a clip, or of the clip of a part.
 const spdl::core::VideoPackets& get_packets(const DecodeJob& job);
 uint8_t* get_output_data(const DecodeJob& job);
+// The output slots of the job's clip (the clip of a split part).
+const std::vector<size_t>& get_output_slots(const DecodeJob& job);
 
 // FIFO of submitted jobs, shared by the lanes.
 class JobQueue {

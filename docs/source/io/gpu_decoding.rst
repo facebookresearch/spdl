@@ -90,6 +90,8 @@ The ``sampling_config`` argument says which frames to output, the same way on th
 
 - :py:class:`~spdl.io.IndexSampling`, or a plain list of indices: the frames at these indices.
 - :py:class:`~spdl.io.TimestampSampling`: the frame displayed at each time (in seconds).
+- :py:class:`~spdl.io.ClipSampling`: a number of clips of a number of frames each, placed at
+  random or regularly, with frames a number of frames apart.
 
 The output holds only the selected frames, the same as decoding all the frames and selecting them:
 
@@ -99,6 +101,14 @@ The output holds only the selected frames, the same as decoding all the frames a
    buffer = decoders.sample_decode(
        packets, sampling_config=spdl.io.TimestampSampling([0.5, 1.0, 1.5]), pix_fmt="rgb"
    )
+   # 4 random clips of 8 consecutive frames, as [4, 8, 3, H, W].
+   buffer = decoders.sample_decode(
+       packets, sampling_config=spdl.io.ClipSampling(4, 8, seed=0), pix_fmt="rgb"
+   )
+   frames = spdl.io.to_torch(buffer)
+   clips = frames.reshape(4, 8, *frames.shape[1:])
+
+Clips can overlap; each frame is decoded once and copied to every place it is output.
 
 Only what the selected frames need is decoded.
 The packets are split at the keyframes that decoding can start from (H.264 and HEVC IDR pictures,

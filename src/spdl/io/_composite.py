@@ -823,9 +823,10 @@ def sample_decode_video(
 
     This function decodes the input video packets and returns the frames
     that ``sampling_config`` selects: by index (:py:class:`IndexSampling`, or
-    a plain list of indices) or by time (:py:class:`TimestampSampling`), with
-    the same selection as :py:meth:`CudaDecoders.sample_decode`. Internally,
-    it splits the packets into
+    a plain list of indices), by time (:py:class:`TimestampSampling`) or as
+    clips (:py:class:`ClipSampling`), with the same selection as
+    :py:meth:`CudaDecoders.sample_decode`. Internally, it splits the packets
+    into
     smaller set of packets and decode the minimum number of frames to
     retrieve the specified frames. H.264 recovery-point keyframes retain
     their preceding dependencies; only verified IDR packets (with their
@@ -922,15 +923,19 @@ def sample_decode_video(
            # The frames displayed at 1.0 and 2.5 seconds.
            frames = spdl.io.sample_decode_video(
                packets, sampling_config=spdl.io.TimestampSampling([1.0, 2.5]))
+           # 4 random clips of 8 frames: 32 frames, clip by clip.
+           frames = spdl.io.sample_decode_video(
+               packets, sampling_config=spdl.io.ClipSampling(4, 8, seed=0))
 
     Args:
         packets: The input video packets.
         indices: *Deprecated:* use ``sampling_config``. Indices of the frames
             to decode, as :py:class:`IndexSampling`.
         sampling_config: The frames to decode (keyword only):
-            :py:class:`IndexSampling`, :py:class:`TimestampSampling`, or a
-            sequence of frame indices. Each frame is decoded once; a frame
-            output several times (a repeated index or time) is a copy.
+            :py:class:`IndexSampling`, :py:class:`TimestampSampling`,
+            :py:class:`ClipSampling`, or a sequence of frame indices. Each
+            frame is decoded once; a frame output several times (a repeated
+            index or time, overlapping clips) is a copy.
         decode_config:
             *Optional:* Decode config.
             See :py:func:`~spdl.io.decode_config`.
@@ -943,7 +948,7 @@ def sample_decode_video(
     Raises:
         ValueError: Neither ``sampling_config`` nor ``indices`` is given, or
             both are; or the selection is invalid (an empty or decreasing
-            list, a non-finite time).
+            list, a non-finite time, a video too short for a clip).
         IndexError: An index is beyond the frames, or a time is outside of
             them.
 

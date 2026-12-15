@@ -82,10 +82,9 @@ constexpr uintptr_t kPerThreadDefaultStream = 0x2;
 constexpr int kLanesPerEngine = 2;
 
 void check_frame_indices(const std::vector<int64_t>& indices) {
-  for (size_t i = 0; i < indices.size(); ++i) {
-    if (indices[i] < 0 || (i > 0 && indices[i] < indices[i - 1])) {
-      throw std::invalid_argument(
-          "The frame indices must be non-negative and non-decreasing.");
+  for (const auto i : indices) {
+    if (i < 0) {
+      throw std::invalid_argument("The frame indices must be non-negative.");
     }
   }
 }
@@ -581,6 +580,9 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
         max_frames,
         std::move(queue));
     job->frame_indices = std::move(options.frame_indices);
+    // Frames selected out of order (e.g. overlapping clips) are decoded in
+    // order and written to their output positions.
+    job->output_slots = spdl::core::sort_frame_indices(job->frame_indices);
     if (!job->frame_indices.empty()) {
       plan_ranges(*job);
     }

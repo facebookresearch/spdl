@@ -8,6 +8,8 @@
 
 #include "libspdl/rocm/detail/lane.h"
 
+#include <libspdl/core/sample_plan.h>
+
 #include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/rocm/detail/color_conversion.h"
@@ -614,10 +616,14 @@ void Lane::copy_out(size_t surface_index, size_t repeats) {
   const size_t frame_bytes = job.format == RocmOutputFormat::NV12
       ? size_t(job.width) * bps * size_t(job.height) * 3 / 2
       : 3 * size_t(job.width) * size_t(job.height);
+  // The output of the n-th selected frame in decoding order.
+  const auto slot_data = [&](size_t n) {
+    return out + core::get_output_slot(job.output_slots, n) * frame_bytes;
+  };
+  auto* dst = slot_data(c.num_frames);
   if (job.format == RocmOutputFormat::NV12) {
     const size_t row = size_t(job.width) * bps;
     const size_t luma = row * size_t(job.height);
-    auto* dst = out + c.num_frames * (luma * 3 / 2);
     check_hip(
         hipMemcpy2DAsync(
             dst,
@@ -641,7 +647,6 @@ void Lane::copy_out(size_t surface_index, size_t repeats) {
             stream),
         "hipMemcpy2DAsync");
   } else {
-    const size_t frame = 3 * size_t(job.width) * size_t(job.height);
     nv12_to_planar_rgb(
         stream,
         y,
@@ -649,19 +654,18 @@ void Lane::copy_out(size_t surface_index, size_t repeats) {
         uv,
         surface.pitch[1],
         c.high_bit_depth,
-        out + c.num_frames * frame,
+        dst,
         job.width,
         job.height,
         job.format == RocmOutputFormat::BGR,
         c.yuv_to_rgb);
   }
   // A repeated index outputs the frame again: copy it within the output.
-  auto* src = out + c.num_frames * frame_bytes;
   for (size_t i = 1; i <= repeats; ++i) {
     check_hip(
         hipMemcpyAsync(
-            src + i * frame_bytes,
-            src,
+            slot_data(c.num_frames + i),
+            dst,
             frame_bytes,
             hipMemcpyDeviceToDevice,
             stream),
@@ -1021,8 +1025,9 @@ void Lane::finish(Job& job) {
   auto out = std::move(job.output);
   out->shape[0] = c.num_frames;
   out->ready = std::move(ready);
-  out->metadata = std::make_shared<core::FramesMetadata>(
-      core::FramesMetadata{.pts = std::move(c.pts), .time_base = c.time_base});
+  out->metadata = std::make_shared<core::FramesMetadata>(core::FramesMetadata{
+      .pts = core::to_output_order(std::move(c.pts), job.output_slots),
+      .time_base = c.time_base});
   pool_.counters.clips += 1;
   pool_.counters.frames += static_cast<int64_t>(c.num_frames);
   pool_.counters.setup_ns +=

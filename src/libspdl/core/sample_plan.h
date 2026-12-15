@@ -43,4 +43,32 @@ std::optional<SamplePlan> plan_sample_decode(
     const VideoPackets& packets,
     const std::vector<int64_t>& frame_indices);
 
+/// Sort `frame_indices` (stably), for decoding in order, and return the
+/// output position of each sorted entry (its position in the given order).
+/// Empty if they were already sorted, i.e. the output order is the sorted
+/// order.
+std::vector<size_t> sort_frame_indices(std::vector<int64_t>& frame_indices);
+
+/// The output position of the `n`-th frame in decoding order.
+inline size_t get_output_slot(const std::vector<size_t>& slots, size_t n) {
+  return slots.empty() ? n : slots[n];
+}
+
+/// Values given in decoding order (e.g. the pts of the frames), in output
+/// order.
+template <typename T>
+std::vector<T> to_output_order(
+    std::vector<T> values,
+    const std::vector<size_t>& slots) {
+  // A partial output (an error path) is left as is.
+  if (slots.size() != values.size()) {
+    return values;
+  }
+  std::vector<T> ret(values.size());
+  for (size_t n = 0; n < values.size(); ++n) {
+    ret[slots[n]] = std::move(values[n]);
+  }
+  return ret;
+}
+
 } // namespace spdl::core

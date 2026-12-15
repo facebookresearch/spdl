@@ -62,6 +62,10 @@ uint8_t* get_output_data(const DecodeJob& job) {
   return static_cast<uint8_t*>(output->data());
 }
 
+const std::vector<size_t>& get_output_slots(const DecodeJob& job) {
+  return job.split ? job.split->clip->output_slots : job.output_slots;
+}
+
 bool JobQueue::push(DecodeJobPtr job, const Split& split) {
   size_t num_jobs = 1;
   {

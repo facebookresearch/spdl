@@ -27,6 +27,7 @@
 #include <cstring>
 #include <memory>
 #include <optional>
+#include <random>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -498,6 +499,40 @@ std::vector<size_t> get_frame_indices_at(
 }
 
 namespace {
+// SplitMix64: small, fast and the same on every platform.
+class SplitMix64 {
+  uint64_t state_;
+
+ public:
+  explicit SplitMix64(uint64_t seed) : state_(seed) {}
+  uint64_t next() {
+    uint64_t z = (state_ += 0x9e3779b97f4a7c15ULL);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+    return z ^ (z >> 31);
+  }
+  // Uniform in [0, n], by rejection, without modulo bias.
+  uint64_t uniform_int(uint64_t n) {
+    if (n == UINT64_MAX) {
+      return next();
+    }
+    const uint64_t range = n + 1;
+    const uint64_t limit = UINT64_MAX - UINT64_MAX % range;
+    uint64_t x = next();
+    while (x >= limit) {
+      x = next();
+    }
+    return x % range;
+  }
+};
+
+uint64_t random_seed() {
+  std::random_device device;
+  return (uint64_t{device()} << 32) ^ device();
+}
+} // namespace
+
+namespace {
 // The number of frames of the packets' time window.
 size_t get_num_window_frames(const VideoPackets& packets) {
   size_t ret = 0;
@@ -512,6 +547,46 @@ size_t get_num_window_frames(const VideoPackets& packets) {
   }
   return ret;
 }
+
+// The frame indices of the clips, on `size` frames.
+std::vector<size_t> get_clip_positions(size_t size, const ClipSampling& clips) {
+  if (!clips.num_clips || !clips.frames_per_clip || !clips.step) {
+    throw std::invalid_argument(
+        "`num_clips`, `frames_per_clip` and `step` must be positive.");
+  }
+  const size_t n = clips.frames_per_clip;
+  const size_t span = (n - 1) * clips.step + 1;
+  if (size < span) {
+    throw std::invalid_argument(
+        detail::format(
+            "The video has {} frames, too few for a clip of {} frames with "
+            "step {} ({} frames).",
+            size,
+            n,
+            clips.step,
+            span));
+  }
+  SplitMix64 rng{clips.seed ? *clips.seed : random_seed()};
+  const size_t last = size - span;
+  std::vector<size_t> starts;
+  starts.reserve(clips.num_clips);
+  for (size_t k = 0; k < clips.num_clips; ++k) {
+    starts.push_back(
+        clips.regular
+            ? (clips.num_clips > 1 ? k * last / (clips.num_clips - 1) : 0)
+            : static_cast<size_t>(rng.uniform_int(last)));
+  }
+  std::sort(starts.begin(), starts.end());
+  std::vector<size_t> ret;
+  ret.reserve(clips.num_clips * n);
+  for (const auto start : starts) {
+    for (size_t j = 0; j < n; ++j) {
+      ret.push_back(start + j * clips.step);
+    }
+  }
+  return ret;
+}
+
 } // namespace
 
 std::vector<size_t> resolve_sampling(
@@ -542,6 +617,8 @@ std::vector<size_t> resolve_sampling(
         }
       }
       return get_frame_indices_at(packets, spec.timestamps);
+    case SamplingSpec::Kind::Clips:
+      return get_clip_positions(size, spec.clips);
   }
   SPDL_FAIL_INTERNAL("Unexpected sampling kind.");
 }
@@ -549,7 +626,10 @@ std::vector<size_t> resolve_sampling(
 SamplingSpec make_sampling_spec(
     const std::string& kind,
     const std::vector<int64_t>& indices,
-    const std::vector<double>& timestamps) {
+    const std::vector<double>& timestamps,
+    const std::optional<
+        std::tuple<size_t, size_t, size_t, bool, std::optional<uint64_t>>>&
+        clips) {
   SamplingSpec ret;
   ret.indices = indices;
   ret.timestamps = timestamps;
@@ -557,6 +637,18 @@ SamplingSpec make_sampling_spec(
     ret.kind = SamplingSpec::Kind::Indices;
   } else if (kind == "timestamps") {
     ret.kind = SamplingSpec::Kind::Timestamps;
+  } else if (kind == "clips") {
+    if (!clips) {
+      throw std::invalid_argument("`clips` is required.");
+    }
+    const auto& [num, per_clip, step, regular, seed] = *clips;
+    ret.kind = SamplingSpec::Kind::Clips;
+    ret.clips = ClipSampling{
+        .num_clips = num,
+        .frames_per_clip = per_clip,
+        .step = step,
+        .regular = regular,
+        .seed = seed};
   } else {
     throw std::invalid_argument(
         detail::format("Unknown sampling kind: {}", kind));

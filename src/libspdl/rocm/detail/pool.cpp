@@ -369,10 +369,8 @@ RocmFuture Pool::submit(
       throw std::runtime_error("No packets to decode.");
     }
     for (size_t i = 0; i < frame_indices.size(); ++i) {
-      if (frame_indices[i] < 0 ||
-          (i > 0 && frame_indices[i] < frame_indices[i - 1])) {
-        throw std::invalid_argument(
-            "The frame indices must be non-negative and non-decreasing.");
+      if (frame_indices[i] < 0) {
+        throw std::invalid_argument("The frame indices must be non-negative.");
       }
     }
     if (!frame_indices.empty()) {
@@ -380,6 +378,9 @@ RocmFuture Pool::submit(
       job.capacity = frame_indices.size();
     }
     job.frame_indices = std::move(frame_indices);
+    // Frames selected out of order (e.g. overlapping clips) are decoded in
+    // order and written to their output positions.
+    job.output_slots = core::sort_frame_indices(job.frame_indices);
     if ((c == Codec::H264 || c == Codec::HEVC) && !annex_b) {
       throw std::runtime_error(
           core::detail::format(

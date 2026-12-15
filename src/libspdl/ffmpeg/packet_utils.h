@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -62,14 +63,28 @@ std::vector<size_t> get_frame_indices_at(
     const VideoPackets& packets,
     const std::vector<double>& times);
 
+/// Clips of frames to select; see `spdl.io.ClipSampling`.
+struct ClipSampling {
+  size_t num_clips = 1;
+  size_t frames_per_clip = 1;
+  /// Frames between the frames of a clip.
+  size_t step = 1;
+  /// Evenly spaced starts, instead of random ones.
+  bool regular = false;
+  /// The seed of the random starts; a random seed if not set.
+  std::optional<uint64_t> seed;
+};
+
 /// A sampling config; see `spdl.io._sampling`.
 struct SamplingSpec {
-  enum class Kind { Indices, Timestamps };
+  enum class Kind { Indices, Timestamps, Clips };
   Kind kind = Kind::Indices;
   /// `Kind::Indices`: indices of the frames of the time window.
   std::vector<int64_t> indices;
   /// `Kind::Timestamps`: times in seconds, non-decreasing.
   std::vector<double> timestamps;
+  /// `Kind::Clips`.
+  ClipSampling clips;
 };
 
 /// The frames that `spec` selects, in output order, as indices of the frames
@@ -79,9 +94,17 @@ struct SamplingSpec {
 /// - `Indices`: the frame at each index.
 /// - `Timestamps`: the frame displayed at each time (see
 ///   `get_frame_indices_at`).
+/// - `Clips`: clips of `frames_per_clip` frames `step` apart. A clip starts
+///   at a frame from 0 to `size - span`, where `span = (frames_per_clip -
+///   1) * step + 1`. Regular starts are evenly spaced from the first to the
+///   last valid start (rounded down); random starts are uniform over the
+///   valid starts, from a generator seeded with `seed` (SplitMix64), so the
+///   same seed gives the same clips on every platform. The clips are output
+///   in ascending order of their starts.
 ///
-/// @throws std::invalid_argument If the time window has no frame, or the
-/// times are decreasing.
+/// @throws std::invalid_argument If the time window has no frame, a value is
+/// invalid, the times are decreasing, or the video is too short for one
+/// clip.
 /// @throws std::out_of_range If an index is beyond the frames, or a time is
 /// outside of them.
 std::vector<size_t> resolve_sampling(
@@ -90,11 +113,15 @@ std::vector<size_t> resolve_sampling(
 
 /// A sampling spec from its parts, as `spdl.io._sampling` passes them.
 ///
-/// @param kind `"indices"` or `"timestamps"`.
+/// @param kind `"indices"`, `"timestamps"` or `"clips"`.
+/// @param clips `(num_clips, frames_per_clip, step, regular, seed)`.
 SamplingSpec make_sampling_spec(
     const std::string& kind,
     const std::vector<int64_t>& indices,
-    const std::vector<double>& timestamps);
+    const std::vector<double>& timestamps,
+    const std::optional<
+        std::tuple<size_t, size_t, size_t, bool, std::optional<uint64_t>>>&
+        clips);
 
 /// Get packet timestamps in seconds.
 ///

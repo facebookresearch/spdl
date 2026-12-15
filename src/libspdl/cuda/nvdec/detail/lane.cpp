@@ -10,6 +10,7 @@
 #include "libspdl/core/detail/format.h"
 
 #include <libspdl/core/rational_utils.h>
+#include <libspdl/core/sample_plan.h>
 #include <libspdl/cuda/nvdec/decoders.h>
 
 #include "libspdl/core/detail/logging.h"
@@ -313,7 +314,9 @@ void Lane::complete_part(
     clip.output->ready_event = std::move(ready);
     clip.output->metadata =
         std::make_shared<spdl::core::FramesMetadata>(spdl::core::FramesMetadata{
-            .pts = std::move(split.pts), .time_base = time_base_});
+            .pts = spdl::core::to_output_order(
+                std::move(split.pts), clip.output_slots),
+            .time_base = time_base_});
     ++counters_.clips;
     counters_.frames += static_cast<int64_t>(clip.output->shape[0]);
     clip.future.set_result(std::move(*clip.output));
@@ -425,7 +428,9 @@ void Lane::decode(DecodeJob& job) {
   job.output->ready_event = std::move(ready);
   job.output->metadata =
       std::make_shared<spdl::core::FramesMetadata>(spdl::core::FramesMetadata{
-          .pts = std::exchange(frame_pts_, {}), .time_base = time_base_});
+          .pts = spdl::core::to_output_order(
+              std::exchange(frame_pts_, {}), job.output_slots),
+          .time_base = time_base_});
   release_decoder();
   job.packets.reset();
   job.future.set_result(std::move(*job.output));
@@ -887,13 +892,19 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
   counters_.copy_wait_ns += copy_wait;
   counters_.sync_ns += steady_now_ns() - t0 - copy_wait;
   try {
+    const size_t bytes = get_frame_bytes(job_->format, width, height);
+    // The output of the n-th selected frame in decoding order.
+    const auto slot_data = [&](size_t n) {
+      return get_output_data(*job_) +
+          spdl::core::get_output_slot(
+              get_output_slots(*job_), job_->first_slot + n) *
+          bytes;
+    };
     uint8_t* dst = nullptr;
     if (chunk_stream_) {
       dst = next_stream_slot(width, height, info->timestamp);
     } else {
-      dst = get_output_data(*job_) +
-          (job_->first_slot + num_frames_) *
-              get_frame_bytes(job_->format, width, height);
+      dst = slot_data(num_frames_);
       frame_pts_.push_back(info->timestamp);
     }
     write_frame(
@@ -906,11 +917,10 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
         height,
         job_->format == NvDecOutputFormat::NV12 ? spdl::core::YuvToRgb{}
                                                 : get_yuv_to_rgb());
-    const size_t bytes = get_frame_bytes(job_->format, width, height);
     for (size_t i = 1; i <= repeats; ++i) {
       CHECK_CU(
           cuMemcpyDtoDAsync(
-              reinterpret_cast<CUdeviceptr>(dst + i * bytes),
+              reinterpret_cast<CUdeviceptr>(slot_data(num_frames_ + i)),
               reinterpret_cast<CUdeviceptr>(dst),
               bytes,
               stream_),
