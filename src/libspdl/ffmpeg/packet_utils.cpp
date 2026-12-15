@@ -21,12 +21,15 @@
 #include <algorithm>
 #include <bitset>
 #include <cassert>
+#include <climits>
 #include <cmath>
 #include <concepts>
 #include <cstring>
+#include <memory>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 extern "C" {
@@ -83,6 +86,16 @@ std::optional<H264AccessUnit> h264_access_unit(
   const auto size = static_cast<size_t>(packet.size);
   H264AccessUnit unit;
   bool other_vcl = false;
+  // In Annex B, finding the NAL units means searching the bytes for start
+  // codes, so the search stops at the first slice instead of reading the
+  // slice data: the NAL units before it decide (the parameter sets come
+  // before it, and the other slices of a valid access unit are of the same
+  // type). With length prefixes, every NAL unit is checked, since it costs
+  // only a jump per NAL unit.
+  const auto is_vcl = [&](size_t offset) {
+    const auto type = data[offset] & 31;
+    return type >= 1 && type <= 5;
+  };
   const auto accept_nal = [&](size_t offset, size_t length) {
     if (length < 2 || (data[offset] & 0x80)) {
       return false;
@@ -170,6 +183,12 @@ std::optional<H264AccessUnit> h264_access_unit(
       return std::nullopt;
     }
     start = i + prefix;
+    if (*start < size && is_vcl(*start)) {
+      if (!accept_nal(*start, size - *start)) {
+        return std::nullopt;
+      }
+      return result();
+    }
     i += prefix - 1;
   }
   if (!start || *start >= size || !accept_nal(*start, size - *start)) {
@@ -264,15 +283,40 @@ std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_indices(
   // packet of which PTS is bellow the next split's key PTS.
   std::vector<std::tuple<size_t, size_t, size_t>> ret;
   ret.reserve(keyframe_pts.size() - 1);
+  // The stray packets of a split are the packets after the next key frame
+  // with a PTS below it; the split ends after the last of them. With the
+  // suffix minimum of the PTS (non-decreasing), the last packet whose PTS is
+  // below a value is the last index whose suffix minimum is below it, found
+  // by bisection instead of a scan of the rest of the packets per split.
+  std::vector<int64_t> suffix_min(packets.size() + 1, LLONG_MAX);
+  for (size_t i = packets.size(); i-- > 0;) {
+    suffix_min[i] = (std::min)(suffix_min[i + 1], packets[i]->pts);
+  }
+  // The largest i >= from with a PTS below `pts`, if any.
+  const auto last_below = [&](size_t from,
+                              int64_t pts) -> std::optional<size_t> {
+    if (suffix_min[from] >= pts) {
+      return std::nullopt;
+    }
+    size_t lo = from, hi = packets.size() - 1;
+    while (lo < hi) {
+      const size_t mid = lo + (hi - lo + 1) / 2;
+      if (suffix_min[mid] < pts) {
+        lo = mid;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return lo;
+  };
   for (size_t split = 0; split < keyframe_pts.size() - 1; ++split) {
     auto [start, min_pts] = keyframe_pts[split];
     auto [end, max_pts] = keyframe_pts[split + 1];
 
     // Check if there are stray packets
-    for (size_t i = end + 1; i < packets.size(); ++i) {
-      auto pkt = packets[i];
-      if (pkt->pts < max_pts) {
-        end = i + 1;
+    if (end + 1 < packets.size()) {
+      if (const auto last = last_below(end + 1, max_pts)) {
+        end = *last + 1;
       }
     }
 
@@ -288,6 +332,28 @@ std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_indices(
     ret.emplace_back(start, end, num_invalid);
   }
   return ret;
+}
+
+using Groups = std::vector<std::tuple<size_t, size_t, size_t>>;
+
+// `get_keyframe_indices`, cached on the packets: the scan of every packet is
+// done once per packets object (and its copies), not once per call.
+std::shared_ptr<const Groups> get_cached_keyframe_indices(
+    const PacketSeries& series,
+    const AVCodecParameters* codec) {
+  std::string key = "keyframe_groups";
+  if (codec) {
+    key += detail::format(":{}:", int(codec->codec_id));
+    if (codec->extradata && codec->extradata_size > 0) {
+      key.append(
+          reinterpret_cast<const char*>(codec->extradata),
+          static_cast<size_t>(codec->extradata_size));
+    }
+  }
+  return std::static_pointer_cast<const Groups>(series.get_cached(key, [&] {
+    return std::make_shared<const Groups>(
+        get_keyframe_indices(detail::get_packets(series), codec));
+  }));
 }
 
 VideoPacketsPtr
@@ -308,12 +374,12 @@ extract_packets(const VideoPacketsPtr& src, size_t start, size_t end) {
 
 std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_groups(
     const VideoPackets& packets) {
-  const auto& pkts = detail::get_packets(packets.pkts);
-  if (pkts.empty()) {
+  if (detail::get_packets(packets.pkts).empty()) {
     return {};
   }
-  return get_keyframe_indices(
-      pkts, packets.codec ? detail::get_codecpar(*packets.codec) : nullptr);
+  return *get_cached_keyframe_indices(
+      packets.pkts,
+      packets.codec ? detail::get_codecpar(*packets.codec) : nullptr);
 }
 
 std::vector<std::tuple<VideoPacketsPtr, std::vector<size_t>>>
@@ -340,10 +406,12 @@ extract_packets_at_indices(
       i += offset;
     }
   }
-  auto split_indices = get_keyframe_indices(
-      src_packets,
+  // Keep the groups alive here: the cache may drop them.
+  const auto groups = get_cached_keyframe_indices(
+      src->pkts,
       h264_idr_split && src->codec ? detail::get_codecpar(*src->codec)
                                    : nullptr);
+  const auto& split_indices = *groups;
 
   std::vector<std::tuple<VideoPacketsPtr, std::vector<size_t>>> ret;
   size_t i = 0;

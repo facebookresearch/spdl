@@ -10,9 +10,13 @@
 
 #include <libspdl/core/rational_utils.h>
 
+#include "libspdl/core/detail/format.h"
+
 #include <algorithm>
 #include <limits>
+#include <memory>
 #include <set>
+#include <string>
 #include <string_view>
 #include <tuple>
 
@@ -214,7 +218,20 @@ std::optional<SamplePlan> plan_sample_decode(
   // A clip that starts at a picture other than an IDR picture outputs fewer
   // frames than packets (e.g. without the leading pictures of a CRA), so
   // timestamps of packets do not identify the output frames.
-  const auto starts = get_starts(packets.codec->get_codec_id(), data, groups);
+  // Whether each group can start a bitstream depends only on the packets:
+  // computed once per packets object (and its copies).
+  const auto codec_id = packets.codec->get_codec_id();
+  std::string key = detail::format("sample_starts:{}:", int(codec_id));
+  key.append(
+      reinterpret_cast<const char*>(groups.data()),
+      groups.size() * sizeof(groups[0]));
+  // Keep the starts alive here: the cache may drop them.
+  const auto cached = std::static_pointer_cast<const std::vector<Start>>(
+      packets.pkts.get_cached(key, [&] {
+        return std::make_shared<const std::vector<Start>>(
+            get_starts(codec_id, data, groups));
+      }));
+  const auto& starts = *cached;
   if (starts.size() != groups.size() || starts[0] != Start::Yes) {
     return std::nullopt;
   }

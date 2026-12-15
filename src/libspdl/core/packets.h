@@ -13,6 +13,7 @@
 #include <libspdl/core/types.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -25,6 +26,7 @@ struct AVPacket;
 namespace spdl::core {
 namespace detail {
 struct ContainerAccess;
+struct SeriesCache;
 } // namespace detail
 
 /// Media packets template forward declaration.
@@ -80,6 +82,11 @@ class PacketSeries {
 
   // Opaque to libspdl_core. Owned through libspdl_ffmpeg.
   std::vector<AVPacket*> container_ = {};
+  // Results of analyses of the packets, shared by the copies of the series.
+  std::shared_ptr<detail::SeriesCache> cache_;
+
+  // Discard the cached results, when a packet is added.
+  void reset_cache();
 
  public:
   /// Default constructor.
@@ -115,6 +122,14 @@ class PacketSeries {
   /// Iterate through packet data.
   ///
   /// @return Generator yielding RawPacketData for each packet.
+  /// The result of an analysis of the packets (e.g. their decoding groups),
+  /// computed with `compute` on the first call with `key` and cached. The
+  /// copies of the series share the cache, since the packets do not change;
+  /// adding a packet discards it. Thread safe.
+  std::shared_ptr<const void> get_cached(
+      const std::string& key,
+      const std::function<std::shared_ptr<const void>()>& compute) const;
+
   Generator<RawPacketData> iter_data() const;
 };
 
