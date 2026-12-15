@@ -48,7 +48,8 @@ import queue as _queue
 import threading
 import traceback
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import partial
 from importlib import import_module
@@ -115,6 +116,10 @@ _DRAIN_POLL_TIMEOUT: float = 0.5
 # cooperative shutdown is the only lever.
 _INTERPRETER_JOIN_TIMEOUT: float = 10.0
 _QUEUE_FEEDER_JOIN_TIMEOUT: float = 0.2
+
+# Threads that stop a process pool's workers at once. Each stop takes at most 13 s (join 3,
+# terminate 5, kill 5), so stopping n workers takes at most ceil(n / 32) x 13 s.
+_MAX_CONCURRENT_STOPS: int = 32
 
 # Bounded blocking-put timeout for the shutdown marker on a subinterpreter worker's queue. See
 # ``_InterpreterBackend.try_put_shutdown`` -- a subinterpreter worker cannot be
@@ -881,6 +886,22 @@ class _PoolBackend:
     def start_spawned(self) -> None:
         """Start the workers whose start :py:meth:`spawn` deferred."""
 
+    def stop_workers(
+        self, workers: Sequence[_Worker]
+    ) -> Iterator[tuple[_Worker, Exception | None]]:
+        """Stop each worker independently, one after another.
+
+        Yields each worker with the ``Exception`` its ``stop`` raised, or ``None`` once
+        the worker is retired. Any other ``BaseException`` propagates at once.
+        """
+        for worker in workers:
+            try:
+                worker.stop()
+            except Exception as error:
+                yield worker, error
+            else:
+                yield worker, None
+
     def try_put_shutdown(self, q: Any) -> None:
         """Best-effort put of a ``_POOL_SHUTDOWN`` marker onto ``q``.
 
@@ -897,23 +918,27 @@ class _PoolBackend:
 class _ProcessWorker(_Worker):
     def __init__(self, proc: Any) -> None:
         self._proc = proc
+        # Stops run on other threads; one an interrupt left running must finish before a
+        # retry joins or signals the same process.
+        self._stop_lock = threading.Lock()
 
     def stop(self) -> None:
-        p = self._proc
-        if p.pid is None:
-            p.close()
-            return
-        p.join(3)
-        if p.exitcode is None:
-            p.terminate()
-            p.join(5)
-        if p.exitcode is None:
-            p.kill()
-            p.join(5)
-        if p.exitcode is None:
-            raise TimeoutError("Execution-region process survived kill/join")
-        # Named spawn synchronization stays owned until the child is reaped.
-        p._spdl_spawn_args = None
+        with self._stop_lock:
+            p = self._proc
+            if p.pid is None:
+                p.close()
+                return
+            p.join(3)
+            if p.exitcode is None:
+                p.terminate()
+                p.join(5)
+            if p.exitcode is None:
+                p.kill()
+                p.join(5)
+            if p.exitcode is None:
+                raise TimeoutError("Execution-region process survived kill/join")
+            # Named spawn synchronization stays owned until the child is reaped.
+            p._spdl_spawn_args = None
 
 
 class _ProcessBackend(_PoolBackend):
@@ -955,6 +980,65 @@ class _ProcessBackend(_PoolBackend):
     def start_spawned(self) -> None:
         procs, self._unstarted = self._unstarted, []
         _start_processes(procs, self._ctx.get_start_method())
+
+    def stop_workers(
+        self, workers: Sequence[_Worker]
+    ) -> Iterator[tuple[_Worker, Exception | None]]:
+        """Stop the workers concurrently, each as :py:meth:`_ProcessWorker.stop` does.
+
+        A process's stop first waits for it to exit, and a worker blocked on a queue
+        never does, so one after another these waits add up across the pool. Every
+        worker still gets the same wait before it is terminated. Every stop the pool
+        tracks returns before anything is yielded, even when this thread is
+        interrupted; one whose thread an interrupt left untracked can still be running,
+        and the worker's stop lock orders a retry after it. A ``BaseException`` that is
+        not an ``Exception`` propagates once every outcome has been yielded. At
+        interpreter exit, when no thread can be started, the workers are stopped one
+        after another.
+        """
+        if len(workers) <= 1:
+            yield from super().stop_workers(workers)
+            return
+        outcomes: dict[int, BaseException | None] = {}
+
+        def stop(i: int) -> None:
+            try:
+                workers[i].stop()
+            except BaseException as error:  # noqa: B036 - Raised in the calling thread.
+                outcomes[i] = error
+            else:
+                outcomes[i] = None
+
+        pool = ThreadPoolExecutor(
+            min(len(workers), _MAX_CONCURRENT_STOPS),
+            thread_name_prefix="spdl_process_stop",
+        )
+        interrupt: BaseException | None = None
+        try:
+            try:
+                for i in range(len(workers)):
+                    pool.submit(stop, i)
+            except RuntimeError:
+                pass  # Interpreter exit: the rest are stopped one after another below.
+            pool.shutdown(wait=True)
+        except BaseException as error:  # noqa: B036 - Re-raised below.
+            # A KeyboardInterrupt in this thread, say. Every started stop ends within its
+            # join, terminate and kill timeouts.
+            interrupt = error
+            pool.shutdown(wait=True)
+        for i, worker in enumerate(workers):
+            if i not in outcomes:
+                continue
+            error = outcomes[i]
+            if error is None or isinstance(error, Exception):
+                yield worker, error
+            elif interrupt is None:
+                interrupt = error
+        if interrupt is not None:
+            raise interrupt
+        yield from super().stop_workers(
+            [worker for i, worker in enumerate(workers) if i not in outcomes]
+        )
 
     def try_put_shutdown(self, q: Any) -> None:
         # Non-blocking: the queues are bounded and on the error path workers may have stalled
@@ -1220,13 +1304,11 @@ class _SubprocessPipelinePool:
     def _reap(self) -> list[Exception]:
         """Attempt every worker independently, retaining only unfinished retirements."""
         errors: list[Exception] = []
-        for worker in self._workers[:]:
-            try:
-                worker.stop()
-            except Exception as error:
-                errors.append(error)
-            else:
+        for worker, error in self._backend.stop_workers(self._workers[:]):
+            if error is None:
                 self._workers.remove(worker)
+            else:
+                errors.append(error)
         return errors
 
     def make_handle(self) -> _SubprocessPipelineHandle:

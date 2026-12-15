@@ -11,10 +11,13 @@ import gc
 import multiprocessing as mp
 import os
 import queue
+import signal
 import sys
 import threading
+import time
 import unittest
 import weakref
+from functools import partial
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
@@ -97,6 +100,26 @@ class _BackendStub(_PoolBackend):
         if q is self.close_fail:
             raise OSError("queue close failed")
         self.closed.append(q)
+
+
+class _StubWorkerProcessBackend(_ProcessBackend):
+    """The process backend, with stub workers registered in place of processes."""
+
+    def __init__(self, workers: list[_WorkerStub]) -> None:
+        super().__init__(mp.get_context("spawn"))
+        self.workers = workers
+        self.spawned = 0
+
+    def spawn(
+        self,
+        target: Any,
+        args: Any,
+        register: Any,
+    ) -> _Worker:
+        worker = self.workers[self.spawned]
+        register(worker)
+        self.spawned += 1
+        return worker
 
 
 def _pool(backend: _PoolBackend, n: int) -> _SubprocessPipelinePool:
@@ -885,6 +908,151 @@ class PoolCleanupTest(unittest.TestCase):
             proc.join(5)
             result.close()
             result.join_thread()
+
+    def test_process_backend_stops_its_workers_concurrently(self) -> None:
+        """Catches a pool that stops its process workers one after another, whose
+        waits for each worker to exit then add up."""
+        workers = [_WorkerStub() for _ in range(3)]
+        barrier = threading.Barrier(len(workers), timeout=5)
+        for worker in workers:
+            worker.callback = barrier.wait
+        pool = _pool(_StubWorkerProcessBackend(workers), len(workers))
+        pool.shutdown()
+        self.assertEqual([worker.calls for worker in workers], [1, 1, 1])
+        self.assertEqual(pool._workers, [])
+        self.assertTrue(pool._retired)
+
+    def test_a_failed_stop_does_not_block_the_others_and_stays_retryable(self) -> None:
+        """Catches a failed worker stop that keeps the pool from stopping the other
+        workers, or that the next cleanup does not retry."""
+        first, second, third = _WorkerStub(), _WorkerStub(), _WorkerStub()
+        second.fail = TimeoutError("Execution-region process survived kill/join")
+        pool = _pool(_StubWorkerProcessBackend([first, second, third]), 3)
+        with self.assertRaises(ExceptionGroup) as raised:
+            pool.shutdown()
+        self.assertEqual(
+            [str(error) for error in raised.exception.exceptions],
+            ["Execution-region process survived kill/join"],
+        )
+        self.assertEqual([w.calls for w in (first, second, third)], [1, 1, 1])
+        self.assertEqual(pool._workers, [second])
+        # No queue closes before every worker has retired.
+        self.assertEqual(len(pool._in_qs), 3)
+        second.fail = None
+        retry_pending_pipeline_pool_cleanup()
+        self.assertEqual([w.calls for w in (first, second, third)], [1, 2, 1])
+        self.assertTrue(pool._retired)
+
+    def test_a_base_exception_propagates_after_every_stop_returns(self) -> None:
+        """Catches a ``BaseException`` from one worker's stop that escapes before the
+        other workers' stops return."""
+        first, second, third = _WorkerStub(), _WorkerStub(), _WorkerStub()
+        second.fail = KeyboardInterrupt()
+        pool = _pool(_StubWorkerProcessBackend([first, second, third]), 3)
+        with self.assertRaises(KeyboardInterrupt):
+            pool.shutdown()
+        self.assertEqual([w.calls for w in (first, second, third)], [1, 1, 1])
+        self.assertEqual(pool._workers, [second])
+        second.fail = None
+        retry_pending_pipeline_pool_cleanup()
+        self.assertEqual([w.calls for w in (first, second, third)], [1, 2, 1])
+        self.assertTrue(pool._retired)
+
+    @unittest.skipUnless(
+        hasattr(signal, "pthread_kill"), "signal.pthread_kill is unavailable"
+    )
+    def test_an_interrupted_stop_wait_waits_for_the_running_stops(self) -> None:
+        """Catches an interrupted shutdown that returns while worker stops still run, or
+        leaves stopped workers listed, so that a retry stops a worker a second time."""
+        if threading.current_thread() is not threading.main_thread():
+            self.skipTest("SIGINT is handled only in the main thread")
+        workers = [_WorkerStub() for _ in range(3)]
+        started = threading.Barrier(len(workers) + 1, timeout=5)
+        finished: list[_WorkerStub] = []
+
+        def stop(worker: _WorkerStub) -> None:
+            started.wait()
+            time.sleep(1)
+            finished.append(worker)
+
+        for worker in workers:
+            worker.callback = partial(stop, worker)
+
+        main_thread = threading.get_ident()
+
+        def interrupt_main_thread() -> None:
+            started.wait()
+            # Lets the main thread reach its wait for the running stops.
+            time.sleep(0.2)
+            signal.pthread_kill(main_thread, signal.SIGINT)
+
+        pool = _pool(_StubWorkerProcessBackend(workers), len(workers))
+        handler = signal.signal(signal.SIGINT, signal.default_int_handler)
+        interrupter = threading.Thread(target=interrupt_main_thread)
+        try:
+            interrupter.start()
+            with self.assertRaises(KeyboardInterrupt):
+                pool.shutdown()
+            finished_when_interrupted = len(finished)
+        finally:
+            interrupter.join()
+            signal.signal(signal.SIGINT, handler)
+        self.assertEqual(finished_when_interrupted, len(workers))
+        self.assertEqual([w.calls for w in workers], [1, 1, 1])
+        self.assertEqual(pool._workers, [])
+
+    def test_two_stops_of_one_process_worker_run_one_after_another(self) -> None:
+        """Catches two stops of one worker process joining or signalling it at once, as a
+        retry would while an interrupted stop still runs."""
+        lock = threading.Lock()
+        running: list[int] = [0]
+        most_at_once: list[int] = [0]
+
+        class _ExitingProcess:
+            pid = 1
+            exitcode: int | None = None
+
+            def join(self, timeout: float | None = None) -> None:
+                with lock:
+                    running[0] += 1
+                    most_at_once[0] = max(most_at_once[0], running[0])
+                time.sleep(0.2)
+                with lock:
+                    running[0] -= 1
+                self.exitcode = 0
+
+        worker = _ProcessWorker(_ExitingProcess())
+        stops = [threading.Thread(target=worker.stop) for _ in range(2)]
+        for stop in stops:
+            stop.start()
+        for stop in stops:
+            stop.join()
+        self.assertEqual(most_at_once[0], 1)
+
+    def test_a_one_worker_process_pool_stops_it_in_the_calling_thread(self) -> None:
+        """Catches a pool that starts a stop thread for a single process worker."""
+        worker = _WorkerStub()
+        threads: list[int] = []
+        worker.callback = lambda: threads.append(threading.get_ident())
+        with patch(
+            "spdl.pipeline._subprocess_pipeline_pool.ThreadPoolExecutor"
+        ) as executor:
+            list(_StubWorkerProcessBackend([worker]).stop_workers([worker]))
+        executor.assert_not_called()
+        self.assertEqual(threads, [threading.get_ident()])
+
+    def test_a_subinterpreter_pool_stops_its_workers_one_after_another(self) -> None:
+        """Catches a subinterpreter pool that stops its workers on other threads."""
+        workers = [_WorkerStub() for _ in range(3)]
+        threads: list[int] = []
+        for worker in workers:
+            worker.callback = lambda: threads.append(threading.get_ident())
+        with patch(
+            "spdl.pipeline._subprocess_pipeline_pool.ThreadPoolExecutor"
+        ) as executor:
+            list(object.__new__(_InterpreterBackend).stop_workers(workers))
+        executor.assert_not_called()
+        self.assertEqual(threads, [threading.get_ident()] * 3)
 
 
 class CleanupRegistryIsolationTest(unittest.TestCase):

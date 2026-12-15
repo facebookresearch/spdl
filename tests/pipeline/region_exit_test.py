@@ -16,10 +16,13 @@ rather than hang joining the region's still-running worker pool at shutdown.
 
 import contextlib
 import multiprocessing as mp
+import os
+import tempfile
 import time
 import unittest
 from collections.abc import Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 from typing import Any, Callable
 from unittest import mock
 
@@ -167,6 +170,23 @@ def _scenario_stopped_region(mp_ctx: str) -> None:
                 break
 
 
+def _scenario_held_subprocess_pipeline(stderr_path: str, mp_ctx: str) -> None:
+    """Hold a subprocess pipeline whose two region workers block; never close it.
+
+    Its teardown then runs at interpreter exit, when no thread can be started.
+    """
+    with open(stderr_path, "w") as stderr:
+        os.dup2(stderr.fileno(), 2)
+    iterable = run_pipeline_in_subprocess(
+        _region_config([bytes(1 << 20)] * 64, _some_then_block),
+        num_threads=2,
+        buffer_size=1,
+        mp_context=mp_ctx,
+    )
+    _HELD["dl"] = iterable
+    next(iter(iterable))
+
+
 def _child_exit_code(
     scenario: Callable[[str], None], mp_ctx: str, timeout: float = 120.0
 ) -> int | None:
@@ -274,6 +294,19 @@ class RegionInterpreterExitTest(unittest.TestCase):
             "stage's pool at shutdown.",
         )
         self.assertEqual(exit_code, 0)
+
+    def test_held_subprocess_pipeline_spawn(self) -> None:
+        """Catches a teardown at interpreter exit that stops no region worker because
+        no new thread can be started then (spawn)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            stderr_path = os.path.join(tmp, "stderr.txt")
+            exit_code = _child_exit_code(
+                partial(_scenario_held_subprocess_pipeline, stderr_path), "spawn"
+            )
+            with open(stderr_path) as f:
+                stderr = f.read()
+        self.assertEqual(exit_code, 0, stderr)
+        self.assertNotIn("cannot schedule new futures", stderr)
 
 
 # The subprocess is terminated once its join and the grace for a worker that has taken
