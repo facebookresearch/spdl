@@ -63,6 +63,13 @@ _CONFIGS: dict[str, Any] = {
     "timestamp": spdl.io.TimestampSampling([0.0, 2.05, 2.05, 11.95]),
     "clips_random": spdl.io.ClipSampling(3, 4, step=3, seed=7),
     "clips_regular": spdl.io.ClipSampling(4, 3, step=10, policy="regular"),
+    "clips_rate": spdl.io.ClipSampling(3, 4, seed=2, frame_rate=4),
+    "all_rate_down": spdl.io.AllFrames(frame_rate=3),
+    "all_rate_up": spdl.io.AllFrames(frame_rate=25, start=1.0, end=2.0),
+    "all_trimmed": spdl.io.AllFrames(start=2.5, end=4.0),
+    "index_rate": spdl.io.IndexSampling([0, 5, 5, 17], frame_rate=2.5),
+    "timestamp_rate": spdl.io.TimestampSampling([0.1, 3.33, 3.4], frame_rate=6),
+    "clips_trimmed": spdl.io.ClipSampling(2, 5, step=2, seed=3, start=3.0, end=9.0),
 }
 
 

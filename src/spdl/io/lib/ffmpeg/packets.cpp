@@ -70,9 +70,22 @@ void register_packets(nb::module_& m, nb::module_& core) {
          const std::vector<double>& timestamps,
          const std::optional<
              std::tuple<size_t, size_t, size_t, bool, std::optional<uint64_t>>>&
-             clips) {
+             clips,
+         const std::optional<std::tuple<int, int>>& frame_rate,
+         const std::string& frame_selection,
+         std::optional<double> start,
+         std::optional<double> end) {
         return resolve_sampling(
-            packets, make_sampling_spec(kind, indices, timestamps, clips));
+            packets,
+            make_sampling_spec(
+                kind,
+                indices,
+                timestamps,
+                clips,
+                frame_rate,
+                frame_selection,
+                start,
+                end));
       },
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("packets"),
@@ -80,6 +93,10 @@ void register_packets(nb::module_& m, nb::module_& core) {
       nb::arg("kind"),
       nb::arg("indices") = std::vector<int64_t>{},
       nb::arg("timestamps") = std::vector<double>{},
-      nb::arg("clips") = nb::none());
+      nb::arg("clips") = nb::none(),
+      nb::arg("frame_rate") = nb::none(),
+      nb::arg("frame_selection") = "displayed",
+      nb::arg("start") = nb::none(),
+      nb::arg("end") = nb::none());
 }
 } // namespace spdl::core

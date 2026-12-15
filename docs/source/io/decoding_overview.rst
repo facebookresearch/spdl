@@ -378,6 +378,7 @@ with ``sampling_config``, and it decodes only what they need. The argument says 
 output, the same way as ``sampling_config`` of :py:meth:`~spdl.io.CudaDecoders.sample_decode` on
 the GPU:
 
+- :py:class:`~spdl.io.AllFrames`: every frame.
 - :py:class:`~spdl.io.IndexSampling`, or a plain list of indices: the frames at these indices
   (in display order).
 - :py:class:`~spdl.io.TimestampSampling`: the frame displayed at each time (in seconds).
@@ -398,6 +399,66 @@ the GPU:
    )
 
 Each frame is decoded once, also when clips overlap; a frame output several times is a copy.
+
+Resampling and trimming
+~~~~~~~~~~~~~~~~~~~~~~~
+
+Every config selects on a timeline, which these common options build:
+
+- ``frame_rate``: ticks at this rate instead of the frames of the video. Frames are dropped or
+  repeated to fill the ticks.
+- ``frame_selection``: the frame of each tick. ``"displayed"`` (the default) is the frame displayed
+  at the tick's time, as :py:class:`~spdl.io.TimestampSampling` selects. ``"nearest"`` is the frame
+  that FFmpeg's ``fps`` filter outputs at the tick, so the frames are the same as with
+  ``filter_desc="fps=..."``.
+- ``start`` and ``end``: keep the frames (or ticks) whose time is at or after ``start`` and before
+  ``end`` (seconds).
+
+Indices then count the frames of the timeline, ``step`` counts them too, and with ``frame_rate`` a
+time is snapped to the nearest tick. The timeline is computed from the timestamps of the packets,
+so only the frames that the ticks use are decoded, and a frame on several ticks is decoded once.
+
+The two values of ``frame_selection`` differ when the ticks fall between frames. For example, for
+a video at 10 frames per second (frames at 0.0, 0.1, 0.2, ... seconds) and ``frame_rate=4``
+(ticks at 0, 0.25 and 0.5 seconds):
+
+.. list-table::
+   :header-rows: 1
+
+   * - Tick
+     - ``"displayed"`` (default)
+     - ``"nearest"`` (``fps`` filter)
+   * - 0 s
+     - frame at 0.0 s
+     - frame at 0.1 s
+   * - 0.25 s
+     - frame at 0.2 s
+     - frame at 0.3 s
+   * - 0.5 s
+     - frame at 0.5 s
+     - frame at 0.6 s
+
+.. code-block:: python
+
+   # The video at 15 frames per second, the frame displayed at each tick.
+   frames = spdl.io.sample_decode_video(
+       packets.clone(), sampling_config=spdl.io.AllFrames(frame_rate=15)
+   )
+   # The same frames as decoding all the frames with filter_desc="fps=15",
+   # but only the frames used are decoded and converted.
+   frames = spdl.io.sample_decode_video(
+       packets.clone(),
+       sampling_config=spdl.io.AllFrames(frame_rate=15, frame_selection="nearest"),
+   )
+   # The frames between 2 and 5 seconds.
+   frames = spdl.io.sample_decode_video(
+       packets.clone(), sampling_config=spdl.io.AllFrames(start=2.0, end=5.0)
+   )
+   # 2 clips of 16 frames, 0.1 seconds apart (10 frames per second).
+   frames = spdl.io.sample_decode_video(
+       packets.clone(),
+       sampling_config=spdl.io.ClipSampling(2, 16, policy="regular", frame_rate=10),
+   )
 
 Deprecated arguments
 ~~~~~~~~~~~~~~~~~~~~

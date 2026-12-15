@@ -14,6 +14,7 @@
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/containers.h"
+#include "libspdl/ffmpeg/detail/filter_graph.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
@@ -533,22 +534,183 @@ uint64_t random_seed() {
 } // namespace
 
 namespace {
-// The number of frames of the packets' time window.
-size_t get_num_window_frames(const VideoPackets& packets) {
-  size_t ret = 0;
+// A frame of the packets' time window: its pts and duration (packet time
+// base).
+struct WindowFrame {
+  int64_t pts;
+  int64_t duration;
+};
+
+// The frames of the packets' time window, in display order.
+std::vector<WindowFrame> get_window_frames(const VideoPackets& packets) {
+  std::vector<WindowFrame> ret;
   for (const auto* pkt : detail::get_packets(packets.pkts)) {
     if (!packets.timestamp ||
         is_within_window(
             to_rational(pkt->pts, packets.time_base),
             std::get<0>(*packets.timestamp),
             std::get<1>(*packets.timestamp))) {
-      ++ret;
+      ret.push_back({pkt->pts, pkt->duration});
     }
+  }
+  std::stable_sort(
+      ret.begin(), ret.end(), [](const WindowFrame& a, const WindowFrame& b) {
+        return a.pts < b.pts;
+      });
+  return ret;
+}
+
+// A frame of the timeline: the index of its frame among the window frames,
+// and its time (seconds).
+struct Tick {
+  size_t index;
+  double time;
+};
+
+// The ticks of `fps=<rate>` over the window frames: placeholder frames with
+// the timestamps and durations of the frames go through the filter, which
+// copies them to its ticks.
+std::vector<Tick> get_ticks(
+    const VideoPackets& packets,
+    const std::vector<WindowFrame>& frames,
+    Rational rate) {
+  // The time base of the frames when decoding (see `get_source_desc`).
+  const auto tb =
+      packets.codec ? packets.codec->get_time_base() : packets.time_base;
+  detail::FilterGraphImpl graph{detail::format(
+      "buffer=video_size=2x2:pix_fmt=gray:time_base={}/{}:pixel_aspect=1/1,"
+      "fps=fps={}/{},buffersink",
+      tb.num,
+      tb.den,
+      rate.num,
+      rate.den)};
+  const auto out_tb = graph.get_sink_time_base();
+  std::vector<Tick> ret;
+  const auto add = [&](AVFrame* frame) {
+    for (auto&& out : graph.filter(frame)) {
+      const auto* entry = av_dict_get(out->metadata, "spdl_index", nullptr, 0);
+      if (!entry) {
+        SPDL_FAIL_INTERNAL("A tick has no frame index.");
+      }
+      ret.push_back(
+          {std::stoull(entry->value),
+           to_double(to_rational(out->pts, out_tb))});
+    }
+  };
+  for (size_t i = 0; i < frames.size(); ++i) {
+    detail::AVFramePtr frame{CHECK_AVALLOCATE(av_frame_alloc())};
+    frame->format = AV_PIX_FMT_GRAY8;
+    frame->width = 2;
+    frame->height = 2;
+    CHECK_AVERROR(
+        av_frame_get_buffer(frame.get(), 0), "Failed to allocate a frame.")
+    frame->pts = frames[i].pts;
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(57, 30, 100)
+    frame->duration = frames[i].duration;
+#else
+    frame->pkt_duration = frames[i].duration;
+#endif
+    CHECK_AVERROR(
+        av_dict_set(
+            &frame->metadata, "spdl_index", std::to_string(i).c_str(), 0),
+        "Failed to set frame metadata.")
+    add(frame.get());
+  }
+  add(nullptr);
+  return ret;
+}
+
+// The ticks at `rate` from the first frame to the end of the last one, each
+// with the frame displayed at its time (as `TimestampSampling`).
+std::vector<Tick> get_displayed_ticks(
+    const VideoPackets& packets,
+    const std::vector<WindowFrame>& frames,
+    Rational rate) {
+  std::vector<double> times;
+  times.reserve(frames.size());
+  for (const auto& frame : frames) {
+    times.push_back(to_double(to_rational(frame.pts, packets.time_base)));
+  }
+  if (times.empty()) {
+    return {};
+  }
+  const auto& last = frames.back();
+  double end = times.back();
+  if (last.duration > 0) {
+    end += to_double(to_rational(last.duration, packets.time_base));
+  } else if (times.size() > 1) {
+    end += times.back() - times[times.size() - 2];
+  }
+  const double interval = to_double(Rational{rate.den, rate.num});
+  std::vector<Tick> ret;
+  for (int64_t k = 0;; ++k) {
+    const double t = times.front() + static_cast<double>(k) * interval;
+    if (t >= end && k > 0) {
+      break;
+    }
+    const auto it = std::upper_bound(times.begin(), times.end(), t);
+    ret.push_back({static_cast<size_t>(it - times.begin()) - 1, t});
   }
   return ret;
 }
 
-// The frame indices of the clips, on `size` frames.
+void check_time(const std::optional<double>& t, const char* name) {
+  if (t && !std::isfinite(*t)) {
+    throw std::invalid_argument(
+        detail::format("`{}` must be finite. Found {}.", name, *t));
+  }
+}
+
+std::vector<Tick> get_timeline(
+    const VideoPackets& packets,
+    const SamplingTimeline& timeline) {
+  check_time(timeline.start, "start");
+  check_time(timeline.end, "end");
+  if (timeline.start && timeline.end && *timeline.start >= *timeline.end) {
+    throw std::invalid_argument(
+        detail::format(
+            "`start` must be before `end`. Found {} and {}.",
+            *timeline.start,
+            *timeline.end));
+  }
+  const auto frames = get_window_frames(packets);
+  std::vector<Tick> ticks;
+  if (timeline.frame_rate) {
+    const auto& rate = *timeline.frame_rate;
+    if (rate.num <= 0 || rate.den <= 0) {
+      throw std::invalid_argument(
+          detail::format(
+              "`frame_rate` must be positive. Found {}/{}.",
+              rate.num,
+              rate.den));
+    }
+    ticks =
+        timeline.frame_selection == SamplingTimeline::FrameSelection::Nearest
+        ? get_ticks(packets, frames, rate)
+        : get_displayed_ticks(packets, frames, rate);
+  } else {
+    ticks.reserve(frames.size());
+    for (size_t i = 0; i < frames.size(); ++i) {
+      ticks.push_back(
+          {i, to_double(to_rational(frames[i].pts, packets.time_base))});
+    }
+  }
+  std::vector<Tick> ret;
+  ret.reserve(ticks.size());
+  for (const auto& tick : ticks) {
+    if ((!timeline.start || tick.time >= *timeline.start) &&
+        (!timeline.end || tick.time < *timeline.end)) {
+      ret.push_back(tick);
+    }
+  }
+  if (ret.empty()) {
+    throw std::invalid_argument(
+        "No frame is on the timeline (between `start` and `end`).");
+  }
+  return ret;
+}
+
+// The positions on a timeline of `size` frames of the clips.
 std::vector<size_t> get_clip_positions(size_t size, const ClipSampling& clips) {
   if (!clips.num_clips || !clips.frames_per_clip || !clips.step) {
     throw std::invalid_argument(
@@ -559,7 +721,7 @@ std::vector<size_t> get_clip_positions(size_t size, const ClipSampling& clips) {
   if (size < span) {
     throw std::invalid_argument(
         detail::format(
-            "The video has {} frames, too few for a clip of {} frames with "
+            "The timeline has {} frames, too few for a clip of {} frames with "
             "step {} ({} frames).",
             size,
             n,
@@ -587,38 +749,100 @@ std::vector<size_t> get_clip_positions(size_t size, const ClipSampling& clips) {
   return ret;
 }
 
+// The frames displayed at `times` (without a frame rate), which must be on
+// the timeline.
+std::vector<size_t> select_times(
+    const VideoPackets& packets,
+    const std::vector<double>& times,
+    const std::vector<Tick>& ticks,
+    const SamplingTimeline& timeline) {
+  auto ret = get_frame_indices_at(packets, times);
+  if (!timeline.start && !timeline.end) {
+    return ret;
+  }
+  for (size_t i = 0; i < ret.size(); ++i) {
+    if (ret[i] < ticks.front().index || ret[i] > ticks.back().index ||
+        (timeline.end && times[i] >= *timeline.end)) {
+      throw std::out_of_range(
+          detail::format(
+              "The frame displayed at {} is outside of `start` and `end`.",
+              times[i]));
+    }
+  }
+  return ret;
+}
+
+// The nearest ticks to `times`.
+std::vector<size_t> select_nearest_ticks(
+    const std::vector<double>& times,
+    const std::vector<Tick>& ticks,
+    const SamplingTimeline& timeline) {
+  const double half = 0.5 *
+      to_double(Rational{timeline.frame_rate->den, timeline.frame_rate->num});
+  std::vector<size_t> ret;
+  ret.reserve(times.size());
+  for (const double t : times) {
+    if (!std::isfinite(t)) {
+      throw std::invalid_argument(
+          detail::format("`timestamps` must be finite. Found {}.", t));
+    }
+    const auto it = std::lower_bound(
+        ticks.begin(), ticks.end(), t, [](const Tick& tick, double v) {
+          return tick.time < v;
+        });
+    auto nearest = it == ticks.end() ? std::prev(it) : it;
+    if (it != ticks.begin() && it != ticks.end() &&
+        t - std::prev(it)->time <= it->time - t) {
+      nearest = std::prev(it);
+    }
+    if (std::abs(nearest->time - t) > half ||
+        (timeline.start && t < *timeline.start) ||
+        (timeline.end && t >= *timeline.end)) {
+      throw std::out_of_range(
+          detail::format(
+              "The time {} is outside of the ticks ({} to {}).",
+              t,
+              ticks.front().time,
+              ticks.back().time));
+    }
+    ret.push_back(nearest->index);
+  }
+  return ret;
+}
 } // namespace
 
 std::vector<size_t> resolve_sampling(
     const VideoPackets& packets,
     const SamplingSpec& spec) {
-  const auto size = get_num_window_frames(packets);
-  if (!size) {
-    throw std::invalid_argument("The time window has no frame.");
-  }
+  const auto ticks = get_timeline(packets, spec.timeline);
   std::vector<size_t> ret;
   switch (spec.kind) {
+    case SamplingSpec::Kind::All:
+      ret.reserve(ticks.size());
+      for (const auto& tick : ticks) {
+        ret.push_back(tick.index);
+      }
+      return ret;
     case SamplingSpec::Kind::Indices:
       ret.reserve(spec.indices.size());
       for (const auto k : spec.indices) {
-        if (k < 0 || static_cast<size_t>(k) >= size) {
+        if (k < 0 || static_cast<size_t>(k) >= ticks.size()) {
           throw std::out_of_range(
               detail::format(
-                  "Frame index must be [0, {}). Found {}.", size, k));
+                  "Frame index must be [0, {}). Found {}.", ticks.size(), k));
         }
-        ret.push_back(static_cast<size_t>(k));
+        ret.push_back(ticks[static_cast<size_t>(k)].index);
       }
       return ret;
     case SamplingSpec::Kind::Timestamps:
-      for (const double t : spec.timestamps) {
-        if (!std::isfinite(t)) {
-          throw std::invalid_argument(
-              detail::format("`timestamps` must be finite. Found {}.", t));
-        }
-      }
-      return get_frame_indices_at(packets, spec.timestamps);
+      return spec.timeline.frame_rate
+          ? select_nearest_ticks(spec.timestamps, ticks, spec.timeline)
+          : select_times(packets, spec.timestamps, ticks, spec.timeline);
     case SamplingSpec::Kind::Clips:
-      return get_clip_positions(size, spec.clips);
+      for (const auto k : get_clip_positions(ticks.size(), spec.clips)) {
+        ret.push_back(ticks[k].index);
+      }
+      return ret;
   }
   SPDL_FAIL_INTERNAL("Unexpected sampling kind.");
 }
@@ -629,11 +853,31 @@ SamplingSpec make_sampling_spec(
     const std::vector<double>& timestamps,
     const std::optional<
         std::tuple<size_t, size_t, size_t, bool, std::optional<uint64_t>>>&
-        clips) {
+        clips,
+    const std::optional<std::tuple<int, int>>& frame_rate,
+    const std::string& frame_selection,
+    std::optional<double> start,
+    std::optional<double> end) {
   SamplingSpec ret;
   ret.indices = indices;
   ret.timestamps = timestamps;
-  if (kind == "indices") {
+  ret.timeline.start = start;
+  ret.timeline.end = end;
+  if (frame_rate) {
+    ret.timeline.frame_rate =
+        Rational{std::get<0>(*frame_rate), std::get<1>(*frame_rate)};
+  }
+  if (frame_selection == "displayed") {
+    ret.timeline.frame_selection = SamplingTimeline::FrameSelection::Displayed;
+  } else if (frame_selection == "nearest") {
+    ret.timeline.frame_selection = SamplingTimeline::FrameSelection::Nearest;
+  } else {
+    throw std::invalid_argument(
+        detail::format("Unknown frame selection: {}", frame_selection));
+  }
+  if (kind == "all") {
+    ret.kind = SamplingSpec::Kind::All;
+  } else if (kind == "indices") {
     ret.kind = SamplingSpec::Kind::Indices;
   } else if (kind == "timestamps") {
     ret.kind = SamplingSpec::Kind::Timestamps;

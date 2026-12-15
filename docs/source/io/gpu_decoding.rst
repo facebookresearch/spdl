@@ -88,10 +88,14 @@ training, use :py:meth:`~spdl.io.CudaDecoders.sample_decode`, the GPU counterpar
 :py:func:`~spdl.io.sample_decode_video`.
 The ``sampling_config`` argument says which frames to output, the same way on the CPU and the GPU:
 
+- :py:class:`~spdl.io.AllFrames`: every frame.
 - :py:class:`~spdl.io.IndexSampling`, or a plain list of indices: the frames at these indices.
 - :py:class:`~spdl.io.TimestampSampling`: the frame displayed at each time (in seconds).
 - :py:class:`~spdl.io.ClipSampling`: a number of clips of a number of frames each, placed at
   random or regularly, with frames a number of frames apart.
+
+Each config can also resample the video to a ``frame_rate`` and trim it to ``start`` and ``end``,
+before it selects; see :ref:`decoding-selected-frames`.
 
 The output holds only the selected frames, the same as decoding all the frames and selecting them:
 

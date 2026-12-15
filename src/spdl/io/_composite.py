@@ -822,11 +822,13 @@ def sample_decode_video(
     """Decode specified frames from the packets.
 
     This function decodes the input video packets and returns the frames
-    that ``sampling_config`` selects: by index (:py:class:`IndexSampling`, or
-    a plain list of indices), by time (:py:class:`TimestampSampling`) or as
-    clips (:py:class:`ClipSampling`), with the same selection as
-    :py:meth:`CudaDecoders.sample_decode`. Internally, it splits the packets
-    into
+    that ``sampling_config`` selects: all (:py:class:`AllFrames`), by index
+    (:py:class:`IndexSampling`, or a plain list of indices), by time
+    (:py:class:`TimestampSampling`) or as clips (:py:class:`ClipSampling`),
+    with the same selection as :py:meth:`CudaDecoders.sample_decode`. Every
+    config selects on a timeline: the frames of the video, or ticks at a
+    ``frame_rate``, trimmed to ``start`` and ``end``. Internally, it splits
+    the packets into
     smaller set of packets and decode the minimum number of frames to
     retrieve the specified frames. H.264 recovery-point keyframes retain
     their preceding dependencies; only verified IDR packets (with their
@@ -926,16 +928,22 @@ def sample_decode_video(
            # 4 random clips of 8 frames: 32 frames, clip by clip.
            frames = spdl.io.sample_decode_video(
                packets, sampling_config=spdl.io.ClipSampling(4, 8, seed=0))
+           # The video resampled to 15 frames per second, from 2 to 5 seconds.
+           frames = spdl.io.sample_decode_video(
+               packets,
+               sampling_config=spdl.io.AllFrames(frame_rate=15, start=2.0, end=5.0),
+           )
 
     Args:
         packets: The input video packets.
         indices: *Deprecated:* use ``sampling_config``. Indices of the frames
             to decode, as :py:class:`IndexSampling`.
         sampling_config: The frames to decode (keyword only):
-            :py:class:`IndexSampling`, :py:class:`TimestampSampling`,
-            :py:class:`ClipSampling`, or a sequence of frame indices. Each
-            frame is decoded once; a frame output several times (a repeated
-            index or time, overlapping clips) is a copy.
+            :py:class:`AllFrames`, :py:class:`IndexSampling`,
+            :py:class:`TimestampSampling`, :py:class:`ClipSampling`, or a
+            sequence of frame indices. Each frame is decoded once; a frame
+            output several times (a repeated index or time, overlapping
+            clips, a tick rate above the frame rate) is a copy.
         decode_config:
             *Optional:* Decode config.
             See :py:func:`~spdl.io.decode_config`.
@@ -948,9 +956,10 @@ def sample_decode_video(
     Raises:
         ValueError: Neither ``sampling_config`` nor ``indices`` is given, or
             both are; or the selection is invalid (an empty or decreasing
-            list, a non-finite time, a video too short for a clip).
-        IndexError: An index is beyond the frames, or a time is outside of
-            them.
+            list, a non-finite time, a timeline with no frame or too short for
+            a clip).
+        IndexError: An index is beyond the timeline, or a time is outside of
+            it.
 
     .. versionchanged:: 0.10.0
        Added ``sampling_config``, and deprecated ``indices``. An index can
@@ -983,7 +992,13 @@ def sample_decode_video(
     if _fuse._is_symbol(packets):
         # Unique indices of the frames are recorded; other selections need the
         # packets.
-        if isinstance(config, _sampling.IndexSampling) and selected_only:
+        if (
+            isinstance(config, _sampling.IndexSampling)
+            and config.frame_rate is None
+            and config.start is None
+            and config.end is None
+            and selected_only
+        ):
             indices = list(config.indices)
             if len(set(indices)) == len(indices):
                 _check_indices_order(indices)

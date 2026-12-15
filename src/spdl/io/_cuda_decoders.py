@@ -499,9 +499,11 @@ class CudaDecoders:
         """Decode the selected frames of one clip and wait for them.
 
         The GPU counterpart of :py:func:`sample_decode_video`, with the same
-        selection: ``sampling_config`` gives the frames by index
-        (:py:class:`IndexSampling`, or a plain list of indices), by time
-        (:py:class:`TimestampSampling`) or as clips (:py:class:`ClipSampling`).
+        selection: ``sampling_config`` gives all the frames
+        (:py:class:`AllFrames`), the frames by index (:py:class:`IndexSampling`,
+        or a plain list of indices), by time (:py:class:`TimestampSampling`)
+        or as clips (:py:class:`ClipSampling`), on the frames of the video or
+        on ticks at a ``frame_rate``, trimmed to ``start`` and ``end``.
         The output is the same as decoding all the frames with
         :py:meth:`decode` and selecting them, but only what the selected
         frames need is decoded. The packets are split
@@ -516,11 +518,13 @@ class CudaDecoders:
         Args:
             packets: See :py:meth:`decode`.
             sampling_config: The frames to output (keyword only):
-                :py:class:`IndexSampling`, :py:class:`TimestampSampling`,
-                :py:class:`ClipSampling`, or a sequence of frame indices
-                (``[0, 30, 60]`` is ``IndexSampling([0, 30, 60])``). Each frame
-                is decoded once; a frame output several times (a repeated index
-                or time, overlapping clips) is copied.
+                :py:class:`AllFrames`, :py:class:`IndexSampling`,
+                :py:class:`TimestampSampling`, :py:class:`ClipSampling`, or a
+                sequence of frame indices (``[0, 30, 60]`` is
+                ``IndexSampling([0, 30, 60])``). Each frame is decoded once; a
+                frame output several times (a repeated index or time,
+                overlapping clips, a tick rate above the frame rate) is
+                copied.
             pix_fmt: See :py:meth:`decode`.
             crop_left, crop_top, crop_right, crop_bottom: See :py:meth:`decode`.
             scale_width, scale_height: See :py:meth:`decode`.

@@ -82,6 +82,7 @@ from spdl.io._rocm import (
     RocmDecoders as RocmDecoders,
 )
 from spdl.io._sampling import (
+    AllFrames as AllFrames,
     ClipSampling as ClipSampling,
     IndexSampling as IndexSampling,
     TimestampSampling as TimestampSampling,
@@ -207,6 +208,7 @@ __all__ = [
     "rocm_decoders",
     "RocmDecoders",
     # From _sampling
+    "AllFrames",
     "ClipSampling",
     "IndexSampling",
     "TimestampSampling",

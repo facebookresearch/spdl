@@ -874,7 +874,9 @@ class TestSampleDecodeGroups(_GpuTestCase):
         configs: list[Any] = [
             [3, 3, 70, 299],
             spdl.io.ClipSampling(3, 4, step=3, seed=7),
-            spdl.io.ClipSampling(2, 3, step=5, policy="regular"),
+            spdl.io.ClipSampling(2, 3, policy="regular", frame_rate=2),
+            spdl.io.AllFrames(frame_rate=7, start=1.0, end=6.0),
+            spdl.io.IndexSampling([1, 1, 9], frame_rate=12),
         ]
         for config in configs:
             with self.subTest(config=config):

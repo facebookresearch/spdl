@@ -6,14 +6,16 @@
 
 """The sampling configs of `sample_decode_video`."""
 
+import subprocess
 import unittest
+from fractions import Fraction
 from typing import Any
 
 import numpy as np
 import spdl.io
 from spdl.io import _sampling
 
-from ..fixture import FFMPEG_CLI, get_sample
+from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
 
 # 60 frames at 10 fps (timestamps 0.0, 0.1, ..., 5.9), keyframes every 20.
 _CMD = (
@@ -110,6 +112,98 @@ class TestSamplingConfig(unittest.TestCase):
         np.testing.assert_array_equal(frames, self.full[indices])
         self.assertEqual(timestamps, [i / 10 for i in indices])
 
+    def test_clips_frame_rate(self) -> None:
+        """With `frame_rate`, `step` counts ticks: 0.25 seconds apart at 4 fps.
+        Regular starts span the first to the last valid tick."""
+        config = spdl.io.ClipSampling(2, 3, policy="regular", frame_rate=4)
+        ticks = self._resolve(spdl.io.AllFrames(frame_rate=4))
+        last = len(ticks) - 3
+        self.assertEqual(
+            self._resolve(config), [ticks[s + j] for s in (0, last) for j in range(3)]
+        )
+        frames, _ = self._sample(config)
+        np.testing.assert_array_equal(frames, self.full[self._resolve(config)])
+
+    def test_all_frames(self) -> None:
+        """`AllFrames` selects every frame; with `start` and `end`, the frames
+        whose timestamps are in [start, end)."""
+        frames, timestamps = self._sample(spdl.io.AllFrames())
+        np.testing.assert_array_equal(frames, self.full)
+        frames, timestamps = self._sample(spdl.io.AllFrames(start=1.05, end=2.0))
+        np.testing.assert_array_equal(frames, self.full[11:20])
+        self.assertEqual(timestamps, [i / 10 for i in range(11, 20)])
+
+    def test_frame_rate_is_fps_filter(self) -> None:
+        """`AllFrames(frame_rate=r, frame_selection="nearest")` gives the frames
+        of the `fps=r` filter on the whole video, down and up, for rational and
+        decimal rates."""
+        for rate, desc in [
+            (3, "3"),
+            (7.5, "15/2"),
+            (Fraction(30000, 1001), "30000/1001"),
+            (4.4, "22/5"),
+        ]:
+            with self.subTest(rate=rate):
+                ref = _frames(
+                    spdl.io.decode_packets(
+                        self._packets(), filter_desc=f"fps={desc},format=pix_fmts=rgb24"
+                    )
+                )
+                frames, _ = self._sample(
+                    spdl.io.AllFrames(frame_rate=rate, frame_selection="nearest")
+                )
+                np.testing.assert_array_equal(frames, ref)
+
+    def test_float_frame_rates(self) -> None:
+        """A float rate is the nearest fraction with a small denominator, so it
+        fits the native rationals."""
+        self.assertEqual(
+            spdl.io.AllFrames(frame_rate=29.97).frame_rate, Fraction(2997, 100)
+        )
+        self.assertEqual(spdl.io.AllFrames(frame_rate=1 / 3).frame_rate, Fraction(1, 3))
+        self.assertEqual(
+            self._resolve(spdl.io.AllFrames(frame_rate=30000 / 1001)),
+            self._resolve(spdl.io.AllFrames(frame_rate=Fraction(30000, 1001))),
+        )
+        with self.assertRaises(ValueError):
+            spdl.io.AllFrames(frame_rate=Fraction(1, 2**40))
+
+    def test_frame_rate_configs(self) -> None:
+        """With `frame_rate`, indices count ticks, times snap to the nearest
+        tick, and `start`/`end` trim the ticks. The two frame selections
+        differ on ticks between frames."""
+        # 10 fps frames at 0.0, 0.1, ... and ticks 0.25 s apart: the frame
+        # displayed at 0, 0.25 and 0.5 s is the frame at 0.0, 0.2 and 0.5 s.
+        # The `fps` filter rounds the frame times to the nearest tick, and each
+        # tick takes the last frame rounded to it or before: 0.1, 0.3 and
+        # 0.6 s.
+        ticks = self._resolve(spdl.io.AllFrames(frame_rate=4))
+        self.assertEqual(ticks[:3], [0, 2, 5])
+        nearest = self._resolve(
+            spdl.io.AllFrames(frame_rate=4, frame_selection="nearest")
+        )
+        self.assertEqual(nearest[:3], [1, 3, 6])
+        self.assertEqual(
+            self._resolve(spdl.io.IndexSampling([0, 3, 3, 9], frame_rate=4)),
+            [ticks[k] for k in (0, 3, 3, 9)],
+        )
+        # 0.3 is nearest to tick 1 (0.25); 0.4 to tick 2 (0.5).
+        self.assertEqual(
+            self._resolve(spdl.io.TimestampSampling([0.3, 0.4], frame_rate=4)),
+            [ticks[1], ticks[2]],
+        )
+        trimmed = self._resolve(spdl.io.AllFrames(frame_rate=4, start=1.0, end=2.0))
+        self.assertEqual(trimmed, ticks[4:8])
+        self.assertEqual(
+            self._resolve(spdl.io.IndexSampling([1], frame_rate=4, start=1.0)),
+            [ticks[5]],
+        )
+        # Without `frame_rate`, `frame_selection` has no effect.
+        self.assertEqual(
+            self._resolve(spdl.io.AllFrames(frame_selection="nearest")),
+            list(range(_NUM_FRAMES)),
+        )
+
     def test_config_errors(self) -> None:
         cases: list[tuple[type[Exception], Any]] = [
             (
@@ -123,6 +217,18 @@ class TestSamplingConfig(unittest.TestCase):
             (ValueError, lambda: spdl.io.ClipSampling(0, 4)),
             (ValueError, lambda: spdl.io.ClipSampling(2, 0)),
             (ValueError, lambda: spdl.io.ClipSampling(2, 4, step=0)),
+            (ValueError, lambda: spdl.io.AllFrames(frame_rate=0)),
+            (ValueError, lambda: spdl.io.AllFrames(frame_rate=float("nan"))),
+            (ValueError, lambda: spdl.io.AllFrames(start=2.0, end=1.0)),
+            (ValueError, lambda: spdl.io.AllFrames(end=float("inf"))),
+            (
+                ValueError,
+                lambda: spdl.io.AllFrames(
+                    frame_rate=4,
+                    frame_selection="fps",  # pyrefly: ignore[bad-argument-type]
+                ),
+            ),
+            (TypeError, lambda: spdl.io.AllFrames(15)),  # pyre-ignore[19]
             (TypeError, lambda: spdl.io.IndexSampling([0], 15)),  # pyre-ignore[19]
             (ValueError, lambda: spdl.io.IndexSampling([])),
             (ValueError, lambda: spdl.io.TimestampSampling([])),
@@ -137,6 +243,11 @@ class TestSamplingConfig(unittest.TestCase):
         cases: list[tuple[type[Exception], Any]] = [
             # A clip that does not fit.
             (ValueError, spdl.io.ClipSampling(1, 31, step=2)),
+            (ValueError, spdl.io.ClipSampling(1, 4, frame_rate=0.5)),
+            (IndexError, spdl.io.IndexSampling([3], start=5.65)),
+            (IndexError, spdl.io.TimestampSampling([1.0], start=2.0)),
+            (IndexError, spdl.io.TimestampSampling([7.0], frame_rate=5)),
+            (ValueError, spdl.io.AllFrames(start=10.0)),
             (ValueError, [3, 1]),
             (IndexError, [-1]),
             (IndexError, [60]),
@@ -197,6 +308,7 @@ class TestSamplingConfig(unittest.TestCase):
             [0, 10, 10, 20],
             spdl.io.TimestampSampling([0.0, 1.0]),
             spdl.io.ClipSampling(2, 3, seed=0),
+            spdl.io.AllFrames(frame_rate=3),
         ]
         for config in configs:
 
@@ -212,3 +324,106 @@ class TestSamplingConfig(unittest.TestCase):
                 np.testing.assert_array_equal(
                     spdl.io.fuse(run)(self.src.path), run(self.src.path)
                 )
+
+
+def _encode(codec: str, vsync: str) -> str:
+    """5 seconds of 64x48 video at 24 fps, keyframes every 30 frames. With
+    `vsync` (VFR): frame times jump by 2.5 frames after 40 frames, and by 1.5
+    frames after 80 (0 to ~5.3 seconds)."""
+    pts = (
+        f"-vf setpts='(N+gte(N\\,40)*1.5+gte(N\\,80)*0.5)/(24*TB)' {vsync} "
+        if vsync
+        else ""
+    )
+    args = {
+        "h264": "-c:v libx264 -bf 2",
+        "hevc": "-c:v libx265 -x265-params log-level=error",
+        "vp9": "-c:v libvpx-vp9 -deadline realtime",
+    }[codec]
+    ext = "webm" if codec == "vp9" else "mp4"
+    return (
+        f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size=64x48:rate=24 "
+        f"-frames:v 120 {pts}-g 30 -pix_fmt yuv420p {args} sample.{ext}"
+    )
+
+
+def _get_clip(test: unittest.TestCase, codec: str, vfr: bool) -> SrcInfo:
+    """The clip of `_encode`. Skips the test if this FFmpeg cannot encode it
+    (no `libx265`, or `libvpx-vp9` failing on some Windows builds); H.264 must
+    work."""
+    # `-fps_mode` is FFmpeg 5.1 and later; `-vsync` is the older option.
+    error = None
+    for vsync in ("-fps_mode vfr", "-vsync vfr") if vfr else ("",):
+        try:
+            return get_sample(_encode(codec, vsync))
+        except subprocess.CalledProcessError as e:
+            error = e
+    if codec == "h264":
+        raise AssertionError(f"Failed to encode the H.264 clip: {error}")
+    test.skipTest(f"This FFmpeg cannot encode the {codec} clip: {error}")
+    raise AssertionError("unreachable")
+
+
+class TestFrameRateMatchesFpsFilter(unittest.TestCase):
+    def test_codecs_cfr_vfr(self) -> None:
+        """`AllFrames(frame_rate=r, frame_selection="nearest")` gives the frames
+        of the `fps=r` filter on the whole video, `AllFrames(frame_rate=r)`
+        the frames displayed at the ticks (as `TimestampSampling` at the tick
+        times), and `AllFrames(start, end)` the frames with timestamps in
+        [start, end), for H.264, HEVC and VP9, with constant and variable
+        frame rates."""
+        for codec in ("h264", "hevc", "vp9"):
+            for vfr in (False, True):
+                src = None
+                with self.subTest(codec=codec, vfr=vfr, encode=True):
+                    src = _get_clip(self, codec, vfr)
+                if src is None:
+                    continue
+                for rate in (Fraction(1), Fraction(15), Fraction(30000, 1001)):
+                    with self.subTest(codec=codec, vfr=vfr, rate=rate):
+                        ref = _frames(
+                            spdl.io.decode_packets(
+                                spdl.io.demux_video(src.path),
+                                filter_desc=f"fps={rate},format=pix_fmts=rgb24",
+                            )
+                        )
+                        frames = spdl.io.sample_decode_video(
+                            spdl.io.demux_video(src.path),
+                            sampling_config=spdl.io.AllFrames(
+                                frame_rate=rate, frame_selection="nearest"
+                            ),
+                            filter_desc="format=pix_fmts=rgb24",
+                        )
+                        np.testing.assert_array_equal(_frames(frames), ref)
+                    with self.subTest(
+                        codec=codec, vfr=vfr, rate=rate, rule="displayed"
+                    ):
+                        packets = spdl.io.demux_video(src.path)
+                        pts = sorted(packets.get_timestamps())
+                        # The ticks before the start of the last frame, so that
+                        # the end of the last frame does not matter.
+                        times = []
+                        while (t := pts[0] + len(times) / rate) < pts[-1]:
+                            times.append(float(t))
+                        displayed = _sampling._resolve_sampling(
+                            packets, spdl.io.AllFrames(frame_rate=rate)
+                        )
+                        self.assertEqual(
+                            displayed[: len(times)],
+                            _sampling._resolve_sampling(
+                                packets, spdl.io.TimestampSampling(times)
+                            ),
+                        )
+                with self.subTest(codec=codec, vfr=vfr, trim=True):
+                    full = spdl.io.decode_packets(
+                        spdl.io.demux_video(src.path),
+                        filter_desc="format=pix_fmts=rgb24",
+                    )
+                    timestamps = list(full.metadata.timestamps)
+                    keep = [i for i, t in enumerate(timestamps) if 1.0 <= t < 3.5]
+                    frames = spdl.io.sample_decode_video(
+                        spdl.io.demux_video(src.path),
+                        sampling_config=spdl.io.AllFrames(start=1.0, end=3.5),
+                        filter_desc="format=pix_fmts=rgb24",
+                    )
+                    np.testing.assert_array_equal(_frames(frames), _frames(full)[keep])

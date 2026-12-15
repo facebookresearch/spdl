@@ -67,7 +67,7 @@ std::vector<size_t> get_frame_indices_at(
 struct ClipSampling {
   size_t num_clips = 1;
   size_t frames_per_clip = 1;
-  /// Frames between the frames of a clip.
+  /// Frames (of the timeline) between the frames of a clip.
   size_t step = 1;
   /// Evenly spaced starts, instead of random ones.
   bool regular = false;
@@ -75,53 +75,91 @@ struct ClipSampling {
   std::optional<uint64_t> seed;
 };
 
+/// The frames that a sampling config selects on; see `spdl.io._sampling`.
+struct SamplingTimeline {
+  /// The frame of each tick of `frame_rate`.
+  enum class FrameSelection {
+    /// The frame displayed at the tick's time (the last frame whose
+    /// presentation time is at or before it).
+    Displayed,
+    /// The frame that FFmpeg's `fps` filter outputs at the tick.
+    Nearest,
+  };
+  /// Ticks at this rate (per second) instead of the frames of the packets, if
+  /// set.
+  std::optional<Rational> frame_rate;
+  FrameSelection frame_selection = FrameSelection::Displayed;
+  /// Keep the frames (or ticks) whose time is at or after `start` and before
+  /// `end` (seconds).
+  std::optional<double> start;
+  std::optional<double> end;
+};
+
 /// A sampling config; see `spdl.io._sampling`.
 struct SamplingSpec {
-  enum class Kind { Indices, Timestamps, Clips };
-  Kind kind = Kind::Indices;
-  /// `Kind::Indices`: indices of the frames of the time window.
+  enum class Kind { All, Indices, Timestamps, Clips };
+  Kind kind = Kind::All;
+  /// `Kind::Indices`: positions on the timeline.
   std::vector<int64_t> indices;
   /// `Kind::Timestamps`: times in seconds, non-decreasing.
   std::vector<double> timestamps;
   /// `Kind::Clips`.
   ClipSampling clips;
+  SamplingTimeline timeline;
 };
 
 /// The frames that `spec` selects, in output order, as indices of the frames
 /// of the packets' time window in display order (the indices that
 /// `extract_packets_at_indices` takes). Computed from the timestamps of the
 /// packets; nothing is decoded.
-/// - `Indices`: the frame at each index.
-/// - `Timestamps`: the frame displayed at each time (see
-///   `get_frame_indices_at`).
-/// - `Clips`: clips of `frames_per_clip` frames `step` apart. A clip starts
-///   at a frame from 0 to `size - span`, where `span = (frames_per_clip -
+///
+/// The timeline is the frames of the time window, or with `frame_rate`, ticks
+/// at that rate. With `FrameSelection::Displayed`, the ticks start at the
+/// first frame and end at the end of the last frame, and the frame of each
+/// tick is the frame displayed at its time. With `FrameSelection::Nearest`,
+/// the ticks and their frames are those of FFmpeg's `fps` filter:
+/// `fps=<frame_rate>` runs on placeholder frames with the timestamps and
+/// durations of the packets, so it is the same as decoding all the frames
+/// through that filter. The timeline is then trimmed to `[start, end)`. On
+/// the timeline:
+/// - `All`: every frame (or tick).
+/// - `Indices`: the frame at each position.
+/// - `Timestamps`: without `frame_rate`, the frame displayed at each time
+///   (see `get_frame_indices_at`), which must be on the timeline; with
+///   `frame_rate`, the nearest tick.
+/// - `Clips`: clips of `frames_per_clip` positions `step` apart. A clip starts
+///   at a position from 0 to `size - span`, where `span = (frames_per_clip -
 ///   1) * step + 1`. Regular starts are evenly spaced from the first to the
 ///   last valid start (rounded down); random starts are uniform over the
 ///   valid starts, from a generator seeded with `seed` (SplitMix64), so the
 ///   same seed gives the same clips on every platform. The clips are output
 ///   in ascending order of their starts.
 ///
-/// @throws std::invalid_argument If the time window has no frame, a value is
-/// invalid, the times are decreasing, or the video is too short for one
-/// clip.
-/// @throws std::out_of_range If an index is beyond the frames, or a time is
-/// outside of them.
+/// @throws std::invalid_argument If the timeline is empty, a value is
+/// invalid, or the timeline is too short for one clip.
+/// @throws std::out_of_range If a position is beyond the timeline, or a time
+/// is outside of it.
 std::vector<size_t> resolve_sampling(
     const VideoPackets& packets,
     const SamplingSpec& spec);
 
 /// A sampling spec from its parts, as `spdl.io._sampling` passes them.
 ///
-/// @param kind `"indices"`, `"timestamps"` or `"clips"`.
+/// @param kind `"all"`, `"indices"`, `"timestamps"` or `"clips"`.
 /// @param clips `(num_clips, frames_per_clip, step, regular, seed)`.
+/// @param frame_rate `(numerator, denominator)`.
+/// @param frame_selection `"displayed"` or `"nearest"`.
 SamplingSpec make_sampling_spec(
     const std::string& kind,
     const std::vector<int64_t>& indices,
     const std::vector<double>& timestamps,
     const std::optional<
         std::tuple<size_t, size_t, size_t, bool, std::optional<uint64_t>>>&
-        clips);
+        clips,
+    const std::optional<std::tuple<int, int>>& frame_rate,
+    const std::string& frame_selection,
+    std::optional<double> start,
+    std::optional<double> end);
 
 /// Get packet timestamps in seconds.
 ///
