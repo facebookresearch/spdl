@@ -465,6 +465,18 @@ def _native_args(config: SamplingConfig) -> dict[str, Any]:
     return ret
 
 
+def _num_selected(config: SamplingConfig) -> int | None:
+    """The number of frames that ``config`` selects, if it is known without
+    the packets."""
+    if isinstance(config, IndexSampling):
+        return len(config.indices)
+    if isinstance(config, TimestampSampling):
+        return len(config.timestamps)
+    if isinstance(config, ClipSampling):
+        return config.num_clips * config.frames_per_clip
+    return None
+
+
 def _resolve_sampling(
     packets: "VideoPackets",
     sampling_config: "SamplingConfig | IndexLike",

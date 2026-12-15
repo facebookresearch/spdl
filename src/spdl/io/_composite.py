@@ -802,11 +802,6 @@ def streaming_load_audio(
 ################################################################################
 
 
-def _check_indices_order(indices: list[int]) -> None:
-    if sorted(indices) != indices:
-        raise ValueError("Frame indices must be sorted in ascending order.")
-
-
 def sample_decode_video(
     packets: "VideoPackets",
     indices: "IndexLike | None" = None,
@@ -989,21 +984,17 @@ def sample_decode_video(
 
     packets = _fuse._unwrap_materialized(packets)
     if _fuse._is_symbol(packets):
-        # Unique indices of the frames are recorded; other selections need the
-        # packets.
-        if (
-            isinstance(config, _sampling.IndexSampling)
-            and config.frame_rate is None
-            and config.start is None
-            and config.end is None
-            and len(set(config.indices)) == len(config.indices)
-            and (filter_desc is None or _sampling._is_per_frame(filter_desc))
+        # The selection is resolved natively when the packets are known. The
+        # number of frames must be known without them, and the filter must
+        # keep it; otherwise, the packets are needed.
+        num_frames = _sampling._num_selected(config)
+        if num_frames is not None and (
+            filter_desc is None or _sampling._is_per_frame(filter_desc)
         ):
-            indices = list(config.indices)
-            _check_indices_order(indices)
             return _fuse._record_sample_decode(
                 packets,
-                indices,
+                _sampling._native_args(config),
+                num_frames,
                 filter_desc=filter_desc,
                 decode_config=decode_config,
                 optimized=_core._SAMPLE_DECODE_ENABLED,

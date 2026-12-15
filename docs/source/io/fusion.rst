@@ -163,6 +163,9 @@ The following functions are recorded.
   demuxer), :py:func:`~spdl.io.demux_audio`, :py:func:`~spdl.io.demux_video`,
   :py:func:`~spdl.io.demux_image` and :py:func:`~spdl.io.apply_bsf`
 - :py:func:`~spdl.io.decode_packets` and :py:func:`~spdl.io.sample_decode_video`
+  (with any sampling config whose number of frames is known without the packets,
+  resolved when the packets are known, and filters that process each frame on
+  their own)
 - :py:func:`~spdl.io.convert_frames`, :py:func:`~spdl.io.to_numpy`,
   :py:func:`~spdl.io.to_torch`, :py:func:`~spdl.io.to_numba` and
   :py:func:`~spdl.io.to_jax`

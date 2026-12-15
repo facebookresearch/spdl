@@ -138,10 +138,12 @@ struct DecodeOp {
   bool to_buffer = false;
 };
 
+// `sample_decode_video`: one output per selected frame. The selection is
+// resolved when the packets are known (see `spdl.io._sampling`).
 struct SampleDecodeOp {
   int src;
   std::vector<int> outs;
-  std::vector<int64_t> indices;
+  SamplingSpec spec;
   std::optional<std::string> filter_desc;
   std::optional<DecodeConfig> decode_config;
   bool optimized;
@@ -364,24 +366,15 @@ void execute(Registers& regs, const DecodeOp& op) {
   });
 }
 
+// Mirrors `spdl.io._composite.sample_decode_video`.
 void execute(Registers& regs, const SampleDecodeOp& op) {
   const auto& packets = get<VideoPacketsPtr>(regs, op.src);
-  const auto num_packets = get_timestamps(*packets).size();
-  std::vector<size_t> indices;
-  for (const auto i : op.indices) {
-    if (i < 0 || static_cast<size_t>(i) >= num_packets) {
-      throw std::out_of_range(
-          core::detail::format("Frame index must be [0, {}).", num_packets));
-    }
-    indices.push_back(static_cast<size_t>(i));
-  }
   if (!packets->codec) {
     throw std::runtime_error("Packets does not have codec info.");
   }
-  // Mirrors `spdl.io._composite.sample_decode_video`.
   auto frames = decode_frames_at(
       packets,
-      indices,
+      resolve_sampling(*packets, op.spec),
       op.decode_config,
       get_filter_graph(*packets->codec, op.filter_desc),
       op.optimized,
@@ -1049,20 +1042,37 @@ class FusedPlan {
   void add_sample_decode(
       int src,
       const std::vector<int>& outs,
+      const std::string& kind,
       const std::vector<int64_t>& indices,
+      const std::vector<double>& timestamps,
+      const std::optional<
+          std::tuple<size_t, size_t, size_t, bool, std::optional<uint64_t>>>&
+          clips,
+      const std::optional<std::tuple<int, int>>& frame_rate,
+      const std::string& frame_selection,
+      std::optional<double> start,
+      std::optional<double> end,
       const std::optional<std::string>& filter_desc,
       const std::optional<DecodeConfig>& decode_config,
       bool optimized) {
     check(src);
     check(outs);
-    if (indices.empty() || indices.size() != outs.size()) {
-      throw std::invalid_argument("Invalid indices for sample decoding.");
+    if (outs.empty()) {
+      throw std::invalid_argument("Sample decoding needs an output.");
     }
     ops_.emplace_back(
         SampleDecodeOp{
             .src = src,
             .outs = outs,
-            .indices = indices,
+            .spec = make_sampling_spec(
+                kind,
+                indices,
+                timestamps,
+                clips,
+                frame_rate,
+                frame_selection,
+                start,
+                end),
             .filter_desc = filter_desc,
             .decode_config = decode_config,
             .optimized = optimized});
@@ -1400,7 +1410,14 @@ void register_fused(nb::module_& m) {
           nb::arg("src"),
           nb::arg("outs"),
           nb::kw_only(),
-          nb::arg("indices"),
+          nb::arg("kind"),
+          nb::arg("indices") = std::vector<int64_t>{},
+          nb::arg("timestamps") = std::vector<double>{},
+          nb::arg("clips") = nb::none(),
+          nb::arg("frame_rate") = nb::none(),
+          nb::arg("frame_selection") = "displayed",
+          nb::arg("start") = nb::none(),
+          nb::arg("end") = nb::none(),
           nb::arg("filter_desc") = nb::none(),
           nb::arg("decode_config") = nb::none(),
           nb::arg("optimized") = true)

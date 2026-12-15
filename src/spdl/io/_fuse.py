@@ -705,20 +705,21 @@ class _Graph:
     def sample_decode(
         self,
         packets: _Symbol,
-        indices: list[int],
+        selection: dict[str, object],
+        num_frames: int,
         filter_desc: str | None,
         decode_config: object,
         optimized: bool,
     ) -> list[_Symbol]:
         self.use(packets, "packets", media="video", consume="sample decoding")
-        outs = [self._new("frames", "image") for _ in indices]
+        outs = [self._new("frames", "image") for _ in range(num_frames)]
         self._emit(
             "sample_decode",
             [packets._reg],
             [o._reg for o in outs],
             src=packets._reg,
             outs=[o._reg for o in outs],
-            indices=list(indices),
+            **selection,
             filter_desc=filter_desc,
             decode_config=decode_config,
             optimized=optimized,
@@ -1225,14 +1226,18 @@ def _record_decode(
 @_recording
 def _record_sample_decode(
     packets: _Symbol,
-    indices: list[int],
+    selection: dict[str, object],
+    num_frames: int,
     *,
     filter_desc: str | None,
     decode_config: object,
     optimized: bool,
 ) -> Any:
+    """Record `sample_decode_video`. ``selection`` is the native selection
+    (`spdl.io._sampling._native_args`), resolved when the packets are known,
+    and ``num_frames`` the number of frames it selects."""
     return packets._graph.sample_decode(
-        packets, indices, filter_desc, decode_config, optimized
+        packets, selection, num_frames, filter_desc, decode_config, optimized
     )
 
 

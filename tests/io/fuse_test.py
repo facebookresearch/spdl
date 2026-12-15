@@ -7,6 +7,7 @@
 import collections
 import dataclasses
 import unittest
+import warnings
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
@@ -573,6 +574,64 @@ class FuseLazyTest(_FuseTestCase):
 
         self.assert_native_calls(by_pts, (data,), [2, 2])
         self.assert_native_calls(sample, (data,), [2, 2])
+
+    def test_sample_decode_video_sampling_configs(self) -> None:
+        """`sample_decode_video` with a sampling config whose number of frames
+        is known is recorded natively: the function is traced once and runs
+        as one native call, with the same frames as eager, repeats,
+        overlapping clips and frame rates included."""
+        data = _read_sample(_GOP_VIDEO_CMD)
+        configs: list[Any] = [
+            [0, 30, 30, 120, 199],
+            spdl.io.TimestampSampling([0.0, 1.0, 1.05, 3.3]),
+            spdl.io.ClipSampling(3, 8, step=2, seed=1),
+            spdl.io.ClipSampling(4, 60, policy="regular"),
+            spdl.io.ClipSampling(2, 4, policy="regular", frame_rate=2),
+            spdl.io.IndexSampling([0, 3, 3, 7], frame_rate=4, start=1.0),
+        ]
+        for config in configs:
+
+            def run(src: bytes, config: Any = config) -> object:
+                frames = spdl.io.sample_decode_video(
+                    spdl.io.demux_video(src), sampling_config=config
+                )
+                return spdl.io.convert_frames(frames)
+
+            with self.subTest(config=config):
+                self.assert_native_calls(run, (data,), [1, 0, 0], cache=True)
+
+    def test_sample_decode_video_eager_selections(self) -> None:
+        """`AllFrames` and frame-count changing filters need the packets: they
+        run eagerly, with the eager frames."""
+        data = _read_sample(_GOP_VIDEO_CMD)
+        cases: list[tuple[Any, str]] = [
+            (spdl.io.AllFrames(frame_rate=5), "format=pix_fmts=rgb24"),
+            ([0, 30, 60], "fps=5,format=pix_fmts=rgb24"),
+        ]
+        for config, desc in cases:
+
+            def run(src: bytes, config: Any = config, desc: str = desc) -> object:
+                frames = spdl.io.sample_decode_video(
+                    spdl.io.demux_video(src), sampling_config=config, filter_desc=desc
+                )
+                return spdl.io.to_numpy(spdl.io.convert_frames(frames))
+
+            with self.subTest(config=config), warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                np.testing.assert_array_equal(fuse(run)(data), run(data))
+
+    def test_sample_decode_video_errors(self) -> None:
+        """The errors of a recorded `sample_decode_video` are those of eager
+        decoding."""
+        data = _read_sample(_GOP_VIDEO_CMD)
+
+        def beyond(src: bytes) -> object:
+            return spdl.io.sample_decode_video(
+                spdl.io.demux_video(src), sampling_config=[10_000]
+            )
+
+        with self.assertRaises(IndexError):
+            fuse(beyond)(data)
 
     def test_array_from_metadata(self) -> None:
         """Metadata can be converted to arrays and tensors."""
