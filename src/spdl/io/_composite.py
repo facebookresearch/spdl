@@ -73,12 +73,17 @@ def _load_packets(
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig | None" = None,
 ) -> "CPUBuffer | CUDABuffer":
-    frames = _core.decode_packets(
-        packets,  # pyre-ignore[6]
-        decode_config=decode_config,
-        filter_desc=filter_desc,
-    )
-    cpu_buffer = _core.convert_frames(frames)
+    if isinstance(packets, _libspdl.VideoPackets):
+        cpu_buffer = _core._decode_packets_to_buffer(
+            packets, decode_config, filter_desc
+        )
+    else:
+        frames = _core.decode_packets(
+            packets,  # pyre-ignore[6]
+            decode_config=decode_config,
+            filter_desc=filter_desc,
+        )
+        cpu_buffer = _core.convert_frames(frames)
     if device_config is not None:
         return _core.transfer_buffer(cpu_buffer, device_config=device_config)
     return cpu_buffer

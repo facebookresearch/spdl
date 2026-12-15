@@ -819,6 +819,23 @@ def decode_packets(
     )
 
 
+def _decode_packets_to_buffer(
+    packets: "VideoPackets",
+    decode_config: "DecodeConfig | None",
+    filter_desc: str | None,
+) -> "CPUBuffer":
+    """``convert_frames(decode_packets(packets, ...))`` for video, copying each
+    frame into the buffer as it is decoded instead of keeping the frames."""
+    if filter_desc is not None:
+        assert (codec := packets.codec) is not None
+        filter_desc = _resolve_filter_graph(
+            filter_desc, codec, getattr(packets, "timestamp", None)
+        )
+    return _libspdl._decode_packets_to_buffer(
+        packets, decode_config=decode_config, filter_desc=filter_desc
+    )
+
+
 def decode_packets_nvdec(
     packets: "VideoPackets",
     *,

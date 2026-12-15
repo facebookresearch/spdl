@@ -1,0 +1,53 @@
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#pragma once
+
+#include <libspdl/core/buffer.h>
+#include <libspdl/core/types.h>
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+struct AVFrame;
+
+namespace spdl::core::detail {
+
+// Writes decoded video frames into one buffer as they come. The result is
+// the same as `convert_frames` of a `VideoFrames` holding the frames, but the
+// frames are not kept, and each is copied while it is still in the cache.
+class VideoBufferWriter {
+  size_t capacity_;
+  CPUBufferPtr buf_;
+  size_t frame_bytes_ = 0;
+  size_t num_frames_ = 0;
+  int format_ = -1;
+  int width_ = 0;
+  int height_ = 0;
+  std::vector<int64_t> pts_;
+  std::vector<std::pair<std::string, std::string>> tags_;
+
+  void init(const AVFrame* frame);
+  void check(const AVFrame* frame) const;
+  void resize(size_t capacity);
+
+ public:
+  // `capacity`: the expected number of frames, allocated up front.
+  explicit VideoBufferWriter(size_t capacity);
+
+  void write(const AVFrame* frame);
+
+  // The frames written, as `convert_frames` returns them for one
+  // `VideoFrames` of `time_base`.
+  CPUBufferPtr finish(Rational time_base);
+};
+
+} // namespace spdl::core::detail

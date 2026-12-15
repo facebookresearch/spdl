@@ -10,10 +10,12 @@
 #include "libspdl/core/detail/logging.h"
 
 #include <libspdl/core/rational_utils.h>
+#include <libspdl/ffmpeg/packet_utils.h>
 #include <libspdl/ffmpeg/utils.h>
 
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/containers.h"
+#include "libspdl/ffmpeg/detail/conversion.h"
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
@@ -176,17 +178,19 @@ FramesPtr<media> DecoderImpl<media>::decode_packets(
 // Originally we used `trim` filter like how audio is processed above,
 // but this was not properly handling the half-open range, so we have
 // specialization for video.
-template <>
-VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
-    VideoPacketsPtr packets,
-    int num_frames) {
+template <MediaType media>
+template <typename Sink>
+void DecoderImpl<media>::decode_window(
+    PacketsPtr<media> packets,
+    int num_frames,
+    Sink&& sink)
+  requires VideoMedia<media>
+{
   auto tb = get_output_time_base();
   Rational s{}, e{};
   if (packets->timestamp) {
     std::tie(s, e) = *(packets->timestamp);
   }
-
-  auto ret = std::make_unique<VideoFrames>(packets->id, tb);
   int num_yielded = 0;
   for (auto&& frame : detail::decode_packets(
            codec_ctx_,
@@ -194,20 +198,45 @@ VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
            filter_graph_,
            true)) {
     // For video, we manualy apply timestamps.
-    auto* raw_frame = frame.release();
-    if (packets->timestamp && raw_frame) {
-      if (!is_within_window(to_rational(raw_frame->pts, tb), s, e)) {
-        av_frame_free(&raw_frame);
-        continue;
-      }
+    if (packets->timestamp && frame &&
+        !is_within_window(to_rational(frame->pts, tb), s, e)) {
+      continue;
     }
-    ret->push_back(raw_frame);
+    sink(std::move(frame));
     num_yielded += 1;
     if (num_frames > 0 && num_yielded >= num_frames) {
       break;
     }
   }
+}
+
+template <>
+VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
+    VideoPacketsPtr packets,
+    int num_frames) {
+  auto ret = std::make_unique<VideoFrames>(packets->id, get_output_time_base());
+  decode_window(std::move(packets), num_frames, [&](AVFramePtr frame) {
+    ret->push_back(frame.release());
+  });
   return ret;
+}
+
+template <MediaType media>
+CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
+    PacketsPtr<media> packets,
+    int num_frames)
+  requires VideoMedia<media>
+{
+  // Each packet of the window carries one frame.
+  size_t capacity = get_timestamps(*packets).size();
+  if (num_frames > 0) {
+    capacity = (std::min)(capacity, static_cast<size_t>(num_frames));
+  }
+  VideoBufferWriter writer{capacity};
+  decode_window(std::move(packets), num_frames, [&](AVFramePtr frame) {
+    writer.write(frame.get());
+  });
+  return writer.finish(get_output_time_base());
 }
 
 namespace {

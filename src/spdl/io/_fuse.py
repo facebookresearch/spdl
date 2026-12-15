@@ -970,10 +970,11 @@ class _LazyGraph(_Graph):
         plan = _libspdl.FusedPlan(  # pyrefly: ignore[missing-attribute]
             self.num_registers, [], []
         )
-        for op, kwargs, _, _ in self.ops[self._flushed :]:
+        dead = self._dead_registers(exports)
+        for op, kwargs, _, _ in _decode_to_buffer(self.ops[self._flushed :], set(dead)):
             getattr(plan, f"add_{op}")(**kwargs)
         self._flushed = len(self.ops)
-        if dead := self._dead_registers(exports):
+        if dead:
             # Release the values in the same native call, without the GIL.
             plan.add_drop(dead)
             self._dropped.update(dead)
@@ -1399,17 +1400,62 @@ def _resolve_outputs(g: _Graph, outputs: list[Any]) -> tuple[list[int], list[_Ou
     return regs, slots
 
 
+_Op = tuple[str, dict[str, Any], list[int], list[int]]
+
+
+def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
+    """Merge the decoding of video and the conversion of its frames, when
+    nothing else uses the frames: the frames are then written into the buffer
+    as they are decoded (`decode_packets_to_buffer`), which saves keeping them
+    and copying them afterwards.
+
+    ``dead``: the registers that no operation after ``ops`` uses."""
+    uses: dict[int, int] = {}
+    for _, _, u, _ in ops:
+        for r in u:
+            uses[r] = uses.get(r, 0) + 1
+    decoded = {
+        kwargs["out"]
+        for op, kwargs, _, _ in ops
+        if op == "decode" and kwargs["media"] == "video"
+    }
+    merged: dict[int, int] = {}  # The frames register to the buffer register.
+    for op, kwargs, _, _ in ops:
+        if (
+            op == "convert"
+            and kwargs["srcs"][0] in decoded
+            and kwargs["media"] == "video"
+            and not kwargs["batch"]
+            and kwargs["storage"] is None
+            and (src := kwargs["srcs"][0]) in dead
+            and uses.get(src) == 1
+        ):
+            merged[src] = kwargs["out"]
+    ret: list[_Op] = []
+    for op, kwargs, u, d in ops:
+        if op == "decode" and kwargs["out"] in merged:
+            out = merged[kwargs["out"]]
+            ret.append((op, {**kwargs, "out": out, "to_buffer": True}, u, [out]))
+        elif not (op == "convert" and kwargs["srcs"][0] in merged):
+            ret.append((op, kwargs, u, d))
+    return ret
+
+
 def _build_plan(g: _Graph, out_regs: list[int]) -> Any:
+    keep = set(out_regs) | {s._reg for s in g.inputs}
+    ops = _decode_to_buffer(
+        g.ops,
+        {r for _, _, u, d in g.ops for r in u + d if r not in keep},
+    )
     last_use: dict[int, int] = {}
-    for i, (_, _, uses, defs) in enumerate(g.ops):
+    for i, (_, _, uses, defs) in enumerate(ops):
         for r in uses + defs:
             last_use[r] = i
-    keep = set(out_regs) | {s._reg for s in g.inputs}
 
     plan = _libspdl.FusedPlan(  # pyrefly: ignore[missing-attribute]
         g.num_registers, [s._reg for s in g.inputs], out_regs
     )
-    for i, (op, kwargs, uses, defs) in enumerate(g.ops):
+    for i, (op, kwargs, uses, defs) in enumerate(ops):
         getattr(plan, f"add_{op}")(**kwargs)
         if dead := sorted(
             {r for r in uses + defs if last_use[r] == i and r not in keep}

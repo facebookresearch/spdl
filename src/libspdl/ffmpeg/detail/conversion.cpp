@@ -8,6 +8,8 @@
 
 #include <libspdl/ffmpeg/conversion.h>
 
+#include "libspdl/ffmpeg/detail/conversion.h"
+
 #include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
@@ -15,9 +17,12 @@
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
+#include <algorithm>
 #include <cassert>
+#include <cstring>
 
 extern "C" {
+#include <libavutil/dict.h>
 #include <libavutil/frame.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/pixdesc.h>
@@ -182,137 +187,96 @@ CPUBufferPtr convert_frames(
 // Frame to buffer - Image / Video
 ////////////////////////////////////////////////////////////////////////////////
 namespace {
+// The shape of one video frame in the buffer, and the size of its elements.
+struct FrameLayout {
+  std::vector<size_t> shape;
+  int depth = 1;
+
+  size_t bytes() const {
+    size_t ret = static_cast<size_t>(depth);
+    for (const auto s : shape) {
+      ret *= s;
+    }
+    return ret;
+  }
+};
+
+FrameLayout get_frame_layout(AVPixelFormat pix_fmt, size_t w, size_t h) {
+  switch (pix_fmt) {
+    case AV_PIX_FMT_GRAY8:
+    case AV_PIX_FMT_RGBA:
+    case AV_PIX_FMT_RGB24: {
+      const int num_channels = av_pix_fmt_desc_get(pix_fmt)->nb_components;
+      assert(num_channels > 0);
+      return {.shape = {h, w, static_cast<size_t>(num_channels)}};
+    }
+    case AV_PIX_FMT_GRAY16BE:
+    case AV_PIX_FMT_GRAY16LE:
+    case AV_PIX_FMT_YUVJ444P:
+    case AV_PIX_FMT_YUV444P: {
+      const int num_planes = av_pix_fmt_count_planes(pix_fmt);
+      if (num_planes <= 0) {
+        SPDL_FAIL("Failed to fetch the number of planes.");
+      }
+      const bool gray16 =
+          pix_fmt == AV_PIX_FMT_GRAY16BE || pix_fmt == AV_PIX_FMT_GRAY16LE;
+      return {
+          .shape = {static_cast<size_t>(num_planes), h, w},
+          .depth = gray16 ? 2 : 1};
+    }
+    case AV_PIX_FMT_YUVJ420P:
+    case AV_PIX_FMT_YUV420P:
+    case AV_PIX_FMT_NV12:
+      assert(h % 2 == 0 && w % 2 == 0);
+      return {.shape = {1, h + h / 2, w}};
+    case AV_PIX_FMT_YUVJ422P:
+    case AV_PIX_FMT_YUV422P:
+      return {.shape = {1, h + h, w}};
+    default:
+      SPDL_FAIL(
+          detail::format(
+              "Unsupported pixel format: {}", av_get_pix_fmt_name(pix_fmt)));
+  }
+}
+
+FrameLayout get_frame_layout(const AVFrame* frame) {
+  return get_frame_layout(
+      static_cast<AVPixelFormat>(frame->format),
+      static_cast<size_t>(frame->width),
+      static_cast<size_t>(frame->height));
+}
+
+void copy_frame(const AVFrame* f, uint8_t* dst, const FrameLayout& layout) {
+  CHECK_AVERROR(
+      av_image_copy_to_buffer(
+          dst,
+          static_cast<int>(layout.bytes()),
+          f->data,
+          f->linesize,
+          static_cast<AVPixelFormat>(f->format),
+          f->width,
+          f->height,
+          layout.depth),
+      "Failed to copy image data.")
+}
+
 template <MediaType media>
-void copy(
-    AVPixelFormat pix_fmt,
+CPUBufferPtr convert_video(
     const std::vector<const Frames<media>*>& batch,
-    CPUBuffer* buf) {
-  auto dst = static_cast<uint8_t*>(buf->data());
-  auto dst_size = buf->shape[2] * buf->shape[3] * buf->shape[4] * buf->depth;
-  for (auto& frames : batch) {
-    for (const auto& f : frames->get_frames()) {
-      CHECK_AVERROR(
-          av_image_copy_to_buffer(
-              dst,
-              static_cast<int>(dst_size),
-              f->data,
-              f->linesize,
-              pix_fmt,
-              f->width,
-              f->height,
-              static_cast<int>(buf->depth)),
-          "Failed to copy image data.")
-      dst += dst_size;
+    std::shared_ptr<CPUStorage> storage) {
+  const auto& ref_frames = batch.at(0)->get_frames();
+  const auto layout = get_frame_layout(ref_frames.at(0));
+  std::vector<size_t> shape{batch.size(), ref_frames.size()};
+  shape.insert(shape.end(), layout.shape.begin(), layout.shape.end());
+  auto buf =
+      cpu_buffer(shape, ElemClass::UInt, layout.depth, std::move(storage));
+  auto* dst = static_cast<uint8_t*>(buf->data());
+  for (const auto* frames : batch) {
+    for (const auto* f : frames->get_frames()) {
+      copy_frame(f, dst, layout);
+      dst += layout.bytes();
     }
   }
-}
-
-template <MediaType media>
-CPUBufferPtr convert_interleaved(
-    enum AVPixelFormat pix_fmt,
-    const std::vector<const Frames<media>*>& batch,
-    std::shared_ptr<CPUStorage> storage,
-    int depth = 1) {
-  auto& ref_frames = batch.at(0)->get_frames();
-  size_t w = ref_frames.at(0)->width, h = ref_frames.at(0)->height;
-  auto num_frames = ref_frames.size();
-
-  int num_channels = av_pix_fmt_desc_get(pix_fmt)->nb_components;
-  assert(num_channels > 0);
-
-  auto buf = cpu_buffer(
-      {batch.size(), num_frames, h, w, static_cast<unsigned int>(num_channels)},
-      ElemClass::UInt,
-      depth,
-      std::move(storage));
-  copy(pix_fmt, batch, buf.get());
-  return buf;
-}
-
-template <MediaType media>
-CPUBufferPtr convert_planer(
-    enum AVPixelFormat pix_fmt,
-    const std::vector<const Frames<media>*>& batch,
-    std::shared_ptr<CPUStorage> storage,
-    int depth = 1) {
-  auto& ref_frames = batch.at(0)->get_frames();
-  size_t w = ref_frames.at(0)->width, h = ref_frames.at(0)->height;
-  auto num_frames = ref_frames.size();
-
-  int num_planes = av_pix_fmt_count_planes(pix_fmt);
-  if (num_planes <= 0) {
-    SPDL_FAIL("Failed to fetch the number of planes.");
-  }
-
-  auto buf = cpu_buffer(
-      {batch.size(), num_frames, static_cast<unsigned int>(num_planes), h, w},
-      ElemClass::UInt,
-      depth,
-      std::move(storage));
-  copy(pix_fmt, batch, buf.get());
-  return buf;
-}
-
-template <MediaType media>
-CPUBufferPtr convert_yuv420p(
-    enum AVPixelFormat pix_fmt,
-    const std::vector<const Frames<media>*>& batch,
-    std::shared_ptr<CPUStorage> storage,
-    int depth = 1) {
-  auto& ref_frames = batch.at(0)->get_frames();
-  size_t w = ref_frames.at(0)->width, h = ref_frames.at(0)->height;
-  auto num_frames = ref_frames.size();
-
-  assert(h % 2 == 0 && w % 2 == 0);
-  size_t h2 = h / 2;
-
-  auto buf = cpu_buffer(
-      {batch.size(), num_frames, 1, h + h2, w},
-      ElemClass::UInt,
-      depth,
-      std::move(storage));
-  copy(pix_fmt, batch, buf.get());
-  return buf;
-}
-
-template <MediaType media>
-CPUBufferPtr convert_yuv422p(
-    enum AVPixelFormat pix_fmt,
-    const std::vector<const Frames<media>*>& batch,
-    std::shared_ptr<CPUStorage> storage,
-    int depth = 1) {
-  auto& ref_frames = batch.at(0)->get_frames();
-  size_t w = ref_frames.at(0)->width, h = ref_frames.at(0)->height;
-  auto num_frames = ref_frames.size();
-
-  auto buf = cpu_buffer(
-      {batch.size(), num_frames, 1, h + h, w},
-      ElemClass::UInt,
-      depth,
-      std::move(storage));
-  copy(pix_fmt, batch, buf.get());
-  return buf;
-}
-
-template <MediaType media>
-CPUBufferPtr convert_nv12(
-    enum AVPixelFormat pix_fmt,
-    const std::vector<const Frames<media>*>& batch,
-    std::shared_ptr<CPUStorage> storage,
-    int depth = 1) {
-  auto& ref_frames = batch.at(0)->get_frames();
-  size_t w = ref_frames.at(0)->width, h = ref_frames.at(0)->height;
-  auto num_frames = ref_frames.size();
-
-  assert(h % 2 == 0 && w % 2 == 0);
-  size_t h2 = h / 2;
-
-  auto buf = cpu_buffer(
-      {batch.size(), num_frames, 1, h + h2, w},
-      ElemClass::UInt,
-      depth,
-      std::move(storage));
-  copy(pix_fmt, batch, buf.get());
   return buf;
 }
 } // namespace
@@ -428,35 +392,7 @@ CPUBufferPtr convert_frames(
   TRACE_EVENT("decoding", "core::convert_frames");
   check_batch_frame_consistency(batch);
 
-  auto ret = [&]() {
-    auto& ref_frames = batch.at(0)->get_frames();
-    auto pix_fmt = static_cast<AVPixelFormat>(ref_frames.at(0)->format);
-    switch (pix_fmt) {
-      case AV_PIX_FMT_GRAY8:
-      case AV_PIX_FMT_RGBA:
-      case AV_PIX_FMT_RGB24:
-        return convert_interleaved(pix_fmt, batch, std::move(storage));
-      case AV_PIX_FMT_GRAY16BE:
-      case AV_PIX_FMT_GRAY16LE:
-        return convert_planer(pix_fmt, batch, std::move(storage), 2);
-      case AV_PIX_FMT_YUVJ444P:
-      case AV_PIX_FMT_YUV444P:
-        return convert_planer(pix_fmt, batch, std::move(storage));
-      case AV_PIX_FMT_YUVJ420P:
-      case AV_PIX_FMT_YUV420P:
-        return convert_yuv420p(pix_fmt, batch, std::move(storage));
-      case AV_PIX_FMT_YUVJ422P:
-      case AV_PIX_FMT_YUV422P:
-        return convert_yuv422p(pix_fmt, batch, std::move(storage));
-      case AV_PIX_FMT_NV12: {
-        return convert_nv12(pix_fmt, batch, std::move(storage));
-      }
-      default:
-        SPDL_FAIL(
-            detail::format(
-                "Unsupported pixel format: {}", av_get_pix_fmt_name(pix_fmt)));
-    }
-  }();
+  auto ret = convert_video(batch, std::move(storage));
 
   if constexpr (media == MediaType::Image) {
     // Remove the 2nd num_frame dimension (which is 1).
@@ -476,6 +412,100 @@ template CPUBufferPtr convert_frames(
     std::shared_ptr<CPUStorage> storage);
 
 namespace detail {
+////////////////////////////////////////////////////////////////////////////////
+// Frames to buffer, as they are decoded
+////////////////////////////////////////////////////////////////////////////////
+VideoBufferWriter::VideoBufferWriter(size_t capacity)
+    : capacity_((std::max)(capacity, size_t{1})) {}
+
+void VideoBufferWriter::init(const AVFrame* frame) {
+  if (static_cast<AVPixelFormat>(frame->format) == AV_PIX_FMT_CUDA) {
+    SPDL_FAIL_INTERNAL("FFmpeg-native CUDA frames are not supported.");
+  }
+  const auto layout = get_frame_layout(frame);
+  std::vector<size_t> shape{1, capacity_};
+  shape.insert(shape.end(), layout.shape.begin(), layout.shape.end());
+  buf_ = cpu_buffer(shape, ElemClass::UInt, layout.depth);
+  frame_bytes_ = layout.bytes();
+  format_ = frame->format;
+  width_ = frame->width;
+  height_ = frame->height;
+  pts_.reserve(capacity_);
+  if (const auto* dict = frame->metadata; av_dict_count(dict) > 0) {
+    for (const AVDictionaryEntry* tag =
+             av_dict_get(dict, "", nullptr, AV_DICT_IGNORE_SUFFIX);
+         tag != nullptr;
+         tag = av_dict_get(dict, "", tag, AV_DICT_IGNORE_SUFFIX)) {
+      tags_.emplace_back(tag->key, tag->value);
+    }
+  }
+}
+
+// The same errors as `convert_frames`.
+void VideoBufferWriter::check(const AVFrame* frame) const {
+  if (frame->height != height_ || frame->width != width_) {
+    SPDL_FAIL(format(
+        "Cannot convert the frames as the frames do not have the same size. "
+        "Reference WxH = {}x{}, found {}x{}.",
+        height_,
+        width_,
+        frame->height,
+        frame->width));
+  }
+  if (frame->format != format_) {
+    SPDL_FAIL(
+        "Cannot convert the frames as the frames do not have the same pixel format.");
+  }
+}
+
+void VideoBufferWriter::resize(size_t capacity) {
+  capacity_ = capacity;
+  auto shape = buf_->shape;
+  shape[1] = capacity_;
+  auto buf = cpu_buffer(shape, buf_->elem_class, buf_->depth);
+  std::memcpy(buf->data(), buf_->data(), num_frames_ * frame_bytes_);
+  buf_ = std::move(buf);
+}
+
+void VideoBufferWriter::write(const AVFrame* frame) {
+  if (!buf_) {
+    init(frame);
+  } else {
+    check(frame);
+  }
+  if (num_frames_ == capacity_) {
+    resize(2 * capacity_);
+  }
+  copy_frame(
+      frame,
+      static_cast<uint8_t*>(buf_->data()) + num_frames_ * frame_bytes_,
+      get_frame_layout(frame));
+  pts_.push_back(frame->pts);
+  ++num_frames_;
+}
+
+CPUBufferPtr VideoBufferWriter::finish(Rational time_base) {
+  if (!num_frames_) {
+    SPDL_FAIL("No frame to convert to buffer.");
+  }
+  // Fewer frames than expected (e.g. a filter that drops frames): do not keep
+  // the unused memory.
+  if (2 * num_frames_ <= capacity_) {
+    resize(num_frames_);
+  }
+  auto ret = std::move(buf_);
+  // Trim the batch dimension, as `convert_frames` of one `Frames` does.
+  ret->shape.erase(ret->shape.begin());
+  ret->shape[0] = num_frames_;
+  ret->metadata.push_back(
+      std::make_shared<FramesMetadata>(FramesMetadata{
+          .pts = std::move(pts_),
+          .time_base = time_base,
+          .tags = std::move(tags_)}));
+  ret->batch_metadata = false;
+  return ret;
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Buffer to frame
 ////////////////////////////////////////////////////////////////////////////////

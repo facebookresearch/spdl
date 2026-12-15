@@ -419,5 +419,5 @@ def get_buffer_desc(
     )
     # The color matrix and range of the codec's frames, so that FFmpeg (8 and
     # later) does not convert them to an untagged color matrix.
-    color = "" if pix_fmt else _libspdl._get_buffer_color_options(codec)  # type: ignore[attr-defined]
+    color = "" if pix_fmt else _libspdl._get_buffer_color_options(codec)
     return f"{name}={args}{color}"

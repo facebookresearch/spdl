@@ -513,7 +513,7 @@ class TestSparseRgbSelection(unittest.TestCase):
                 )
                 packets = spdl.io.demux_video(sample.path, timestamp=(0.55, 2.05))
                 expected: list[spdl.io.ImageFrames] = []
-                for split, local in _composite._libspdl._extract_packets_at_indices(  # type: ignore[attr-defined]
+                for split, local in _composite._libspdl._extract_packets_at_indices(
                     packets.clone(), indices
                 ):
                     prefix = spdl.io.decode_packets(

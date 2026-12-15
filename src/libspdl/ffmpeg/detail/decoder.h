@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <libspdl/core/buffer.h>
 #include <libspdl/core/codec.h>
 #include <libspdl/core/generator.h>
 #include <libspdl/core/packets.h>
@@ -29,6 +30,11 @@ class DecoderImpl {
   // Used only for video streaming decoding.
   size_t buffer_size_ = 0;
 
+  // Pass the decoded frames of the time window to `sink`.
+  template <typename Sink>
+  void decode_window(PacketsPtr<media> packets, int num_frames, Sink&& sink)
+    requires VideoMedia<media>;
+
  public:
   DecoderImpl(
       const Codec<media>& codec,
@@ -49,6 +55,10 @@ class DecoderImpl {
   FramesPtr<media> decode_packets(
       PacketsPtr<media> packets,
       const std::vector<int64_t>& frame_indices)
+    requires VideoMedia<media>;
+  CPUBufferPtr decode_packets_to_buffer(
+      PacketsPtr<media> packets,
+      int num_frames)
     requires VideoMedia<media>;
 
   void set_buffer_size(size_t num_frames)

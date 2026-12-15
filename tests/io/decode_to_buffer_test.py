@@ -1,0 +1,200 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the BSD-style license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""Decoding video straight into a buffer gives the same buffer as decoding
+the frames and converting them, with any number of decoder threads."""
+
+import unittest
+from typing import Any
+
+import numpy as np
+import spdl.io
+from parameterized import parameterized
+from spdl.io import _core, _fuse
+from spdl.io.lib import _libspdl
+
+from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
+
+# name -> (pixel format, codec, extra encoder options)
+_CLIPS: dict[str, tuple[str, str, str]] = {
+    "8bit": ("yuv420p", "libx264", "-bf 2 -colorspace bt709 -color_range tv"),
+    "10bit": ("yuv420p10le", "libx264", "-colorspace bt709 -color_range pc"),
+    "bt601_full": (
+        "yuv420p",
+        "libx264",
+        "-colorspace smpte170m -color_range pc",
+    ),
+    "444": ("yuv444p", "libx264", "-colorspace bt470bg -color_range tv"),
+}
+
+_FILTERS: dict[str, str | None] = {
+    "rgb": "format=pix_fmts=rgb24",
+    "scale_crop_rgb": spdl.io.get_video_filter_desc(
+        scale_width=160,
+        scale_height=128,
+        crop_width=128,
+        crop_height=96,
+        pix_fmt="rgb24",
+    ),
+    "native": None,
+    "yuv420p": "format=pix_fmts=yuv420p",
+}
+
+
+# The samples, kept alive (their files are removed with them).
+_SAMPLES: dict[str, SrcInfo] = {}
+
+
+def _sample(name: str) -> str:
+    if name not in _SAMPLES:
+        pix_fmt, codec, extra = _CLIPS[name]
+        _SAMPLES[name] = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi "
+            "-i testsrc2=size=320x240:rate=25 -frames:v 30 -g 12 "
+            f"-c:v {codec} -pix_fmt {pix_fmt} {extra} sample.mp4"
+        )
+    return _SAMPLES[name].path
+
+
+def _config(threads: int) -> spdl.io.DecodeConfig:
+    return spdl.io.decode_config(decoder_options={"threads": str(threads)})
+
+
+def _reference(path: str, filter_desc: str | None, **kwargs: Any) -> Any:
+    """Decoding the frames on one thread, and converting them."""
+    frames = spdl.io.decode_packets(
+        spdl.io.demux_video(path, **kwargs),
+        decode_config=_config(1),
+        filter_desc=filter_desc,
+    )
+    return spdl.io.convert_frames(frames)
+
+
+class TestDecodeToBuffer(unittest.TestCase):
+    def assert_same(self, buffer: Any, ref: Any) -> None:
+        np.testing.assert_array_equal(spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref))
+        self.assertEqual(buffer.metadata.pts, ref.metadata.pts)
+        self.assertEqual(buffer.metadata.time_base, ref.metadata.time_base)
+
+    @parameterized.expand(
+        # `convert_frames` supports neither 10-bit nor 4:4:4 native frames.
+        [
+            (c, f)
+            for c in _CLIPS
+            for f in _FILTERS
+            if not (c in ("10bit", "444") and f == "native")
+        ]
+    )
+    def test_same_as_convert_frames(self, clip: str, filter_name: str) -> None:
+        """The buffer and its timestamps equal converting the decoded frames,
+        for 8-bit, 10-bit and color-tagged clips, with and without color
+        conversion, crop and resize, and with 1, 2, 4 or automatic decoder
+        threads."""
+        path = _sample(clip)
+        filter_desc = _FILTERS[filter_name]
+        ref = _reference(path, filter_desc)
+        for threads in (1, 2, 4, 0):
+            with self.subTest(threads=threads):
+                buffer = _core._decode_packets_to_buffer(
+                    spdl.io.demux_video(path), _config(threads), filter_desc
+                )
+                self.assert_same(buffer, ref)
+                frames = spdl.io.decode_packets(
+                    spdl.io.demux_video(path),
+                    decode_config=_config(threads),
+                    filter_desc=filter_desc,
+                )
+                self.assert_same(spdl.io.convert_frames(frames), ref)
+
+    def test_window_and_num_frames(self) -> None:
+        """A time window and `num_frames` limit the frames the same way."""
+        path = _sample("8bit")
+        filter_desc = _FILTERS["rgb"]
+        ref = _reference(path, filter_desc, timestamp=(0.3, 0.7))
+        buffer = _core._decode_packets_to_buffer(
+            spdl.io.demux_video(path, timestamp=(0.3, 0.7)), None, filter_desc
+        )
+        self.assert_same(buffer, ref)
+        packets = spdl.io.demux_video(path)
+        assert filter_desc is not None and packets.codec is not None
+        frames = spdl.io.decode_packets(
+            packets.clone(), filter_desc=filter_desc, num_frames=7
+        )
+        buffer = _libspdl._decode_packets_to_buffer(
+            packets,
+            filter_desc=_core._resolve_filter_graph(filter_desc, packets.codec),
+            num_frames=7,
+        )
+        self.assert_same(buffer, spdl.io.convert_frames(frames))
+
+    def test_frame_dropping_filter(self) -> None:
+        """A filter that drops most frames gives the same buffer, without the
+        memory of the frames it dropped."""
+        path = _sample("8bit")
+        filter_desc = "fps=5,format=pix_fmts=rgb24"
+        ref = _reference(path, filter_desc)
+        buffer = _core._decode_packets_to_buffer(
+            spdl.io.demux_video(path), None, filter_desc
+        )
+        self.assert_same(buffer, ref)
+        self.assertLess(spdl.io.to_numpy(buffer).shape[0], 30)
+
+    def test_load_video(self) -> None:
+        """`load_video` decodes into the buffer, with the same result."""
+        path = _sample("10bit")
+        ref = _reference(path, spdl.io.get_video_filter_desc())
+        self.assert_same(spdl.io.load_video(path), ref)
+
+    def test_fused(self) -> None:
+        """A fused decoding and conversion decodes into the buffer when nothing
+        else uses the frames, with the same result."""
+        path = _sample("8bit")
+        ref = _reference(path, spdl.io.get_video_filter_desc())
+
+        def run(src: str) -> spdl.io.CPUBuffer:
+            frames = spdl.io.decode_packets(spdl.io.demux_video(src))
+            return spdl.io.convert_frames(frames)
+
+        def run_and_query(src: str) -> tuple[spdl.io.CPUBuffer, list[int]]:
+            frames = spdl.io.decode_packets(spdl.io.demux_video(src))
+            return spdl.io.convert_frames(frames), frames.metadata.pts
+
+        fused = spdl.io.fuse(run)
+        for _ in range(3):
+            self.assert_same(fused(path), ref)
+        buffer, pts = spdl.io.fuse(run_and_query)(path)
+        self.assert_same(buffer, ref)
+        self.assertEqual(list(pts), list(ref.metadata.pts))
+
+    def test_merge(self) -> None:
+        """Only a video decoding whose frames have no other use is merged with
+        their conversion."""
+        decode = ("decode", {"media": "video", "src": 0, "out": 1}, [0], [1])
+        convert: Any = (
+            "convert",
+            {"media": "video", "srcs": [1], "out": 2, "batch": False, "storage": None},
+            [1],
+            [2],
+        )
+        merged = _fuse._decode_to_buffer([decode, convert], {1})
+        self.assertEqual(
+            merged,
+            [
+                (
+                    "decode",
+                    {"media": "video", "src": 0, "out": 2, "to_buffer": True},
+                    [0],
+                    [2],
+                )
+            ],
+        )
+        query = ("query", {"src": 1, "out": 3}, [1], [3])
+        for ops, dead in (
+            ([decode, convert], set()),  # The frames are used later.
+            ([decode, convert, query], {1}),  # The frames are queried.
+            ([convert], {1}),  # The frames were decoded earlier.
+        ):
+            self.assertEqual(_fuse._decode_to_buffer(ops, dead), ops)

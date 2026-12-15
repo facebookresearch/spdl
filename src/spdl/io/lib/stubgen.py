@@ -96,13 +96,17 @@ def _check_deprecated(
 
 
 def generate_stub_content(
-    module: ModuleType, patterns: list[ReplacePattern] | None = None
+    module: ModuleType,
+    patterns: list[ReplacePattern] | None = None,
+    private_functions: bool = False,
 ) -> str:
     """Generate stub content for a given module.
 
     Args:
         module_name: Fully qualified module name (e.g., 'spdl.io.lib._spdl_ffmpeg')
         patterns: nanobind stubgen patterns, e.g. to leave entries out.
+        private_functions: Also include the private native functions, which
+            the Python modules call.
 
     Returns:
         Generated stub content as a string
@@ -114,11 +118,22 @@ def generate_stub_content(
     sg.include_private = True
     for name, value in vars(module).items():
         # Private native entry points that the Python modules call.
-        if name.startswith(("_fused_", "_rocm_", "_Rocm", "_CompletionQueue")):
+        if name.startswith(("_fused_", "_rocm_", "_Rocm", "_CompletionQueue")) or (
+            private_functions and _is_private_function(name, value)
+        ):
             sg.put(value, name=name)
     stub_content = sg.get()
 
     return stub_content
+
+
+def _is_private_function(name: str, value: object) -> bool:
+    """Whether `value` is a private native function, e.g. `_decode_frames_at`."""
+    return (
+        name.startswith("_")
+        and not name.startswith("__")
+        and type(value).__name__ == "nb_func"
+    )
 
 
 def write_stub_file(stub_content: str, output_dir: Path, output_name: str) -> None:
@@ -188,7 +203,9 @@ def run(output_dir: Path) -> None:
 
     patterns = _deprecated_patterns()
     for module, output_name in modules:
-        stub_content = generate_stub_content(module, patterns)
+        stub_content = generate_stub_content(
+            module, patterns, private_functions=output_name == "_libspdl"
+        )
         stub_content = re.sub(r"_spdl_ffmpeg\d?", "_libspdl", stub_content)
         # Nanobind emits C++ names for internal/unregistered types with no Python
         # equivalent. Preserve those annotations and mark their type-precision gap.

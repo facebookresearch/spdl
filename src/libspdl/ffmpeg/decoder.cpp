@@ -52,6 +52,15 @@ FramesPtr<media> Decoder<media>::decode_packets(
 }
 
 template <MediaType media>
+CPUBufferPtr Decoder<media>::decode_packets_to_buffer(
+    PacketsPtr<media> packets,
+    int num_frames)
+  requires VideoMedia<media>
+{
+  return pImpl_->decode_packets_to_buffer(std::move(packets), num_frames);
+}
+
+template <MediaType media>
 Generator<FramesPtr<media>> Decoder<media>::streaming_decode_packets(
     PacketsPtr<media> packets)
   requires TemporalMedia<media>

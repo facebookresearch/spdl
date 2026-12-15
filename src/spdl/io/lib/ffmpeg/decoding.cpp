@@ -44,6 +44,18 @@ FramesPtr<media> decode_packets(
   return decoder.decode_packets(std::move(packets), num_frames);
 }
 
+CPUBufferPtr decode_packets_to_buffer(
+    VideoPacketsPtr packets,
+    const std::optional<DecodeConfig>& cfg,
+    const std::optional<std::string>& filter_desc,
+    int num_frames) {
+  if (!packets->codec) {
+    throw std::runtime_error("Packets does not have codec info.");
+  }
+  Decoder<MediaType::Video> decoder{*packets->codec, cfg, filter_desc};
+  return decoder.decode_packets_to_buffer(std::move(packets), num_frames);
+}
+
 VideoFramesPtr decode_selected_frames(
     VideoPacketsPtr packets,
     const std::vector<int64_t>& frame_indices,
@@ -198,6 +210,16 @@ void register_decoding(nb::module_& m) {
   m.def(
       "decode_packets",
       &decode_packets<MediaType::Video>,
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("packets"),
+      nb::kw_only(),
+      nb::arg("decode_config") = nb::none(),
+      nb::arg("filter_desc") = nb::none(),
+      nb::arg("num_frames") = -1);
+
+  m.def(
+      "_decode_packets_to_buffer",
+      &decode_packets_to_buffer,
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("packets"),
       nb::kw_only(),

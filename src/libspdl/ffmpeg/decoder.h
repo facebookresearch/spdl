@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include <libspdl/core/buffer.h>
 #include <libspdl/core/codec.h>
 #include <libspdl/core/generator.h>
 #include <libspdl/core/packets.h>
@@ -93,6 +94,20 @@ class Decoder {
   FramesPtr<media> decode_packets(
       PacketsPtr<media> packets,
       const std::vector<int64_t>& frame_indices)
+    requires VideoMedia<media>;
+
+  /// Decode video packets into one buffer.
+  ///
+  /// The same as `convert_frames(decode_packets(packets, num_frames).get())`,
+  /// but each frame is copied into the buffer as it is decoded, and is not
+  /// kept.
+  ///
+  /// @param packets Packets to decode.
+  /// @param num_frames Maximum number of frames to decode. -1 for all.
+  /// @return The buffer of the frames, with their metadata.
+  CPUBufferPtr decode_packets_to_buffer(
+      PacketsPtr<media> packets,
+      int num_frames = -1)
     requires VideoMedia<media>;
 
   ////////////////////////////////////////////////////////////////////////////

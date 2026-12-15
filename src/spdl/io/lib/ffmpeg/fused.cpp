@@ -134,6 +134,8 @@ struct DecodeOp {
   std::optional<std::string> filter_desc;
   std::optional<DecodeConfig> decode_config;
   int num_frames;
+  // Output the buffer of the frames, as `ConvertOp` does (video only).
+  bool to_buffer = false;
 };
 
 struct SampleDecodeOp {
@@ -340,6 +342,19 @@ FramesPtr<media> decode(
 }
 
 void execute(Registers& regs, const DecodeOp& op) {
+  if (op.to_buffer) {
+    auto packets = take<VideoPacketsPtr>(regs, op.src);
+    if (!packets->codec) {
+      throw std::runtime_error("Packets does not have codec info.");
+    }
+    Decoder<MediaType::Video> decoder{
+        *packets->codec,
+        op.decode_config,
+        get_filter_graph(*packets->codec, op.filter_desc)};
+    regs.at(op.out) =
+        decoder.decode_packets_to_buffer(std::move(packets), op.num_frames);
+    return;
+  }
   regs.at(op.out) = dispatch(op.media, [&](auto media) -> Value {
     return decode<media.value>(
         take<PacketsPtr<media.value>>(regs, op.src),
@@ -1057,16 +1072,22 @@ class FusedPlan {
       int out,
       const std::optional<std::string>& filter_desc,
       const std::optional<DecodeConfig>& decode_config,
-      int num_frames) {
+      int num_frames,
+      bool to_buffer) {
     check({src, out});
+    const auto m = parse_media(media);
+    if (to_buffer && m != MediaType::Video) {
+      throw std::invalid_argument("Only video can be decoded to a buffer.");
+    }
     ops_.emplace_back(
         DecodeOp{
-            .media = parse_media(media),
+            .media = m,
             .src = src,
             .out = out,
             .filter_desc = filter_desc,
             .decode_config = decode_config,
-            .num_frames = num_frames});
+            .num_frames = num_frames,
+            .to_buffer = to_buffer});
   }
 
   void add_sample_decode(
@@ -1415,7 +1436,8 @@ void register_fused(nb::module_& m) {
           nb::kw_only(),
           nb::arg("filter_desc") = nb::none(),
           nb::arg("decode_config") = nb::none(),
-          nb::arg("num_frames") = -1)
+          nb::arg("num_frames") = -1,
+          nb::arg("to_buffer") = false)
       .def(
           "add_sample_decode",
           &FusedPlan::add_sample_decode,
