@@ -148,23 +148,24 @@ class Decoder {
 template <MediaType media>
 using DecoderPtr = std::unique_ptr<Decoder<media>>;
 
-/// Decode the frames at the given indices of the packets' time window.
+/// Decode the frames at the given indices of the packets' time window, in
+/// the order of the indices.
 ///
-/// The packets are split into decoding groups (see
-/// `extract_packets_at_indices`), and only the groups of the selected frames
-/// are decoded. One decoder decodes the groups one after another, reset
-/// between them. When the decoder threads (`threads` of the decoder options;
-/// `0` for as many as the CPUs, at most 16) are more than one and there are
-/// several groups, the groups are decoded in parallel instead, by as many
-/// decoders as the threads (at most one per group), which share the threads
-/// for frame threading. The frames are the same either way. Without
-/// `h264_idr_split` (the original grouping), each group is decoded by a new
-/// decoder, one after another. Without
-/// `h264_idr_split` (the original grouping), each group is decoded by a new
-/// decoder, one after another.
+/// The indices count the frames of the time window in display order, and
+/// can repeat (a repeated frame is decoded once) and go back. The packets
+/// are split into decoding groups (see `extract_packets_at_indices`), and
+/// only the groups of the selected frames are decoded. One decoder decodes
+/// the groups one after another, reset between them. When the decoder threads
+/// (`threads` of the decoder options; `0` for as many as the CPUs, at most 16)
+/// are more than one and there are several groups, the groups are decoded in
+/// parallel instead, by as many decoders as the threads (at most one per
+/// group), which share the threads for frame threading. The frames are the
+/// same either way. Without `h264_idr_split` (the original grouping), each
+/// group is decoded by a new decoder, one after another.
 ///
 /// @param packets Video packets.
-/// @param indices Indices of the frames to decode, sorted and unique.
+/// @param indices Indices of the frames, each less than the number of frames
+/// of the time window.
 /// @param cfg Decoder configuration.
 /// @param filter_desc Filter graph description.
 /// @param h264_idr_split Split H.264 at IDR access units only.
@@ -173,9 +174,9 @@ using DecoderPtr = std::unique_ptr<Decoder<media>>;
 /// filters that process each frame on its own. Otherwise, all the frames of a
 /// group up to its last selected frame are decoded and filtered.
 /// @return One frame per index, in order.
-std::vector<ImageFramesPtr> decode_frames_at_indices(
+VideoFramesPtr decode_frames_at(
     const VideoPacketsPtr& packets,
-    std::vector<size_t> indices,
+    const std::vector<size_t>& indices,
     const std::optional<DecodeConfig>& cfg,
     const std::optional<std::string>& filter_desc,
     bool h264_idr_split,

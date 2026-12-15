@@ -338,7 +338,7 @@ class FuseVideoTest(_FuseTestCase):
         def run(src: bytes) -> tuple[spdl.io.CPUBuffer, spdl.io.CPUBuffer]:
             packets = spdl.io.demux_video(src)
             sampled = spdl.io.sample_decode_video(
-                packets.clone(), [0, 30, 31, 120, 199]
+                packets.clone(), sampling_config=[0, 30, 31, 120, 199]
             )
             first = spdl.io.decode_packets(packets, num_frames=2)
             return spdl.io.convert_frames(sampled), spdl.io.convert_frames(first)
@@ -567,7 +567,9 @@ class FuseLazyTest(_FuseTestCase):
         def sample(src: bytes) -> object:
             packets = spdl.io.demux_video(src)
             indices = list(range(0, len(packets), 40))
-            return spdl.io.convert_frames(spdl.io.sample_decode_video(packets, indices))
+            return spdl.io.convert_frames(
+                spdl.io.sample_decode_video(packets, sampling_config=indices)
+            )
 
         self.assert_native_calls(by_pts, (data,), [2, 2])
         self.assert_native_calls(sample, (data,), [2, 2])
@@ -1039,7 +1041,7 @@ class FuseTracingErrorTest(unittest.TestCase):
         @fuse
         def load(src: bytes) -> object:
             packets = spdl.io.demux_video(src)
-            spdl.io.sample_decode_video(packets, [0])
+            spdl.io.sample_decode_video(packets, sampling_config=[0])
             return spdl.io.convert_frames(spdl.io.decode_packets(packets))
 
         with self.assertRaisesRegex(ValueError, "used after sample decoding"):

@@ -497,6 +497,60 @@ std::vector<size_t> get_frame_indices_at(
   return ret;
 }
 
+namespace {
+// The number of frames of the packets' time window.
+size_t get_num_window_frames(const VideoPackets& packets) {
+  size_t ret = 0;
+  for (const auto* pkt : detail::get_packets(packets.pkts)) {
+    if (!packets.timestamp ||
+        is_within_window(
+            to_rational(pkt->pts, packets.time_base),
+            std::get<0>(*packets.timestamp),
+            std::get<1>(*packets.timestamp))) {
+      ++ret;
+    }
+  }
+  return ret;
+}
+} // namespace
+
+std::vector<size_t> resolve_sampling(
+    const VideoPackets& packets,
+    const SamplingSpec& spec) {
+  const auto size = get_num_window_frames(packets);
+  if (!size) {
+    throw std::invalid_argument("The time window has no frame.");
+  }
+  std::vector<size_t> ret;
+  switch (spec.kind) {
+    case SamplingSpec::Kind::Indices:
+      ret.reserve(spec.indices.size());
+      for (const auto k : spec.indices) {
+        if (k < 0 || static_cast<size_t>(k) >= size) {
+          throw std::out_of_range(
+              detail::format(
+                  "Frame index must be [0, {}). Found {}.", size, k));
+        }
+        ret.push_back(static_cast<size_t>(k));
+      }
+      return ret;
+  }
+  SPDL_FAIL_INTERNAL("Unexpected sampling kind.");
+}
+
+SamplingSpec make_sampling_spec(
+    const std::string& kind,
+    const std::vector<int64_t>& indices) {
+  if (kind != "indices") {
+    throw std::invalid_argument(
+        detail::format("Unknown sampling kind: {}", kind));
+  }
+  SamplingSpec ret;
+  ret.kind = SamplingSpec::Kind::Indices;
+  ret.indices = indices;
+  return ret;
+}
+
 template <MediaType media>
 std::vector<double> get_timestamps(const Packets<media>& packets, bool raw) {
   const auto& pkts = detail::get_packets(packets.pkts);

@@ -19,24 +19,15 @@ __all__ = [
 import builtins
 import logging
 import re
+import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import overload, TYPE_CHECKING
+from typing import cast, overload, TYPE_CHECKING
 
-from . import _config, _core, _cuda_decoders, _fuse, _preprocessing
+from . import _config, _core, _cuda_decoders, _fuse, _preprocessing, _sampling
 from ._common import _resolve_src, _select_frames
 from ._core import _FILTER_DESC_DEFAULT, TimeWindow
 from .lib import _libspdl, _libspdl_cuda
-
-try:
-    from .fb import _is_sample_decode_enabled  # type: ignore[import-not-found]
-except ImportError:
-
-    def _is_sample_decode_enabled() -> bool:
-        return True
-
-
-_SAMPLE_DECODE_ENABLED = _is_sample_decode_enabled()
 
 # A filter that only converts the pixel format of each frame.
 _FORMAT_FILTER: re.Pattern[str] = re.compile(r"format=pix_fmts=\w+")
@@ -49,6 +40,7 @@ if TYPE_CHECKING:
     from torch import Tensor
 
     from ._core import SourceType
+    from ._sampling import IndexLike, SamplingConfig
 
     AudioPackets = _libspdl.AudioPackets
     CPUBuffer = _libspdl.CPUBuffer
@@ -821,8 +813,9 @@ def _check_indices_order(indices: list[int]) -> None:
 
 def sample_decode_video(
     packets: "VideoPackets",
-    indices: list[int] | None = None,
+    indices: "IndexLike | None" = None,
     *,
+    sampling_config: "SamplingConfig | IndexLike | None" = None,
     timestamps: Sequence[float] | None = None,
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
@@ -830,7 +823,10 @@ def sample_decode_video(
     """Decode specified frames from the packets.
 
     This function decodes the input video packets and returns the frames
-    specified by ``indices`` or ``timestamps``. Internally, it splits the packets into
+    that ``sampling_config`` selects by index (:py:class:`IndexSampling`, or a
+    plain list of indices), or that ``timestamps`` selects by time, with the
+    same selection as :py:meth:`CudaDecoders.sample_decode`. Internally, it
+    splits the packets into
     smaller set of packets and decode the minimum number of frames to
     retrieve the specified frames. H.264 recovery-point keyframes retain
     their preceding dependencies; only verified IDR packets (with their
@@ -919,95 +915,98 @@ def sample_decode_video(
            F15 --> O15
 
 
+    Example:
+        .. code-block:: python
+
+           # Frames 0, 30 and 60.
+           frames = spdl.io.sample_decode_video(packets, sampling_config=[0, 30, 60])
+
     Args:
         packets: The input video packets.
-        indices: Indices of the frames to decode, non-decreasing. They
-            count the frames of the packets' time window (all frames if the
-            packets have no window) in display order. A repeated index outputs
-            a copy of its frame.
-        timestamps: The frames to decode by time, instead of ``indices``: for
-            each time (in seconds), the frame displayed at that time, that is,
-            the last frame whose presentation time is at or before it. The
-            times must be non-decreasing; two times on the same frame output
-            it twice. A time before the first frame, or at or after the end of
-            the last frame, raises ``IndexError``. The selection is the same
-            as :py:meth:`CudaDecoders.sample_decode`.
+        indices: *Deprecated:* use ``sampling_config``. Indices of the frames
+            to decode, as :py:class:`IndexSampling`.
+        sampling_config: The frames to decode (keyword only):
+            :py:class:`IndexSampling`, or a sequence of frame indices. Each
+            frame is decoded once; a repeated index outputs a copy.
+        timestamps: The frames to decode by time, instead of
+            ``sampling_config``: for each time (in seconds), the frame
+            displayed at that time, that is, the last frame whose presentation
+            time is at or before it. The times must be non-decreasing; two
+            times on the same frame output it twice. A time before the first
+            frame, or at or after the end of the last frame, raises
+            ``IndexError``.
         decode_config:
             *Optional:* Decode config.
             See :py:func:`~spdl.io.decode_config`.
         filter_desc: *Optional:* Filter description.
             See :py:func:`~spdl.io.decode_packets` for detail.
 
-        strict: *Optional:* If True, raise an error
-            if any of the frames failed to decode.
-
     Returns:
-        Decoded frames, one per index or time.
+        The selected frames, in the order of the selection.
+
+    Raises:
+        ValueError: None or several of ``sampling_config``, ``indices`` and
+            ``timestamps`` are given; or the selection is empty or decreasing.
+        IndexError: An index is beyond the frames, or a time is outside of
+            them.
 
     .. versionchanged:: 0.10.0
-       Added ``timestamps``, and ``indices`` can repeat an index.
+       Added ``sampling_config``, and deprecated ``indices``. An index can
+       repeat.
     """
     _core.log_api_usage_once("spdl.io.sample_decode_video")
-
-    packets = _fuse._unwrap_materialized(packets)
-    if timestamps is not None or (indices and len(set(indices)) != len(indices)):
-        # The selection needs the packets (and repeated frames are copied).
-        packets = _fuse._actual(packets, unrecorded=True)
-    indices = list(_select_frames(packets, indices, timestamps))
-    if _fuse._is_symbol(packets):
-        _check_indices_order(indices)
-        return _fuse._record_sample_decode(
-            packets,
-            indices,
-            filter_desc=(
-                _preprocessing.get_video_filter_desc()
-                if filter_desc == _FILTER_DESC_DEFAULT
-                else filter_desc
-            ),
-            decode_config=decode_config,
-            optimized=_SAMPLE_DECODE_ENABLED,
+    if indices is not None:
+        if sampling_config is not None:
+            raise ValueError("`indices` and `sampling_config` are mutually exclusive.")
+        warnings.warn(
+            "`indices` is deprecated. Use `sampling_config=` instead "
+            "(e.g. `sampling_config=[0, 30, 60]`).",
+            DeprecationWarning,
+            stacklevel=2,
         )
-
-    num_packets = len(packets)
-    if any(not (0 <= i < num_packets) for i in indices):
-        raise IndexError(f"Frame index must be [0, {num_packets}).")
-    _check_indices_order(indices)
-    # Each frame is decoded once; a repeated index gets a copy.
-    unique = sorted(set(indices))
-
+        sampling_config = indices
+    if sampling_config is None and timestamps is None:
+        raise ValueError("`sampling_config` is required.")
     if filter_desc == _FILTER_DESC_DEFAULT:
         filter_desc = _preprocessing.get_video_filter_desc()
-
-    enabled = _SAMPLE_DECODE_ENABLED
-    # Decode only the selected frames, without the H.264 pictures that are
-    # neither selected nor referenced, and stop after the last selected one.
-    # Only the selected frames go through the filter graph, so this applies to
-    # filters that process each frame on its own (none, or a pixel format
-    # conversion); other filters see every decoded frame of a group, up to its
-    # last selected frame.
-    selected = enabled and (
+    # Only the selected frames go through filters that process each frame on
+    # its own (none, or a pixel format conversion); other filters see every
+    # decoded frame of a group, up to its last selected frame.
+    selected_only = (
         filter_desc is None or _FORMAT_FILTER.fullmatch(filter_desc) is not None
     )
+
+    packets = _fuse._unwrap_materialized(packets)
+    if _fuse._is_symbol(packets):
+        # Unique indices of the frames are recorded; other selections need the
+        # packets.
+        if sampling_config is not None and timestamps is None and selected_only:
+            indices = list(_sampling._as_config(sampling_config).indices)
+            if len(set(indices)) == len(indices):
+                _check_indices_order(indices)
+                return _fuse._record_sample_decode(
+                    packets,
+                    indices,
+                    filter_desc=filter_desc,
+                    decode_config=decode_config,
+                    optimized=_core._SAMPLE_DECODE_ENABLED,
+                )
+        packets = cast("VideoPackets", _fuse._actual(packets, unrecorded=True))
+
+    selected = _select_frames(packets, sampling_config, timestamps)
     if filter_desc is not None:
         assert (codec := packets.codec) is not None
         filter_desc = _core._resolve_filter_graph(filter_desc, codec)
-    ret: "list[ImageFrames]" = _libspdl._decode_frames_at_indices(
+    enabled = _core._SAMPLE_DECODE_ENABLED
+    frames = _libspdl._decode_frames_at(
         packets,
-        unique,
+        selected,
         decode_config=decode_config,
         filter_desc=filter_desc,
         h264_idr_split=enabled,
-        selected=selected,
+        selected=enabled and selected_only,
     )
-    if len(unique) == len(indices):
-        return ret
-    by_index = dict(zip(unique, ret, strict=True))
-    out = []
-    for n, i in enumerate(indices):
-        out.append(
-            by_index[i] if n == 0 or indices[n - 1] != i else by_index[i].clone()
-        )
-    return out
+    return [frames[i] for i in range(len(frames))]
 
 
 def save_image(

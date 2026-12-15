@@ -395,22 +395,22 @@ void execute(Registers& regs, const SampleDecodeOp& op) {
     throw std::runtime_error("Packets does not have codec info.");
   }
   // Mirrors `spdl.io._composite.sample_decode_video`.
-  auto frames = decode_frames_at_indices(
+  auto frames = decode_frames_at(
       packets,
       indices,
       op.decode_config,
       get_filter_graph(*packets->codec, op.filter_desc),
       op.optimized,
       op.optimized && is_format_filter(op.filter_desc));
-  if (frames.size() != op.outs.size()) {
+  if (static_cast<size_t>(frames->get_num_frames()) != op.outs.size()) {
     throw std::runtime_error(
         core::detail::format(
             "Expected {} frames but decoded {}.",
             op.outs.size(),
-            frames.size()));
+            frames->get_num_frames()));
   }
-  for (size_t i = 0; i < frames.size(); ++i) {
-    regs.at(op.outs[i]) = std::move(frames[i]);
+  for (size_t i = 0; i < op.outs.size(); ++i) {
+    regs.at(op.outs[i]) = frames->slice(static_cast<int64_t>(i));
   }
 }
 

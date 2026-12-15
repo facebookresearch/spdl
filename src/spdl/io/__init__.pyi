@@ -81,6 +81,7 @@ from spdl.io._rocm import (
     rocm_decoders as rocm_decoders,
     RocmDecoders as RocmDecoders,
 )
+from spdl.io._sampling import IndexSampling as IndexSampling
 from spdl.io._tar import iter_tarfile as iter_tarfile
 from spdl.io._transfer import (
     transfer_tensor_d2h as transfer_tensor_d2h,
@@ -201,6 +202,8 @@ __all__ = [
     "rocm_config",
     "rocm_decoders",
     "RocmDecoders",
+    # From _sampling
+    "IndexSampling",
     # From _tar
     "iter_tarfile",
     # From _transfer

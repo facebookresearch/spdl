@@ -368,6 +368,32 @@ run time:
 On Windows, MSVC builds include the AVX2, AVX-512 and NEON implementations too. MSVC does not
 vectorize the portable C++ implementation, so there it is about 4 ns per pixel. The numbers are
 for one core, 8-bit 4:2:0, and vary with the CPU.
+.. _decoding-selected-frames:
+
+Decoding Selected Frames
+------------------------
+
+When only some frames of a video are needed, give them to :py:func:`~spdl.io.sample_decode_video`
+with ``sampling_config``, and it decodes only what they need. The argument says which frames to
+output, the same way as ``sampling_config`` of :py:meth:`~spdl.io.CudaDecoders.sample_decode` on
+the GPU:
+
+- :py:class:`~spdl.io.IndexSampling`, or a plain list of indices: the frames at these indices
+  (in display order).
+
+.. code-block:: python
+
+   packets = spdl.io.demux_video("video.mp4")
+   frames = spdl.io.sample_decode_video(packets.clone(), sampling_config=[0, 30, 60])
+
+Each frame is decoded once; a repeated index outputs a copy.
+
+Deprecated arguments
+~~~~~~~~~~~~~~~~~~~~
+
+The positional ``indices`` of :py:func:`~spdl.io.sample_decode_video` still works, with a
+``DeprecationWarning``: ``sample_decode_video(packets, indices)`` is
+``sample_decode_video(packets, sampling_config=indices)``.
 
 Decoding to Different Color Formats
 ------------------------------------

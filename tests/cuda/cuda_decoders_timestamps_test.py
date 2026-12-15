@@ -91,7 +91,7 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
                             list(metadata.timestamps), [pts[i] for i in indices]
                         )
                         by_index = decoders.sample_decode(
-                            _demux(self.src, window), indices
+                            _demux(self.src, window), sampling_config=indices
                         )
                         self.assertTrue(
                             torch.equal(spdl.io.to_torch(by_index).cpu(), gpu)
@@ -124,9 +124,11 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
         indices = [0, 0, 7, 7, 7, 49]
         with spdl.io.cuda_decoders(self.cfg) as decoders:
             full, _ = self._full(decoders, None)
-            buffer = decoders.sample_decode(_demux(self.src), indices, pix_fmt="nv12")
+            buffer = decoders.sample_decode(
+                _demux(self.src), sampling_config=indices, pix_fmt="nv12"
+            )
             self.assertTrue(torch.equal(spdl.io.to_torch(buffer).cpu(), full[indices]))
-        cpu = _cpu_nv12(_demux(self.src), indices=indices)
+        cpu = _cpu_nv12(_demux(self.src), sampling_config=indices)
         self.assertTrue(torch.equal(cpu, full[indices]))
 
     def test_errors(self) -> None:
@@ -138,7 +140,7 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
             (ValueError, {"timestamps": [1.0, 0.5]}),
             (ValueError, {"timestamps": []}),
             (ValueError, {"timestamps": [float("nan")]}),
-            (ValueError, {"indices": [1], "timestamps": [1.0]}),
+            (ValueError, {"sampling_config": [1], "timestamps": [1.0]}),
             (ValueError, {}),
         ]
         with spdl.io.cuda_decoders(self.cfg) as decoders:
@@ -171,11 +173,15 @@ class TestSampleDecodeOptions(unittest.TestCase):
         indices = [1, 12, 12, 25]
         with spdl.io.cuda_decoders(cfg) as decoders:
             with self.assertRaises(ValueError):
-                decoders.sample_decode(_demux(src), indices, odd_size="error", **crop)
+                decoders.sample_decode(
+                    _demux(src), sampling_config=indices, odd_size="error", **crop
+                )
             full = spdl.io.to_torch(
                 decoders.decode(_demux(src), pix_fmt="rgb", **crop)
             ).cpu()
-            buffer = decoders.sample_decode(_demux(src), indices, pix_fmt="rgb", **crop)
+            buffer = decoders.sample_decode(
+                _demux(src), sampling_config=indices, pix_fmt="rgb", **crop
+            )
             hyp = spdl.io.to_torch(buffer).cpu()
         self.assertEqual(tuple(hyp.shape[-2:]), (238, 318))
         self.assertTrue(torch.equal(hyp, full[indices]))
@@ -205,10 +211,7 @@ class TestSampleDecodeOptions(unittest.TestCase):
                         )
                     ).cpu()
                     buffer = decoders.sample_decode(
-                        _demux(src),
-                        indices,
-                        pix_fmt="rgb",
-                        **options,
+                        _demux(src), sampling_config=indices, pix_fmt="rgb", **options
                     )
                     self.assertTrue(
                         torch.equal(spdl.io.to_torch(buffer).cpu(), full[indices])

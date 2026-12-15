@@ -12,7 +12,7 @@ from unittest import mock
 import numpy as np
 import spdl.io
 from parameterized import parameterized
-from spdl.io import _composite
+from spdl.io import _core
 
 from ..fixture import FFMPEG_CLI, get_sample
 
@@ -38,7 +38,7 @@ def _full(path: str, window, config, filter_desc: str) -> np.ndarray:
 def _sampled(path: str, window, config, filter_desc, indices) -> np.ndarray:
     packets = spdl.io.demux_video(path, timestamp=window)
     frames = spdl.io.sample_decode_video(
-        packets, indices, decode_config=config, filter_desc=filter_desc
+        packets, sampling_config=indices, decode_config=config, filter_desc=filter_desc
     )
     return spdl.io.to_numpy(spdl.io.convert_frames(frames))
 
@@ -80,7 +80,9 @@ class TestSampleDecodeSkipsPictures(unittest.TestCase):
         full = spdl.io.decode_packets(packets, filter_desc=None)
         indices = [3, 17, 31, 58]
         packets = spdl.io.demux_video(sample.path)
-        frames = spdl.io.sample_decode_video(packets, indices, filter_desc=None)
+        frames = spdl.io.sample_decode_video(
+            packets, sampling_config=indices, filter_desc=None
+        )
         np.testing.assert_array_equal(
             spdl.io.to_numpy(spdl.io.convert_frames(frames)),
             spdl.io.to_numpy(spdl.io.convert_frames(full[indices])),
@@ -91,7 +93,7 @@ class TestSampleDecodeSkipsPictures(unittest.TestCase):
         sample = _sample("libx264")
         indices = [0, 7, 29, 30, 44]
         enabled = _sampled(sample.path, None, None, "format=pix_fmts=rgb24", indices)
-        with mock.patch.object(_composite, "_SAMPLE_DECODE_ENABLED", False):
+        with mock.patch.object(_core, "_SAMPLE_DECODE_ENABLED", False):
             disabled = _sampled(
                 sample.path, None, None, "format=pix_fmts=rgb24", indices
             )
@@ -153,9 +155,7 @@ class TestSampleDecodeGroups(unittest.TestCase):
                 for case, indices in cases.items():
                     with (
                         self.subTest(threads=threads, enabled=enabled, case=case),
-                        mock.patch.object(
-                            _composite, "_SAMPLE_DECODE_ENABLED", enabled
-                        ),
+                        mock.patch.object(_core, "_SAMPLE_DECODE_ENABLED", enabled),
                     ):
                         actual = _sampled(
                             sample.path, None, config, "format=pix_fmts=rgb24", indices

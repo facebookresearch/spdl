@@ -60,9 +60,21 @@ except ImportError:
         pass
 
 
+try:
+    from .fb import _is_sample_decode_enabled  # type: ignore[import-not-found]
+except ImportError:
+
+    def _is_sample_decode_enabled() -> bool:
+        return True
+
+
 from . import _cuda_decoders, _fuse, _nvdec_decoder, _preprocessing
 from ._common import _resolve_src
 from .lib import _libspdl, _libspdl_cuda
+
+# The rollback switch of the sample decoding optimizations (IDR-only grouping
+# of H.264, and decoding only the selected frames), read once.
+_SAMPLE_DECODE_ENABLED: bool = _is_sample_decode_enabled()
 
 # We import NumPy only when type-checking.
 # The functions of this module do not need NumPy itself to run.

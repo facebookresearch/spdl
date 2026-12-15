@@ -1,0 +1,111 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the BSD-style license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""The sampling configs of ``CudaDecoders.sample_decode``: the same frames as
+the CPU ``sample_decode_video``."""
+
+import asyncio
+import unittest
+from typing import Any
+
+import numpy as np
+import spdl.io
+import spdl.io.utils
+import torch
+
+from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
+
+if not spdl.io.utils.built_with_nvcodec():
+    raise unittest.SkipTest("SPDL is not compiled with NVCODEC support")
+
+# 120 frames at 10 fps, keyframes every 20 frames.
+_CMD = (
+    f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size=320x240:rate=10 "
+    "-frames:v 120 -c:v libx264 -pix_fmt yuv420p -bf 2 -g 20 -sc_threshold 0 "
+    "sample.mp4"
+)
+
+
+def _demux(src: SrcInfo) -> spdl.io.VideoPackets:
+    return spdl.io.demux_video(src.path, bsf="h264_mp4toannexb")
+
+
+def _cpu_nv12(src: SrcInfo, config: Any) -> tuple[torch.Tensor, list[float]]:
+    frames = spdl.io.sample_decode_video(
+        spdl.io.demux_video(src.path),
+        sampling_config=config,
+        filter_desc="format=pix_fmts=nv12",
+    )
+    # `convert_frames` consumes the frames.
+    timestamps = [f.metadata.timestamps[0] for f in frames]
+    array = spdl.io.to_numpy(spdl.io.convert_frames(frames))
+    return (
+        torch.from_numpy(
+            np.ascontiguousarray(array.reshape(len(timestamps), -1, array.shape[-1]))
+        ),
+        timestamps,
+    )
+
+
+def _gpu(buffer: spdl.io.CUDABuffer) -> tuple[torch.Tensor, list[float]]:
+    metadata = buffer.metadata
+    assert metadata is not None
+    return spdl.io.to_torch(buffer).cpu(), list(metadata.timestamps)
+
+
+_CONFIGS: dict[str, Any] = {
+    "list": [3, 3, 41, 80, 119],
+    "index": spdl.io.IndexSampling([0, 21, 21, 22, 100]),
+}
+
+
+class TestCudaSampling(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.src = get_sample(_CMD)
+        cls.cfg = spdl.io.cuda_config(device_index=0)
+
+    def test_same_frames_as_cpu(self) -> None:
+        """Every config selects the same frames, with the same timestamps, as
+        the CPU decoding, through each method, with and without spreading the
+        clip over lanes."""
+        for num_lanes in (1, 4):
+            with spdl.io.cuda_decoders(self.cfg, num_lanes=num_lanes) as decoders:
+                for name, config in _CONFIGS.items():
+                    with self.subTest(name=name, num_lanes=num_lanes):
+                        ref, ref_ts = _cpu_nv12(self.src, config)
+
+                        async def decode_async(config: Any = config) -> Any:
+                            return await decoders.sample_decode_async(
+                                _demux(self.src), sampling_config=config
+                            )
+
+                        for buffer in (
+                            decoders.sample_decode(
+                                _demux(self.src), sampling_config=config
+                            ),
+                            decoders.sample_decode_future(
+                                _demux(self.src), sampling_config=config
+                            ).result(),
+                            asyncio.run(decode_async()),
+                        ):
+                            frames, timestamps = _gpu(buffer)
+                            self.assertTrue(torch.equal(frames, ref))
+                            self.assertEqual(timestamps, ref_ts)
+
+    def test_arguments(self) -> None:
+        """`sampling_config` is keyword-only; it or `timestamps` is required,
+        and `indices` is not accepted."""
+        with spdl.io.cuda_decoders(self.cfg) as decoders:
+            with self.assertRaises(TypeError):
+                decoders.sample_decode(_demux(self.src), [0])  # pyre-ignore[19]
+            with self.assertRaises(TypeError):
+                decoders.sample_decode_future(_demux(self.src), [0])  # pyre-ignore[19]
+            with self.assertRaises(ValueError):
+                decoders.sample_decode(_demux(self.src))
+            with self.assertRaises(TypeError):
+                # pyrefly: ignore[unexpected-keyword]
+                decoders.sample_decode(_demux(self.src), indices=[0])

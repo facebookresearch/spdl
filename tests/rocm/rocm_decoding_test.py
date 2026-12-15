@@ -326,7 +326,9 @@ class RocmDecodingTest(_GpuTestCase):
         window_timestamps = packets.get_timestamps()
         part = self.decoders.decode(packets)
         indices = [0, 3, 4, part.shape[0] - 1]
-        selected = self.decoders.sample_decode(_demux(path, "h264", window), indices)
+        selected = self.decoders.sample_decode(
+            _demux(path, "h264", window), sampling_config=indices
+        )
         meta, part_meta, selected_meta = full.metadata, part.metadata, selected.metadata
         assert meta is not None and part_meta is not None and selected_meta is not None
         self.assertEqual(len(meta.pts), full.shape[0])
@@ -365,13 +367,15 @@ class RocmDecodingTest(_GpuTestCase):
 
         async def decode_async() -> Any:
             return await self.decoders.sample_decode_async(
-                _demux(path, "h264", window), indices
+                _demux(path, "h264", window), sampling_config=indices
             )
 
         for buffer in (
-            self.decoders.sample_decode(_demux(path, "h264", window), indices),
+            self.decoders.sample_decode(
+                _demux(path, "h264", window), sampling_config=indices
+            ),
             self.decoders.sample_decode_future(
-                _demux(path, "h264", window), indices
+                _demux(path, "h264", window), sampling_config=indices
             ).result(),
             asyncio.run(decode_async()),
         ):
@@ -379,9 +383,14 @@ class RocmDecodingTest(_GpuTestCase):
             torch.testing.assert_close(hyp, ref[indices], rtol=0, atol=0)
         for indices in ([2, 1], []):
             with self.subTest(indices=indices), self.assertRaises(ValueError):
-                self.decoders.sample_decode(_demux(path, "h264", window), indices)
-        with self.assertRaisesRegex(RuntimeError, "out of range"):
-            self.decoders.sample_decode(_demux(path, "h264", window), [0, 999])
+                self.decoders.sample_decode(
+                    _demux(path, "h264", window), sampling_config=indices
+                )
+        # An index beyond the frames is rejected before decoding.
+        with self.assertRaises(IndexError):
+            self.decoders.sample_decode(
+                _demux(path, "h264", window), sampling_config=[0, 999]
+            )
 
     @parameterized.expand(["h264", "hevc"])
     def test_skip_non_reference(self, codec: str) -> None:
@@ -417,7 +426,7 @@ class RocmDecodingTest(_GpuTestCase):
             buffer = (
                 self.decoders.decode(packets)
                 if frame_indices is None
-                else self.decoders.sample_decode(packets, frame_indices)
+                else self.decoders.sample_decode(packets, sampling_config=frame_indices)
             )
             meta = buffer.metadata
             assert meta is not None
@@ -815,7 +824,9 @@ class TestSampleDecodeGroups(_GpuTestCase):
             ("first", [0, 1]),
         ):
             with self.subTest(case=case):
-                buffer = self.decoders.sample_decode(_demux(path, codec), indices)
+                buffer = self.decoders.sample_decode(
+                    _demux(path, codec), sampling_config=indices
+                )
                 meta = buffer.metadata
                 assert meta is not None
                 hyp = torch.from_dlpack(buffer).cpu()
@@ -841,7 +852,7 @@ class TestSampleDecodeGroups(_GpuTestCase):
             (IndexError, {"timestamps": [-0.1]}),
             (IndexError, {"timestamps": [10.0]}),
             (ValueError, {"timestamps": [2.0, 1.0]}),
-            (ValueError, {"indices": [0], "timestamps": [0.0]}),
+            (ValueError, {"sampling_config": [0], "timestamps": [0.0]}),
         ]
         for error, kwargs in cases:
             with self.subTest(kwargs=kwargs), self.assertRaises(error):

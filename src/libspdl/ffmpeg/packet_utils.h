@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <memory>
 #include <span>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -60,6 +61,33 @@ std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_groups(
 std::vector<size_t> get_frame_indices_at(
     const VideoPackets& packets,
     const std::vector<double>& times);
+
+/// A sampling config; see `spdl.io._sampling`.
+struct SamplingSpec {
+  enum class Kind { Indices };
+  Kind kind = Kind::Indices;
+  /// `Kind::Indices`: indices of the frames of the time window.
+  std::vector<int64_t> indices;
+};
+
+/// The frames that `spec` selects, in output order, as indices of the frames
+/// of the packets' time window in display order (the indices that
+/// `extract_packets_at_indices` takes). Computed from the timestamps of the
+/// packets; nothing is decoded.
+/// - `Indices`: the frame at each index.
+///
+/// @throws std::invalid_argument If the time window has no frame.
+/// @throws std::out_of_range If an index is beyond the frames.
+std::vector<size_t> resolve_sampling(
+    const VideoPackets& packets,
+    const SamplingSpec& spec);
+
+/// A sampling spec from its parts, as `spdl.io._sampling` passes them.
+///
+/// @param kind `"indices"`.
+SamplingSpec make_sampling_spec(
+    const std::string& kind,
+    const std::vector<int64_t>& indices);
 
 /// Get packet timestamps in seconds.
 ///

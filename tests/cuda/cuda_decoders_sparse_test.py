@@ -11,6 +11,7 @@ import spdl.io
 import spdl.io.utils
 import torch
 from parameterized import parameterized
+from spdl.io import _cuda_decoders
 
 from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
 
@@ -130,7 +131,7 @@ class TestSparseFrameIndices(unittest.TestCase):
                         continue
                     with self.subTest(window=window, case=case):
                         buffer = decoders.sample_decode(
-                            _demux(src, bsf, window), indices
+                            _demux(src, bsf, window), sampling_config=indices
                         )
                         actual = spdl.io.to_torch(buffer).cpu()
                         self.assertTrue(torch.equal(actual, frames[indices]))
@@ -159,7 +160,7 @@ class TestSplitOverLanes(unittest.TestCase):
             full = decoders.decode(_demux(src, bsf))
             frames, pts = spdl.io.to_torch(full).cpu(), _pts(full)
             before = decoders.stats().split_clips
-            buffer = decoders.sample_decode(_demux(src, bsf), indices)
+            buffer = decoders.sample_decode(_demux(src, bsf), sampling_config=indices)
             stats = decoders.stats()
         self.assertEqual(stats.split_clips, before + int(split))
         self.assertTrue(torch.equal(spdl.io.to_torch(buffer).cpu(), frames[indices]))
@@ -182,7 +183,9 @@ class TestSplitOverLanes(unittest.TestCase):
         with spdl.io.cuda_decoders(cfg, num_lanes=4) as decoders:
             full = spdl.io.to_torch(decoders.decode(_demux(src, bsf), **options)).cpu()
             before = decoders.stats().split_clips
-            buffer = decoders.sample_decode(_demux(src, bsf), indices, **options)
+            buffer = decoders.sample_decode(
+                _demux(src, bsf), sampling_config=indices, **options
+            )
             self.assertEqual(decoders.stats().split_clips, before + 1)
         self.assertTrue(torch.equal(spdl.io.to_torch(buffer).cpu(), full[indices]))
 
@@ -193,7 +196,9 @@ class TestSplitOverLanes(unittest.TestCase):
         with spdl.io.cuda_decoders(cfg, num_lanes=2) as decoders:
             busy = [decoders.decode_future(_demux(src, bsf)) for _ in range(8)]
             sparse = [
-                decoders.sample_decode_future(_demux(src, bsf), [7, 100, 298])
+                decoders.sample_decode_future(
+                    _demux(src, bsf), sampling_config=[7, 100, 298]
+                )
                 for _ in range(4)
             ]
             for future in busy + sparse:
@@ -208,7 +213,14 @@ class TestSplitOverLanes(unittest.TestCase):
         src = get_sample(cmd)
         cfg = spdl.io.cuda_config(device_index=0)
         with spdl.io.cuda_decoders(cfg, num_lanes=4) as decoders:
+            # The selection rejects the index before decoding, so the native
+            # decoding is called directly.
+            options = _cuda_decoders._options(
+                "nv12", [7, 100, 300], (0, 0, 0, 0), -1, -1, "crop"
+            )
             with self.assertRaises(RuntimeError):
-                decoders.sample_decode(_demux(src, bsf), [7, 100, 300])
-            buffer = decoders.sample_decode(_demux(src, bsf), [7, 100])
+                decoders._native.decode(_demux(src, bsf), options)
+            with self.assertRaises(IndexError):
+                decoders.sample_decode(_demux(src, bsf), sampling_config=[7, 100, 300])
+            buffer = decoders.sample_decode(_demux(src, bsf), sampling_config=[7, 100])
             self.assertEqual(spdl.io.to_torch(buffer).shape[0], 2)

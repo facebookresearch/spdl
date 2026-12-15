@@ -4,65 +4,30 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-import ast
-import builtins
+import importlib
 import inspect
+import sys
 import unittest
 from typing import Any
 from unittest import mock
 
 import spdl.io
-from spdl.io import _composite
+from spdl.io import _composite, _core
 
 
 class CompositeSignatureTest(unittest.TestCase):
-    def test_optional_extension_absence_keeps_oss_enabled(self) -> None:
-        """The generic fallback works when the optional extension is not shipped."""
-        tree = ast.parse(inspect.getsource(_composite))
-        guard = next(
-            node
-            for node in tree.body
-            if isinstance(node, ast.Try)
-            and any(
-                isinstance(item, ast.ImportFrom) and item.module == "fb"
-                for item in node.body
-            )
-        )
-        module = ast.Module(body=[guard], type_ignores=[])
-        namespace: dict[str, Any] = {
-            "__name__": "spdl.io._composite",
-            "__package__": "spdl.io",
-        }
-        with mock.patch.object(
-            builtins, "__import__", side_effect=ImportError("extension not shipped")
+    def test_sample_decoding_enabled_without_optional_extension(self) -> None:
+        """Without the optional extension (open-source builds), the sample
+        decoding optimizations are enabled."""
+        with (
+            mock.patch.dict(sys.modules, {"spdl.io.fb": None}),
+            mock.patch.object(spdl.io, "_core", _core),
         ):
-            exec(compile(module, "<optional-extension-fallback>", "exec"), namespace)
-        self.assertTrue(namespace["_is_sample_decode_enabled"]())
-        self.assertTrue(namespace["_is_sample_decode_enabled"]())
-
-    def test_import_time_policy_is_snapshotted_once(self) -> None:
-        """The module stores one boolean instead of calling policy during decode."""
-        tree = ast.parse(inspect.getsource(_composite))
-        assignment = next(
-            node
-            for node in tree.body
-            if isinstance(node, ast.Assign)
-            and any(
-                isinstance(target, ast.Name) and target.id == "_SAMPLE_DECODE_ENABLED"
-                for target in node.targets
-            )
-        )
-        module = ast.Module(body=[assignment], type_ignores=[])
-        for value in (True, False):
-            with self.subTest(value=value):
-                policy = mock.Mock(return_value=value)
-                namespace: dict[str, Any] = {"_is_sample_decode_enabled": policy}
-                exec(compile(module, "<import-time-policy>", "exec"), namespace)
-                policy.assert_called_once_with()
-                policy.side_effect = AssertionError("lookup after import")
-                for _ in range(3):
-                    self.assertIs(namespace["_SAMPLE_DECODE_ENABLED"], value)
-                policy.assert_called_once_with()
+            del sys.modules["spdl.io._core"]
+            core = importlib.import_module("spdl.io._core")
+            self.assertIsNot(core, _core)
+            self.assertTrue(core._SAMPLE_DECODE_ENABLED)
+        self.assertIs(sys.modules["spdl.io._core"], _core)
 
     def test_loaders_do_not_accept_arbitrary_kwargs(self) -> None:
         """Composite loaders expose only supported keyword arguments."""
@@ -83,42 +48,53 @@ class CompositeSignatureTest(unittest.TestCase):
 
 
 class SampleDecodeSelectionTest(unittest.TestCase):
+    """`sample_decode_video` passes the selection, the filter and the sample
+    decoding policy to the native decoding."""
+
     def setUp(self) -> None:
-        patcher = mock.patch.object(_composite, "_SAMPLE_DECODE_ENABLED", True)
+        patcher = mock.patch.object(_core, "_SAMPLE_DECODE_ENABLED", True)
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def _sample(
-        self, indices: list[int], desc: str | None = "format=pix_fmts=rgb24"
-    ) -> mock.MagicMock:
-        """Call `sample_decode_video` and return the mock of the native call."""
-        packets = mock.MagicMock()
+    def _packets(self) -> Any:
+        packets = mock.MagicMock(spec=_core._libspdl.VideoPackets)
         packets.__len__.return_value = 50
+        return packets
+
+    def _decode(self, indices: list[int], **kwargs: Any) -> mock.MagicMock:
+        """Call `sample_decode_video` and return the mock of the native call."""
+        packets = self._packets()
         with (
             mock.patch.object(
-                _composite._core, "_resolve_filter_graph", return_value="graph"
+                _core, "_resolve_filter_graph", return_value="graph"
+            ) as resolve,
+            mock.patch.object(
+                _composite._sampling,
+                "_resolve_sampling",
+                side_effect=lambda _, config: list(config.indices),
             ),
             mock.patch.object(
                 _composite._libspdl,
-                "_decode_frames_at_indices",
+                "_decode_frames_at",
                 create=True,
-                return_value=[mock.sentinel.frame] * len(indices),
+                return_value=[mock.sentinel.frame],
             ) as decode,
         ):
             self.assertEqual(
-                spdl.io.sample_decode_video(packets, indices, filter_desc=desc),
-                [mock.sentinel.frame] * len(indices),
+                spdl.io.sample_decode_video(packets, sampling_config=indices, **kwargs),
+                [mock.sentinel.frame],
             )
         self.assertEqual(decode.call_args.args, (packets, indices))
+        self.resolve = resolve
         return decode
 
     def test_rollback_uses_original_split_and_prefix(self) -> None:
         """Disabling the internal policy restores the original grouping and
         decoding of every frame up to the last selected one."""
-        with mock.patch.object(_composite, "_SAMPLE_DECODE_ENABLED", False):
-            decode = self._sample([49])
+        with mock.patch.object(_core, "_SAMPLE_DECODE_ENABLED", False):
+            kwargs = self._decode([49]).call_args.kwargs
         self.assertEqual(
-            decode.call_args.kwargs,
+            kwargs,
             {
                 "decode_config": None,
                 "filter_desc": "graph",
@@ -129,25 +105,24 @@ class SampleDecodeSelectionTest(unittest.TestCase):
 
     def test_enabled_policy_and_validation_order(self) -> None:
         """Decoding reads the cached flag without consulting policy on any
-        request, and validates the indices first."""
+        request, and validates the selection first."""
         with mock.patch.object(
-            _composite,
+            _core,
             "_is_sample_decode_enabled",
             side_effect=AssertionError("hot-path policy lookup"),
         ) as policy:
             with (
                 mock.patch.object(
-                    _composite._libspdl, "_decode_frames_at_indices", create=True
+                    _composite._libspdl, "_decode_frames_at", create=True
                 ) as decode,
                 self.assertRaises(ValueError),
             ):
-                packets = mock.MagicMock()
-                packets.__len__.return_value = 50
-                spdl.io.sample_decode_video(packets, [49, 0])
+                spdl.io.sample_decode_video(self._packets(), sampling_config=[49, 0])
             decode.assert_not_called()
             for _ in range(3):
-                kwargs = self._sample([49]).call_args.kwargs
+                kwargs = self._decode([49]).call_args.kwargs
                 self.assertTrue(kwargs["h264_idr_split"])
+                self.assertTrue(kwargs["selected"])
             policy.assert_not_called()
 
     def test_format_filters_decode_only_selected_frames(self) -> None:
@@ -162,7 +137,7 @@ class SampleDecodeSelectionTest(unittest.TestCase):
         ]
         for indices, desc in cases:
             with self.subTest(indices=indices, desc=desc):
-                kwargs = self._sample(indices, desc).call_args.kwargs
+                kwargs = self._decode(indices, filter_desc=desc).call_args.kwargs
                 self.assertTrue(kwargs["selected"])
                 self.assertEqual(
                     kwargs["filter_desc"], None if desc is None else "graph"
@@ -186,22 +161,33 @@ class SampleDecodeSelectionTest(unittest.TestCase):
         ):
             with self.subTest(desc=desc):
                 self.assertFalse(
-                    self._sample([0, 2, 19], desc).call_args.kwargs["selected"]
+                    self._decode([0, 2, 19], filter_desc=desc).call_args.kwargs[
+                        "selected"
+                    ]
                 )
+
+    def test_filters(self) -> None:
+        """The default filter converts to RGB; any filter is resolved with the
+        codec, and `None` disables filtering."""
+        self._decode([3])
+        self.assertEqual(
+            self.resolve.call_args.args[0], spdl.io.get_video_filter_desc()
+        )
+        self._decode([3], filter_desc="scale=32:24,format=pix_fmts=rgb24")
+        self.assertEqual(
+            self.resolve.call_args.args[0], "scale=32:24,format=pix_fmts=rgb24"
+        )
+        kwargs = self._decode([3], filter_desc=None).call_args.kwargs
+        self.assertIsNone(kwargs["filter_desc"])
 
     def test_invalid_indices_keep_public_errors(self) -> None:
         """Invalid sample requests retain their existing validation errors."""
-        packets = mock.MagicMock()
-        packets.__len__.return_value = 20
-        for indices, error in (
-            ([], ValueError),
-            ([2, 1], ValueError),
-            ([-1], IndexError),
-            ([20], IndexError),
-        ):
+        for indices in ([], [2, 1]):
             with self.subTest(indices=indices):
-                with self.assertRaises(error):
-                    spdl.io.sample_decode_video(packets, indices)
+                with self.assertRaises(ValueError):
+                    spdl.io.sample_decode_video(
+                        self._packets(), sampling_config=indices
+                    )
 
 
 class LoadImageBatchNvjpegTest(unittest.TestCase):

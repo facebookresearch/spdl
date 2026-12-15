@@ -26,6 +26,7 @@ from . import (
     _nvdec_decoder,
     _preprocessing,
     _rocm,
+    _sampling,
     _tar,
     _transfer,
     _wav,
@@ -34,6 +35,7 @@ from . import (
 _mods = [
     # High-level APIs first
     _composite,
+    _sampling,
     _wav,
     _tar,
     _array,

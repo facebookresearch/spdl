@@ -228,8 +228,8 @@ void register_decoding(nb::module_& m) {
       nb::arg("num_frames") = -1);
 
   m.def(
-      "_decode_frames_at_indices",
-      &decode_frames_at_indices,
+      "_decode_frames_at",
+      &decode_frames_at,
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("packets"),
       nb::arg("indices"),

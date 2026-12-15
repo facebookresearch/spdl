@@ -744,7 +744,9 @@ def _cpu_decode(
         raise ValueError(f"{clip.path}: no video stream")
     if cfg.cpu_select_frames:
         unique, idx = _selection(packets.get_timestamps(), clip, cfg)
-        sampled = spdl.io.sample_decode_video(packets, unique, filter_desc=None)
+        sampled = spdl.io.sample_decode_video(
+            packets, sampling_config=unique, filter_desc=None
+        )
         selected: list[Any] = [sampled[i] for i in idx]
     else:
         # A pass-through filter keeps the frames' timestamps for the time window.
@@ -780,7 +782,7 @@ def _cpu_decode_nv12(
     packets = spdl.io.demux_video(data, timestamp=(clip.start, clip.end))
     unique, idx = _selection(packets.get_timestamps(), clip, cfg)
     frames = spdl.io.sample_decode_video(
-        packets, unique, filter_desc="format=pix_fmts=nv12"
+        packets, sampling_config=unique, filter_desc="format=pix_fmts=nv12"
     )
     nv12 = spdl.io.to_torch(spdl.io.convert_frames(frames))
     return nv12.reshape(len(unique), -1, nv12.shape[-1]), idx, clip
@@ -891,7 +893,7 @@ class _GpuDecoders:
         if not self.cfg.gpu_select_frames:
             return "decode", self._kwargs, None
         unique, idx = _selection(packets.get_timestamps(), clip, self.cfg)
-        return "sample_decode", {**self._kwargs, "indices": unique}, idx
+        return "sample_decode", {**self._kwargs, "sampling_config": unique}, idx
 
     def _output(
         self, frames: Any, clip: Clip, idx: list[int] | None = None

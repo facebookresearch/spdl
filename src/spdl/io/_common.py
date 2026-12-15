@@ -9,9 +9,11 @@ import os
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
+from . import _sampling
 from .lib import _libspdl
 
 if TYPE_CHECKING:
+    from ._sampling import IndexLike, SamplingConfig
     from .lib._spdl_core import VideoPackets
 
 __all__ = [
@@ -48,20 +50,20 @@ def _resolve_src(obj: object) -> str | memoryview:
 
 def _select_frames(
     packets: "VideoPackets",
-    indices: Sequence[int] | None,
+    sampling_config: "SamplingConfig | IndexLike | None",
     timestamps: Sequence[float] | None,
 ) -> Sequence[int]:
-    """The frame indices selected by ``indices`` or by ``timestamps`` (the
-    frames displayed at the given times): exactly one of them. Shared by the
-    CPU and GPU sample decoding functions."""
+    """The frame indices selected by ``sampling_config`` or by ``timestamps``
+    (the frames displayed at the given times): exactly one of them. Shared by
+    the CPU and GPU sample decoding functions."""
     if timestamps is not None:
-        if indices is not None:
-            raise ValueError("`indices` and `timestamps` are mutually exclusive.")
+        if sampling_config is not None:
+            raise ValueError(
+                "`sampling_config` and `timestamps` are mutually exclusive."
+            )
         if len(timestamps) == 0:
             raise ValueError("`timestamps` must not be empty.")
         return _libspdl._frame_indices_at(packets, list(timestamps))  # type: ignore[attr-defined]
-    if indices is None:
-        raise ValueError("Give `indices` or `timestamps`.")
-    if len(indices) == 0:
-        raise ValueError("`indices` must not be empty.")
-    return indices
+    if sampling_config is None:
+        raise ValueError("Give `sampling_config` or `timestamps`.")
+    return _sampling._resolve_sampling(packets, _sampling._as_config(sampling_config))

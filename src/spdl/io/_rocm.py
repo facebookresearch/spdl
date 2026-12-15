@@ -22,9 +22,11 @@ from spdl._internal import log_api_usage_once
 
 from ._async_decoders import _EventLoops, _NativeFuture
 from ._common import _select_frames
+from ._sampling import SamplingConfig
 from .lib import _libspdl_rocm
 
 if TYPE_CHECKING:
+    from ._sampling import IndexLike
     from .lib._libspdl import VideoPackets
     from .lib._libspdl_rocm import ROCmBuffer, ROCmConfig
     from .lib._spdl_core import DecodersStats, VideoCodec
@@ -383,8 +385,8 @@ class RocmDecoders:
     def sample_decode(
         self,
         packets: "VideoPackets",
-        indices: Sequence[int] | None = None,
         *,
+        sampling_config: "SamplingConfig | IndexLike | None" = None,
         timestamps: Sequence[float] | None = None,
         pix_fmt: PixFmt = "nv12",
         color_matrix: ColorMatrix = "auto",
@@ -393,45 +395,37 @@ class RocmDecoders:
         """Decode the selected frames of one clip and return them.
 
         The AMD counterpart of :py:meth:`CudaDecoders.sample_decode`, with
-        the same selection: give the frames either by ``indices`` or by
-        ``timestamps``. The output is the same as decoding all the frames
-        with :py:meth:`decode` and selecting them, but only the decoding
+        the same selection (``sampling_config`` or ``timestamps``). The output is the same as
+        decoding all the frames with :py:meth:`decode` and selecting them, but
+        only the decoding
         groups (keyframe to keyframe) of the selected frames are decoded, and
         within them, H.264 and HEVC pictures that are neither selected nor
         referenced are skipped.
 
         Args:
             packets: The packets of one video clip. See :py:meth:`decode`.
-            indices: The frames of the time window to output, as indices from
-                its first frame (in presentation order), non-negative and
-                non-decreasing. A repeated index outputs its frame again
-                (copied, not decoded again).
-            timestamps: The frames to output by time, instead of ``indices``:
-                for each time (in seconds), the frame displayed at that time,
-                that is, the last frame whose presentation time is at or before
-                it. The times must be non-decreasing.
+            sampling_config, timestamps: The frames to output (keyword only);
+                see :py:meth:`CudaDecoders.sample_decode`.
             pix_fmt, color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
-            One frame per index or time, in order. ``buffer.metadata``
-            (:py:class:`FramesMetadata`) holds the presentation timestamp of
-            each frame.
+            The selected frames, in the order of the selection.
+            ``buffer.metadata`` (:py:class:`FramesMetadata`) holds the
+            presentation timestamp of each frame, in the same order.
 
         Raises:
             RocDecUnsupportedStreamError: The hardware cannot decode the stream.
-            ValueError: Neither or both of ``indices`` and ``timestamps`` are
-                given, they are empty, an index is negative, they are
-                decreasing, or the options are invalid.
-            IndexError: A time is before the first frame of the time window,
-                or at or after the end of its last frame.
-            RuntimeError: Decoding failed, e.g. an index is beyond the frames
-                of the time window.
+            ValueError: The selection or the options are invalid.
+            IndexError: An index is beyond the frames of the time window, or a
+                time is before its first frame, or at or after the end of its
+                last frame.
+            RuntimeError: Decoding failed.
 
         .. versionadded:: 0.10.0
         """
         options = _options(
             pix_fmt,
-            _select_frames(packets, indices, timestamps),
+            _select_frames(packets, sampling_config, timestamps),
             color_matrix,
             color_range,
         )
@@ -440,8 +434,8 @@ class RocmDecoders:
     def sample_decode_future(
         self,
         packets: "VideoPackets",
-        indices: Sequence[int] | None = None,
         *,
+        sampling_config: "SamplingConfig | IndexLike | None" = None,
         timestamps: Sequence[float] | None = None,
         pix_fmt: PixFmt = "nv12",
         color_matrix: ColorMatrix = "auto",
@@ -451,7 +445,7 @@ class RocmDecoders:
         waiting, like :py:meth:`decode_future`.
 
         Args:
-            packets, indices, timestamps: See :py:meth:`sample_decode`.
+            packets, sampling_config, timestamps: See :py:meth:`sample_decode`.
             pix_fmt, color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
@@ -461,7 +455,7 @@ class RocmDecoders:
         """
         options = _options(
             pix_fmt,
-            _select_frames(packets, indices, timestamps),
+            _select_frames(packets, sampling_config, timestamps),
             color_matrix,
             color_range,
         )
@@ -470,8 +464,8 @@ class RocmDecoders:
     def sample_decode_async(
         self,
         packets: "VideoPackets",
-        indices: Sequence[int] | None = None,
         *,
+        sampling_config: "SamplingConfig | IndexLike | None" = None,
         timestamps: Sequence[float] | None = None,
         pix_fmt: PixFmt = "nv12",
         color_matrix: ColorMatrix = "auto",
@@ -481,7 +475,7 @@ class RocmDecoders:
         :py:meth:`decode_async`.
 
         Args:
-            packets, indices, timestamps: See :py:meth:`sample_decode`.
+            packets, sampling_config, timestamps: See :py:meth:`sample_decode`.
             pix_fmt, color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
@@ -491,7 +485,7 @@ class RocmDecoders:
         """
         options = _options(
             pix_fmt,
-            _select_frames(packets, indices, timestamps),
+            _select_frames(packets, sampling_config, timestamps),
             color_matrix,
             color_range,
         )

@@ -10,7 +10,9 @@
 
 #include <libspdl/ffmpeg/packet_utils.h>
 
+#include "libspdl/core/detail/format.h"
 #include "libspdl/ffmpeg/detail/decoder.h"
+#include "libspdl/ffmpeg/detail/logging.h"
 
 #include <algorithm>
 #include <atomic>
@@ -23,6 +25,7 @@
 
 extern "C" {
 #include <libavutil/cpu.h>
+#include <libavutil/frame.h>
 }
 
 namespace spdl::core {
@@ -142,26 +145,19 @@ std::optional<DecodeConfig> with_threads(
 
 using Group = std::tuple<VideoPacketsPtr, std::vector<size_t>>;
 
-std::vector<ImageFramesPtr>
+// The frames of one decoding group, at its (sorted, unique) local indices.
+VideoFramesPtr
 decode_group(Decoder<MediaType::Video>& decoder, Group& group, bool selected) {
   auto& [packets, indices] = group;
-  std::vector<ImageFramesPtr> ret;
   if (selected) {
-    auto frames = decoder.decode_packets(
+    return decoder.decode_packets(
         std::move(packets),
         std::vector<int64_t>(indices.begin(), indices.end()));
-    for (size_t i = 0; i < indices.size(); ++i) {
-      ret.push_back(frames->slice(static_cast<int64_t>(i)));
-    }
-    return ret;
   }
   const auto max = *std::max_element(indices.begin(), indices.end());
   auto frames =
       decoder.decode_packets(std::move(packets), static_cast<int>(max + 1));
-  for (const auto i : indices) {
-    ret.push_back(frames->slice(static_cast<int64_t>(i)));
-  }
-  return ret;
+  return frames->slice(std::vector<int64_t>(indices.begin(), indices.end()));
 }
 
 // Decode the groups `next` hands out with one decoder, reset between them
@@ -173,7 +169,7 @@ void decode_groups(
     bool selected,
     bool reuse,
     std::vector<Group>& groups,
-    std::vector<std::vector<ImageFramesPtr>>& results,
+    std::vector<VideoFramesPtr>& results,
     std::vector<std::exception_ptr>& errors,
     std::atomic<size_t>& next) {
   std::unique_ptr<Decoder<MediaType::Video>> decoder;
@@ -192,35 +188,30 @@ void decode_groups(
     }
   }
 }
-} // namespace
 
-std::vector<ImageFramesPtr> decode_frames_at_indices(
-    const VideoPacketsPtr& packets,
-    std::vector<size_t> indices,
+// The frames of the groups, in order. When the decoder threads (`threads` of
+// the decoder options; `0` for as many as the CPUs, at most 16) are more than
+// one and there are several groups, the groups are decoded in parallel, by as
+// many decoders as the threads (at most one per group), which share the
+// threads for frame threading. Otherwise, one decoder decodes the groups one
+// after another, reset between them.
+std::vector<VideoFramesPtr> decode_all_groups(
+    const Codec<MediaType::Video>& codec,
+    std::vector<Group>& groups,
     const std::optional<DecodeConfig>& cfg,
     const std::optional<std::string>& filter_desc,
-    bool h264_idr_split,
-    bool selected) {
-  if (!packets->codec) {
-    throw std::runtime_error("Packets does not have codec info.");
-  }
-  auto groups =
-      extract_packets_at_indices(packets, std::move(indices), h264_idr_split);
-  // Without the IDR split (the original grouping), the groups are decoded as
-  // originally: one after another, each by a new decoder. A reset decoder can
-  // output the leading pictures of an HEVC CRA keyframe that a new decoder
-  // drops, which shifts the frames counted up to the last selected one.
-  const bool reuse = h264_idr_split;
+    bool selected,
+    bool reuse) {
   const int num_threads = get_num_threads(cfg);
   const auto num_workers = reuse
       ? (std::min)(static_cast<size_t>(num_threads), groups.size())
       : size_t{1};
-  std::vector<std::vector<ImageFramesPtr>> results(groups.size());
+  std::vector<VideoFramesPtr> results(groups.size());
   std::vector<std::exception_ptr> errors(groups.size());
   std::atomic<size_t> next{0};
   if (num_workers <= 1) {
     decode_groups(
-        *packets->codec,
+        codec,
         cfg,
         filter_desc,
         selected,
@@ -240,7 +231,7 @@ std::vector<ImageFramesPtr> decode_frames_at_indices(
       for (size_t w = 0; w < num_workers; ++w) {
         workers.emplace_back([&] {
           decode_groups(
-              *packets->codec,
+              codec,
               worker_cfg,
               filter_desc,
               selected,
@@ -268,11 +259,58 @@ std::vector<ImageFramesPtr> decode_frames_at_indices(
       std::rethrow_exception(error);
     }
   }
-  std::vector<ImageFramesPtr> ret;
-  for (auto& frames : results) {
-    for (auto& frame : frames) {
-      ret.push_back(std::move(frame));
+  return results;
+}
+
+} // namespace
+
+VideoFramesPtr decode_frames_at(
+    const VideoPacketsPtr& packets,
+    const std::vector<size_t>& indices,
+    const std::optional<DecodeConfig>& cfg,
+    const std::optional<std::string>& filter_desc,
+    bool h264_idr_split,
+    bool selected) {
+  if (!packets->codec) {
+    throw std::runtime_error("Packets does not have codec info.");
+  }
+  if (indices.empty()) {
+    throw std::invalid_argument("No frame is selected.");
+  }
+  std::vector<size_t> unique{indices};
+  std::sort(unique.begin(), unique.end());
+  unique.erase(std::unique(unique.begin(), unique.end()), unique.end());
+  auto split = extract_packets_at_indices(packets, unique, h264_idr_split);
+  // Without the IDR split (the original grouping), the groups are decoded as
+  // originally: one after another, each by a new decoder. A reset decoder can
+  // output the leading pictures of an HEVC CRA keyframe that a new decoder
+  // drops, which shifts the frames counted up to the last selected one.
+  auto groups = decode_all_groups(
+      *packets->codec, split, cfg, filter_desc, selected, h264_idr_split);
+  size_t num_frames = 0;
+  for (const auto& frames : groups) {
+    num_frames += frames->get_num_frames();
+  }
+  auto ret =
+      std::make_unique<VideoFrames>(packets->id, groups.at(0)->get_time_base());
+  if (num_frames != unique.size()) {
+    throw std::runtime_error(
+        detail::format(
+            "Decoded {} frames for the {} selected frames.",
+            num_frames,
+            unique.size()));
+  }
+  std::vector<const AVFrame*> by_index;
+  by_index.reserve(unique.size());
+  for (const auto& frames : groups) {
+    for (const auto* f : frames->get_frames()) {
+      by_index.push_back(f);
     }
+  }
+  for (const auto i : indices) {
+    const auto k = static_cast<size_t>(
+        std::lower_bound(unique.begin(), unique.end(), i) - unique.begin());
+    ret->push_back(CHECK_AVALLOCATE(av_frame_clone(by_index[k])));
   }
   return ret;
 }

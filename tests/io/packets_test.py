@@ -15,7 +15,7 @@ from unittest import mock
 import numpy as np
 import spdl.io
 from parameterized import parameterized
-from spdl.io import _composite
+from spdl.io import _composite, _core
 
 from ..fixture import assert_rgb_close, FFMPEG_CLI, get_sample
 
@@ -294,7 +294,7 @@ class TestSampleDecodingTime(unittest.TestCase):
         array_ref = spdl.io.to_numpy(buffer)
 
         t0 = time.monotonic()
-        frames = spdl.io.sample_decode_video(packets, indices)
+        frames = spdl.io.sample_decode_video(packets, sampling_config=indices)
         elapsed = time.monotonic() - t0
         buffer = spdl.io.convert_frames(frames)
         array = spdl.io.to_numpy(buffer)
@@ -331,7 +331,7 @@ class TestSampleDecodingTime(unittest.TestCase):
         array_ref = spdl.io.to_numpy(buffer)
 
         t0 = time.monotonic()
-        frames = spdl.io.sample_decode_video(packets, indices)
+        frames = spdl.io.sample_decode_video(packets, sampling_config=indices)
         elapsed = time.monotonic() - t0
         buffer = spdl.io.convert_frames(frames)
         array = spdl.io.to_numpy(buffer)
@@ -440,7 +440,7 @@ class TestPacketLen(unittest.TestCase):
 
 class TestSparseRgbSelection(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = mock.patch.object(_composite, "_SAMPLE_DECODE_ENABLED", True)
+        patcher = mock.patch.object(_core, "_SAMPLE_DECODE_ENABLED", True)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -481,7 +481,7 @@ class TestSparseRgbSelection(unittest.TestCase):
                     ].copy()
                     packets = spdl.io.demux_video(sample.path)
                     selected = spdl.io.sample_decode_video(
-                        packets, indices, decode_config=config
+                        packets, sampling_config=indices, decode_config=config
                     )
                     self.assertEqual(
                         [f.metadata.timestamps[0] for f in selected], expected_pts
@@ -521,7 +521,7 @@ class TestSparseRgbSelection(unittest.TestCase):
                     )
                     expected.extend(prefix[i] for i in local)
                 selected = spdl.io.sample_decode_video(
-                    packets, indices, filter_desc=desc
+                    packets, sampling_config=indices, filter_desc=desc
                 )
                 # The filter can drop the pts (then NaN in seconds): compare
                 # the integer pts.
@@ -561,7 +561,7 @@ class TestSampleDecodingWindow(unittest.TestCase):
 
         # Sample decode should offset the indices
         indices = list(range(0, 25, 2))
-        frames = spdl.io.sample_decode_video(packets, indices)
+        frames = spdl.io.sample_decode_video(packets, sampling_config=indices)
         self.assertEqual(len(indices), 13)
         self.assertEqual(len(frames), 13)
         array = spdl.io.to_numpy(spdl.io.convert_frames(frames))
@@ -593,7 +593,7 @@ class TestSampleDecodingWindow(unittest.TestCase):
 
         # Sample decode should offset the indices
         indices = list(range(0, 25, 2))
-        frames = spdl.io.sample_decode_video(packets, indices)
+        frames = spdl.io.sample_decode_video(packets, sampling_config=indices)
         self.assertEqual(len(indices), 13)
         self.assertEqual(len(frames), 13)
         array = spdl.io.to_numpy(spdl.io.convert_frames(frames))
@@ -611,7 +611,7 @@ class TestSampleDecodeVideoDefaultColorSpace(unittest.TestCase):
 
         packets = spdl.io.demux_video(sample.path)
         self.assertNotEqual(packets.pix_fmt, "rgb24")  # precondition
-        frames = spdl.io.sample_decode_video(packets, list(range(10)))
+        frames = spdl.io.sample_decode_video(packets, sampling_config=list(range(10)))
 
         for f in frames:
             self.assertEqual(f.pix_fmt, "rgb24")
@@ -625,7 +625,7 @@ class TestSampleDecodeVideoDefaultColorSpace(unittest.TestCase):
 
         packets = spdl.io.demux_video(sample.path)
         self.assertNotEqual(packets.pix_fmt, "rgb24")  # precondition
-        frames = spdl.io.sample_decode_video(packets, list(range(10)))
+        frames = spdl.io.sample_decode_video(packets, sampling_config=list(range(10)))
 
         for f in frames:
             self.assertEqual(f.pix_fmt, "rgb24")
@@ -646,7 +646,9 @@ class TestSampleDecodeVideoWithWindowedPacketsAndFilter(unittest.TestCase):
 
         self.assertEqual(len(packets), 15)
         idx = [0, 2, 4, 6, 8, 10, 12, 14]
-        frames = spdl.io.sample_decode_video(packets, idx, filter_desc=filter_desc)
+        frames = spdl.io.sample_decode_video(
+            packets, sampling_config=idx, filter_desc=filter_desc
+        )
         self.assertEqual(
             [f.metadata.timestamps[0] for f in frames],
             [0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8, 2.0],
