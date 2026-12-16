@@ -54,7 +54,7 @@ std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_groups(
 /// previous frame).
 ///
 /// @param packets Video packets.
-/// @param times Times in seconds, non-decreasing.
+/// @param times Times in seconds, in any order.
 /// @return One index per time, in the same order.
 /// @throws std::invalid_argument If `times` is decreasing somewhere.
 /// @throws std::out_of_range If a time is before the first frame or at or
@@ -101,7 +101,7 @@ struct SamplingSpec {
   Kind kind = Kind::All;
   /// `Kind::Indices`: positions on the timeline.
   std::vector<int64_t> indices;
-  /// `Kind::Timestamps`: times in seconds, non-decreasing.
+  /// `Kind::Timestamps`: times in seconds, in any order.
   std::vector<double> timestamps;
   /// `Kind::Clips`.
   ClipSampling clips;

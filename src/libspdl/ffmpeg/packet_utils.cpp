@@ -436,17 +436,10 @@ extract_packets_at_indices(
 std::vector<size_t> get_frame_indices_at(
     const VideoPackets& packets,
     const std::vector<double>& times) {
-  for (size_t i = 0; i < times.size(); ++i) {
-    if (!std::isfinite(times[i])) {
+  for (const double t : times) {
+    if (!std::isfinite(t)) {
       throw std::invalid_argument(
-          detail::format("`timestamps` must be finite. Found {}.", times[i]));
-    }
-    if (i > 0 && times[i] < times[i - 1]) {
-      throw std::invalid_argument(
-          detail::format(
-              "`timestamps` must be non-decreasing. Found {} after {}.",
-              times[i],
-              times[i - 1]));
+          detail::format("`timestamps` must be finite. Found {}.", t));
     }
   }
   // The presentation time and duration (seconds) of the frames in the window,

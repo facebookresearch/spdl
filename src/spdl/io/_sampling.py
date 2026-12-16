@@ -156,9 +156,11 @@ class IndexSampling(_Timeline):
     Index ``k`` is the ``k``-th frame of the timeline: of the packets' time
     window in display order (all frames if the packets have no window), or
     with ``frame_rate``, the ``k``-th tick, from 0, after trimming to
-    ``start`` and ``end``. The indices must be non-negative and
-    non-decreasing; a repeated index outputs a copy of its frame (it is
-    decoded once). An index beyond the timeline raises ``IndexError``.
+    ``start`` and ``end``. The indices must be non-negative. They can be in
+    any order, and the frames are output in that order; a repeated index
+    outputs a copy of its frame. Each frame is decoded once, in display order,
+    whatever the order of the indices. An index beyond the timeline raises
+    ``IndexError``.
 
     A plain list of indices can be given instead:
     ``sampling_config=[0, 30, 60]`` is ``IndexSampling([0, 30, 60])``.
@@ -230,8 +232,9 @@ class TimestampSampling(_Timeline):
     ``start`` and ``end``. With ``frame_rate``, the nearest tick to each time
     (a time is snapped to the tick grid, not rejected); a time farther than
     half a tick from the ticks, or outside of ``start`` and ``end``, raises
-    ``IndexError``. The times must be finite and non-decreasing; two times on
-    the same frame output it twice.
+    ``IndexError``. The times must be finite. They can be in any order, and the
+    frames are output in that order; two times on the same frame output it
+    twice. Each frame is decoded once, in display order.
 
     Args:
         timestamps: The times in seconds.
@@ -423,14 +426,6 @@ def _as_config(
     return IndexSampling(sampling_config)
 
 
-def _check_non_decreasing(values: Sequence[float], name: str) -> None:
-    for prev, cur in zip(values, values[1:]):
-        if cur < prev:
-            raise ValueError(
-                f"`{name}` must be non-decreasing. Found {cur} after {prev}."
-            )
-
-
 def _native_args(config: SamplingConfig) -> dict[str, Any]:
     """The arguments of the native selection (`_resolve_sampling` of the
     extension, and the fused sample decoding)."""
@@ -446,10 +441,8 @@ def _native_args(config: SamplingConfig) -> dict[str, Any]:
     if isinstance(config, AllFrames):
         ret["kind"] = "all"
     elif isinstance(config, IndexSampling):
-        _check_non_decreasing(config.indices, "indices")
         ret.update(kind="indices", indices=list(config.indices))
     elif isinstance(config, TimestampSampling):
-        _check_non_decreasing(config.timestamps, "timestamps")
         ret.update(kind="timestamps", timestamps=list(config.timestamps))
     else:
         ret.update(
@@ -486,9 +479,9 @@ def _resolve_sampling(
     CPU and GPU sample decoding functions, so that they select the same
     frames. Nothing is decoded.
 
-    Indices and timestamps given by the user must be non-decreasing; the
-    indices of clips can go back (overlapping clips), and the decoders decode
-    each frame once and output it in this order."""
+    The indices can be in any order and repeat (indices and times in the order
+    given, overlapping clips); the decoders decode each frame once, in display
+    order, and output it in this order."""
     args = _native_args(_as_config(sampling_config))
     return list(_libspdl._resolve_sampling(packets, **args))
 

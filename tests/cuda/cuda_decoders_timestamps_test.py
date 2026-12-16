@@ -139,12 +139,11 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
         self.assertTrue(torch.equal(cpu, full[indices]))
 
     def test_errors(self) -> None:
-        """Times outside of the frames, decreasing and non-finite times
-        raise, on the GPU and on the CPU."""
+        """Times outside of the frames and non-finite times raise, on the GPU
+        and on the CPU."""
         cases: list[tuple[type[Exception], list[float]]] = [
             (IndexError, [-0.01]),
             (IndexError, [5.0]),
-            (ValueError, [1.0, 0.5]),
         ]
         with self.assertRaises(ValueError):
             spdl.io.TimestampSampling([float("nan")])

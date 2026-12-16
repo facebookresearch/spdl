@@ -198,7 +198,6 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
         cases: list[tuple[type[Exception], list[float]]] = [
             (IndexError, [-0.1]),
             (IndexError, [6.0]),
-            (ValueError, [2.0, 1.0]),
         ]
         for error, times in cases:
             with self.subTest(times=times), self.assertRaises(error):

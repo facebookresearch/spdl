@@ -231,9 +231,8 @@ class TestCudaDecoders(unittest.TestCase):
         )
         num_frames = _reference_nv12(packets.clone()).shape[0]
         with spdl.io.cuda_decoders(_cuda_config()) as decoders:
-            for indices in ([], [2, 1]):
-                with self.subTest(indices=indices), self.assertRaises(ValueError):
-                    decoders.sample_decode(packets.clone(), sampling_config=indices)
+            with self.assertRaises(ValueError):
+                decoders.sample_decode(packets.clone(), sampling_config=[])
             for indices in ([-1, 2], [0, num_frames]):
                 with self.subTest(indices=indices), self.assertRaises(IndexError):
                     decoders.sample_decode(packets.clone(), sampling_config=indices)

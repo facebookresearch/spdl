@@ -16,7 +16,7 @@ import numpy as np
 import spdl.io
 from spdl.io import _sampling
 
-from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
+from ..fixture import assert_rgb_close, FFMPEG_CLI, get_sample, SrcInfo
 
 # 60 frames at 10 fps (timestamps 0.0, 0.1, ..., 5.9), keyframes every 20.
 _CMD = (
@@ -64,6 +64,38 @@ class TestSamplingConfig(unittest.TestCase):
             with self.subTest(config=config):
                 frames, _ = self._sample(config)
                 np.testing.assert_array_equal(frames, self.full[indices])
+
+    def test_request_order(self) -> None:
+        """Indices and times in any order, with repeats, give the frames of
+        the sorted selection in the requested order, fused or not."""
+        cases: list[tuple[Any, list[int]]] = [
+            ([30, 3, 59, 3, 0], [30, 3, 59, 3, 0]),
+            (spdl.io.IndexSampling([41, 7, 7, 2]), [41, 7, 7, 2]),
+            (spdl.io.TimestampSampling([4.05, 0.5, 2.0, 0.5]), [40, 5, 20, 5]),
+            # Ticks 0.25 s apart: the frames displayed at 2.25, 0.0 and 0.5 s.
+            (spdl.io.IndexSampling([9, 0, 2], frame_rate=4), [22, 0, 5]),
+            (spdl.io.TimestampSampling([2.3, 0.0, 2.3], frame_rate=4), [22, 0, 22]),
+        ]
+
+        for config, indices in cases:
+
+            def fused(path: str, config: Any = config) -> Any:
+                return spdl.io.convert_frames(
+                    spdl.io.sample_decode_video(
+                        spdl.io.demux_video(path),
+                        sampling_config=config,
+                        filter_desc="format=pix_fmts=rgb24",
+                    )
+                )
+
+            with self.subTest(config=config):
+                self.assertEqual(self._resolve(config), indices)
+                frames, timestamps = self._sample(config)
+                np.testing.assert_array_equal(frames, self.full[indices])
+                np.testing.assert_allclose(timestamps, [i / 10 for i in indices])
+                # The fused function converts to RGB with SPDL's kernel.
+                buffer = spdl.io.fuse(fused)(self.src.path)
+                assert_rgb_close(spdl.io.to_numpy(buffer), self.full[indices])
 
     def test_timestamps(self) -> None:
         """`TimestampSampling` selects the frame displayed at each time."""
@@ -249,10 +281,8 @@ class TestSamplingConfig(unittest.TestCase):
             (IndexError, spdl.io.TimestampSampling([1.0], start=2.0)),
             (IndexError, spdl.io.TimestampSampling([7.0], frame_rate=5)),
             (ValueError, spdl.io.AllFrames(start=10.0)),
-            (ValueError, [3, 1]),
             (IndexError, [-1]),
             (IndexError, [60]),
-            (ValueError, spdl.io.TimestampSampling([2.0, 1.0])),
             (IndexError, spdl.io.TimestampSampling([-0.1])),
             (IndexError, spdl.io.TimestampSampling([6.0])),
             (TypeError, "0, 1"),

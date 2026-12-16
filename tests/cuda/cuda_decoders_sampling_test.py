@@ -70,6 +70,11 @@ _CONFIGS: dict[str, Any] = {
     "index_rate": spdl.io.IndexSampling([0, 5, 5, 17], frame_rate=2.5),
     "timestamp_rate": spdl.io.TimestampSampling([0.1, 3.33, 3.4], frame_rate=6),
     "clips_trimmed": spdl.io.ClipSampling(2, 5, step=2, seed=3, start=3.0, end=9.0),
+    # Any order, with repeats.
+    "list_unsorted": [80, 3, 119, 3, 41],
+    "index_unsorted": spdl.io.IndexSampling([100, 21, 0, 21, 22]),
+    "timestamp_unsorted": spdl.io.TimestampSampling([11.95, 0.0, 2.05, 0.0]),
+    "index_rate_unsorted": spdl.io.IndexSampling([17, 0, 5, 5], frame_rate=2.5),
 }
 
 
@@ -127,6 +132,21 @@ class TestCudaSampling(unittest.TestCase):
                 self.assertTrue(torch.equal(frames, full[indices]))
                 self.assertTrue(torch.equal(frames, ref))
                 self.assertEqual(timestamps, ref_ts)
+
+    def test_request_order(self) -> None:
+        """Unsorted, repeated indices output the frames in the order given,
+        also when the frames are spread over lanes."""
+        indices = [100, 21, 0, 21, 119, 41]
+        for num_lanes in (1, 4):
+            with spdl.io.cuda_decoders(self.cfg, num_lanes=num_lanes) as decoders:
+                full = spdl.io.to_torch(decoders.decode(_demux(self.src))).cpu()
+                buffer = decoders.sample_decode(
+                    _demux(self.src), sampling_config=indices
+                )
+            frames, timestamps = _gpu(buffer)
+            with self.subTest(num_lanes=num_lanes):
+                self.assertTrue(torch.equal(frames, full[indices]))
+                np.testing.assert_allclose(timestamps, [i / 10 for i in indices])
 
     def test_reshape_to_clips(self) -> None:
         """The flat output reshapes to one clip per row."""

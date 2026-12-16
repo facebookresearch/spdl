@@ -379,9 +379,11 @@ output, the same way as ``sampling_config`` of :py:meth:`~spdl.io.CudaDecoders.s
 the GPU:
 
 - :py:class:`~spdl.io.AllFrames`: every frame.
-- :py:class:`~spdl.io.IndexSampling`, or a plain list of indices: the frames at these indices
-  (in display order).
+- :py:class:`~spdl.io.IndexSampling`, or a plain list of indices: the frames at these indices.
 - :py:class:`~spdl.io.TimestampSampling`: the frame displayed at each time (in seconds).
+
+The indices and times can be in any order and repeat. The frames are output in the order given, and
+each frame is decoded once, in display order, so the order costs nothing in decoding.
 - :py:class:`~spdl.io.ClipSampling`: ``num_clips`` clips of ``frames_per_clip`` frames each,
   placed at random (with a seed, for reproducible clips) or regularly, with frames ``step``
   frames apart.

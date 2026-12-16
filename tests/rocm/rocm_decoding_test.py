@@ -823,6 +823,7 @@ class TestSampleDecodeGroups(_GpuTestCase):
             ("after_keyframes", [120, 121, 240, 241]),
             ("repeated", [5, 5, 130, 130, 130]),
             ("first", [0, 1]),
+            ("unsorted", [130, 5, 298, 5, 0]),
         ):
             with self.subTest(case=case):
                 buffer = self.decoders.sample_decode(
@@ -856,7 +857,6 @@ class TestSampleDecodeGroups(_GpuTestCase):
         cases: list[tuple[type[Exception], list[float]]] = [
             (IndexError, [-0.1]),
             (IndexError, [10.0]),
-            (ValueError, [2.0, 1.0]),
         ]
         for error, times in cases:
             with self.subTest(times=times), self.assertRaises(error):
