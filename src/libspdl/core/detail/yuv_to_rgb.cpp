@@ -567,18 +567,12 @@ inline int16x8x2_t load16(const uint16_t* p) {
       vshlq_n_s16(vreinterpretq_s16_u16(vld1q_u16(p)), 5),
       vshlq_n_s16(vreinterpretq_s16_u16(vld1q_u16(p + 8)), 5)};
 }
-// 8 chroma samples, each twice, shifted as `load16`.
-inline int16x8x2_t load8x2(const uint8_t* p) {
-  const uint8x8_t v = vld1_u8(p);
-  const uint8x8x2_t z = vzip_u8(v, v);
-  return {
-      vreinterpretq_s16_u16(vshll_n_u8(z.val[0], 7)),
-      vreinterpretq_s16_u16(vshll_n_u8(z.val[1], 7))};
+// 8 samples, shifted as `load16`.
+inline int16x8_t load8(const uint8_t* p) {
+  return vreinterpretq_s16_u16(vshll_n_u8(vld1_u8(p), 7));
 }
-inline int16x8x2_t load8x2(const uint16_t* p) {
-  const int16x8_t v = vshlq_n_s16(vreinterpretq_s16_u16(vld1q_u16(p)), 5);
-  const int16x8x2_t z = vzipq_s16(v, v);
-  return z;
+inline int16x8_t load8(const uint16_t* p) {
+  return vshlq_n_s16(vreinterpretq_s16_u16(vld1q_u16(p)), 5);
 }
 
 // The chroma terms of 16 pixels (the rounding is in `vqrshrun`).
@@ -586,28 +580,40 @@ struct ChromaNeon {
   int16x8_t r[2], g[2], b[2];
 };
 
+// Each lane twice, as two vectors.
+inline void duplicate(int16x8_t v, int16x8_t (&out)[2]) {
+  const int16x8x2_t z = vzipq_s16(v, v);
+  out[0] = z.val[0];
+  out[1] = z.val[1];
+}
+
 template <typename L>
 inline ChromaNeon chroma_neon(
     const Rows<L>& rows,
     int x,
     const YuvToRgbCoefficients& c,
     int16x8_t c_offset) {
-  int16x8x2_t u, v;
-  if constexpr (L::kHShift == 1) {
-    u = load8x2(rows.u + x / 2);
-    v = load8x2(rows.v + x / 2);
-  } else {
-    u = load16(rows.u + x);
-    v = load16(rows.v + x);
-  }
   ChromaNeon ret;
-  for (int h = 0; h < 2; ++h) {
-    const int16x8_t us = vsubq_s16(u.val[h], c_offset);
-    const int16x8_t vs = vsubq_s16(v.val[h], c_offset);
-    ret.r[h] = vqrdmulhq_n_s16(vs, c.crv);
-    ret.g[h] =
-        vaddq_s16(vqrdmulhq_n_s16(us, c.cgu), vqrdmulhq_n_s16(vs, c.cgv));
-    ret.b[h] = vqrdmulhq_n_s16(us, c.cbu);
+  if constexpr (L::kHShift == 1) {
+    // The terms of the 8 chroma samples, then each twice.
+    const int16x8_t us = vsubq_s16(load8(rows.u + x / 2), c_offset);
+    const int16x8_t vs = vsubq_s16(load8(rows.v + x / 2), c_offset);
+    duplicate(vqrdmulhq_n_s16(vs, c.crv), ret.r);
+    duplicate(
+        vaddq_s16(vqrdmulhq_n_s16(us, c.cgu), vqrdmulhq_n_s16(vs, c.cgv)),
+        ret.g);
+    duplicate(vqrdmulhq_n_s16(us, c.cbu), ret.b);
+  } else {
+    const int16x8x2_t u = load16(rows.u + x);
+    const int16x8x2_t v = load16(rows.v + x);
+    for (int h = 0; h < 2; ++h) {
+      const int16x8_t us = vsubq_s16(u.val[h], c_offset);
+      const int16x8_t vs = vsubq_s16(v.val[h], c_offset);
+      ret.r[h] = vqrdmulhq_n_s16(vs, c.crv);
+      ret.g[h] =
+          vaddq_s16(vqrdmulhq_n_s16(us, c.cgu), vqrdmulhq_n_s16(vs, c.cgv));
+      ret.b[h] = vqrdmulhq_n_s16(us, c.cbu);
+    }
   }
   return ret;
 }
@@ -647,13 +653,22 @@ void neon_rows(
       vdupq_n_s16(static_cast<int16_t>(c.y_offset << L::kShift));
   const int16x8_t c_offset =
       vdupq_n_s16(static_cast<int16_t>(c.c_offset << L::kShift));
-  const int x = for_each_block<16>(s.width, [&](int x0) {
+  const auto block = [&](int x0) {
     const ChromaNeon ch = chroma_neon<L>(rows, x0, c, c_offset);
     luma_neon<L>(rows.y + x0, ch, c, y_offset, d + 3 * x0);
     if (d2) {
       luma_neon<L>(rows.y2 + x0, ch, c, y_offset, d2 + 3 * x0);
     }
+  };
+  // Two blocks per iteration, which the core runs in parallel.
+  int x = for_each_block<32>(s.width, [&](int x0) {
+    block(x0);
+    block(x0 + 16);
   });
+  if (x + 16 <= s.width) {
+    block(x);
+    x += 16;
+  }
   scalar_pixels<L>(rows.y, rows.u, rows.v, c, d, x, s.width);
   if (d2) {
     scalar_pixels<L>(rows.y2, rows.u, rows.v, c, d2, x, s.width);
