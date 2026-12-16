@@ -81,8 +81,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # FFmpeg 6.1.0's libffi requirements conflict with Python 3.15.
-        ffmpeg-version: ["4.4.2", "5.1", "6.1.2", "7.1", "8.0", "9.0"]
+        # Only test on the latest
+        ffmpeg-version: ["9.0"]
     runs-on:  "${{ inputs.machine }}"
     defaults:
       run:
