@@ -42,8 +42,9 @@ jobs:
     with:
       python-version: "${{ matrix.python-version }}"
       free-threaded: "${{ matrix.free-threaded }}"
-      # Run tests only oldest supported one for syntax check
+      # Run tests only oldest supported Python and FFmpeg
       run-test: "${{ ( matrix.python-version == '3.11' ) }}"
+      ffmpeg-versions: '["9.0"]'
       test-concurrency: 3
 
   #############################################################################
