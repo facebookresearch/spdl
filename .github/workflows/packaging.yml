@@ -42,7 +42,7 @@ jobs:
     with:
       python-version: "${{ matrix.python-version }}"
       free-threaded: "${{ matrix.free-threaded }}"
-      # Run tests only oldest supported Python and FFmpeg
+      # Run tests only with latset FFmpeg with oldest supported Python
       run-test: "${{ ( matrix.python-version == '3.11' ) }}"
       ffmpeg-versions: '["9.0"]'
       test-concurrency: 3
@@ -73,8 +73,9 @@ jobs:
       python-version: "${{ matrix.python-version }}"
       free-threaded: "${{ matrix.free-threaded }}"
       cuda-version: "${{ matrix.cuda-version }}"
-      # Run tests only oldest supported one for syntax check
+      # Run tests only with latset FFmpeg with oldest supported Python
       run-test: "${{ ( matrix.python-version == '3.11' ) }}"
+      ffmpeg-versions: '["9.0"]'
       test-concurrency: 3
 
   #############################################################################
@@ -100,8 +101,9 @@ jobs:
       arch: aarch64
       python-version: "${{ matrix.python-version }}"
       free-threaded: "${{ matrix.free-threaded }}"
-      # Run tests on main ones
-      run-test: "${{ ((( matrix.python-version == '3.14' ) && ( matrix.free-threaded != 'ft' )) || matrix.python-version == '3.15' ) }}"
+      # Run tests on main ones but only the latest FFmpeg
+      run-test: "${{ (( matrix.python-version == '3.14' ) || (matrix.python-version == '3.15' )) && ( matrix.free-threaded != 'ft' ) }}"
+      ffmpeg-versions: '["9.0"]'
       test-concurrency: 3
 
   #############################################################################
@@ -131,5 +133,6 @@ jobs:
       free-threaded: "${{ matrix.free-threaded }}"
       cuda-version: "${{ matrix.cuda-version }}"
       # Run tests on main ones
-      run-test: "${{ ((( matrix.python-version == '3.14' ) && ( matrix.free-threaded != 'ft' )) || matrix.python-version == '3.15' ) }}"
+      run-test: "${{ (( matrix.python-version == '3.14' ) || (matrix.python-version == '3.15' )) && ( matrix.free-threaded != 'ft' ) }}"
+      ffmpeg-versions: '["4.4.2", "5.1", "6.1.2", "7.1", "8.0", "9.0"]'
       test-concurrency: 3

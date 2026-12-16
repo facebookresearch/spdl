@@ -33,9 +33,12 @@ on:
         default: "rocm"
         type: string
         description: 'Whether build the ROCm extension (AMD GPU video decoding). Valid value is "rocm" or not.'
+      ffmpeg-versions:
+        description: 'List of FFmpeg version used for unit test in JSON string.'
+        required: true
+        type: string
       run-test:
-        required: false
-        default: 'false'
+        required: true
         type: string
       test-concurrency:
         required: false
