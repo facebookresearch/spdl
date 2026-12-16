@@ -9,6 +9,7 @@
 #include "libspdl/ffmpeg/detail/direct_conversion.h"
 
 #include "libspdl/core/color.h"
+#include "libspdl/core/detail/yuv_to_rgb.h"
 #include "libspdl/ffmpeg/detail/conversion.h"
 #include "libspdl/ffmpeg/detail/filter_graph.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
@@ -18,10 +19,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <random>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 extern "C" {
+#include <libavutil/common.h>
 #include <libavutil/frame.h>
 #include <libavutil/pixdesc.h>
 }
@@ -215,6 +220,221 @@ TEST(DirectConverterTest, NeverDirect) {
   ASSERT_NE(converter, nullptr);
   EXPECT_EQ(convert(*converter, frames), filter(desc, frames));
   EXPECT_EQ(converter->num_direct(), 0);
+}
+
+// The conversion of 8-bit BT.709 limited-range 4:2:0 frames by the kernel,
+// with replicated chroma.
+std::vector<uint8_t> kernel_8bit(const std::vector<AVFramePtr>& frames) {
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT709, ColorRange::Limited), 8);
+  std::vector<uint8_t> ret;
+  std::vector<uint8_t> rgb(3 * kWidth * kHeight);
+  for (const auto& f : frames) {
+    const YuvPlanes planes{
+        .data = {f->data[0], f->data[1], f->data[2]},
+        .linesize = {f->linesize[0], f->linesize[1], f->linesize[2]},
+        .width = kWidth,
+        .height = kHeight,
+        .subsampling = YuvSubsampling::S420,
+        .bits = 8};
+    yuv_to_rgb(planes, c, RgbOrder::RGB, rgb.data(), 3 * kWidth, 0, kHeight);
+    ret.insert(ret.end(), rgb.begin(), rgb.end());
+  }
+  return ret;
+}
+
+TEST(DirectConverterTest, EightBitIsUnchanged) {
+  // 8-bit frames take the kernel with replicated chroma, whether 10-bit
+  // frames are converted directly or not.
+  std::vector<AVFramePtr> frames;
+  for (int i = 0; i < 3; ++i) {
+    frames.push_back(make_frame(i, AVCOL_SPC_BT709, AVCOL_RANGE_MPEG));
+  }
+  const auto desc = get_filter_desc("format=pix_fmts=rgb24");
+  const auto expected = kernel_8bit(frames);
+  for (const bool ten_bit : {false, true}) {
+    auto converter = DirectConverter::create(desc, false, false, ten_bit);
+    ASSERT_NE(converter, nullptr);
+    EXPECT_EQ(convert(*converter, frames), expected);
+    EXPECT_EQ(converter->num_direct(), frames.size());
+  }
+}
+
+// The chroma of the 10-bit test frames.
+enum class Chroma {
+  Rows, ///< Sharp edges between rows, every 3 chroma rows.
+  Columns, ///< Sharp edges between columns, every 3 chroma columns.
+  Random, ///< Random samples.
+};
+
+std::string get_10bit_filter_desc(AVPixelFormat format, int width, int height) {
+  return "buffer=video_size=" + std::to_string(width) + "x" +
+      std::to_string(height) +
+      ":pix_fmt=" + std::to_string(static_cast<int>(format)) +
+      ":time_base=1/25:pixel_aspect=1/1:colorspace=" +
+      std::to_string(static_cast<int>(AVCOL_SPC_BT2020_NCL)) +
+      ":range=1,format=pix_fmts=rgb24,buffersink";
+}
+
+// A 10-bit BT.2020 limited-range frame: a luma gradient, and the chroma of
+// `chroma`.
+AVFramePtr make_10bit_frame(
+    AVPixelFormat format,
+    int width,
+    int height,
+    Chroma chroma,
+    int index) {
+  AVFramePtr frame{av_frame_alloc()};
+  frame->format = format;
+  frame->width = width;
+  frame->height = height;
+  frame->pts = index;
+  frame->colorspace = AVCOL_SPC_BT2020_NCL;
+  frame->color_range = AVCOL_RANGE_MPEG;
+  frame->sample_aspect_ratio = AVRational{1, 1};
+  EXPECT_EQ(av_frame_get_buffer(frame.get(), 0), 0);
+  const auto* desc = av_pix_fmt_desc_get(format);
+  std::mt19937 rng{static_cast<uint32_t>(index)};
+  for (int p = 0; p < 3; ++p) {
+    const int w = p ? AV_CEIL_RSHIFT(width, desc->log2_chroma_w) : width;
+    const int h = p ? AV_CEIL_RSHIFT(height, desc->log2_chroma_h) : height;
+    for (int y = 0; y < h; ++y) {
+      auto* row = reinterpret_cast<uint16_t*>(
+          frame->data[p] + static_cast<ptrdiff_t>(frame->linesize[p]) * y);
+      for (int x = 0; x < w; ++x) {
+        int v = 64 + (x * 11 + y * 7 + index * 5) % 876;
+        if (p > 0) {
+          v = chroma == Chroma::Rows      ? ((y / 3) % 2 ? 300 : 700)
+              : chroma == Chroma::Columns ? ((x / 3) % 2 ? 300 : 700)
+                                          : 64 + static_cast<int>(rng() % 897);
+        }
+        row[x] = static_cast<uint16_t>(v);
+      }
+    }
+  }
+  return frame;
+}
+
+std::vector<AVFramePtr> make_10bit_frames(
+    AVPixelFormat format,
+    int width = kWidth,
+    int height = kHeight) {
+  std::vector<AVFramePtr> ret;
+  for (const auto chroma : {Chroma::Rows, Chroma::Columns, Chroma::Random}) {
+    ret.push_back(
+        make_10bit_frame(format, width, height, chroma, int(ret.size())));
+  }
+  return ret;
+}
+
+// The conversion of 10-bit frames by the kernel.
+std::vector<uint8_t> kernel_10bit(
+    const std::vector<AVFramePtr>& frames,
+    YuvSubsampling subsampling,
+    ChromaUpsampling chroma) {
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT2020, ColorRange::Limited), 10);
+  std::vector<uint8_t> ret;
+  for (const auto& f : frames) {
+    std::vector<uint8_t> rgb(static_cast<size_t>(3 * f->width * f->height));
+    const YuvPlanes planes{
+        .data = {f->data[0], f->data[1], f->data[2]},
+        .linesize = {f->linesize[0], f->linesize[1], f->linesize[2]},
+        .width = f->width,
+        .height = f->height,
+        .subsampling = subsampling,
+        .bits = 10,
+        .chroma = chroma};
+    yuv_to_rgb(
+        planes, c, RgbOrder::RGB, rgb.data(), 3 * f->width, 0, f->height);
+    ret.insert(ret.end(), rgb.begin(), rgb.end());
+  }
+  return ret;
+}
+
+constexpr std::pair<AVPixelFormat, YuvSubsampling> k10BitFormats[] = {
+    {AV_PIX_FMT_YUV420P10LE, YuvSubsampling::S420},
+    {AV_PIX_FMT_YUV422P10LE, YuvSubsampling::S422},
+    {AV_PIX_FMT_YUV444P10LE, YuvSubsampling::S444}};
+
+TEST(DirectConverterTest, TenBitFramesTakeTheKernel) {
+  // 10-bit frames are converted directly, with interpolated chroma rows,
+  // on the worker or not.
+  for (const auto& [format, subsampling] : k10BitFormats) {
+    SCOPED_TRACE(av_get_pix_fmt_name(format));
+    const auto frames = make_10bit_frames(format);
+    const auto expected =
+        kernel_10bit(frames, subsampling, ChromaUpsampling::Bicubic);
+    for (const bool async : {false, true}) {
+      auto converter = DirectConverter::create(
+          get_10bit_filter_desc(format, kWidth, kHeight), async, false, true);
+      ASSERT_NE(converter, nullptr);
+      EXPECT_EQ(convert(*converter, frames), expected);
+      EXPECT_EQ(converter->num_direct(), frames.size());
+    }
+  }
+}
+
+TEST(DirectConverterTest, TenBitIsCloseToTheFilterGraph) {
+  // The filter graph rounds the samples to 8 bits before its matrix, and
+  // interpolates the 4:2:0 chroma rows as the kernel does: the output is
+  // within 13 of it. With replicated chroma rows, the edges between chroma
+  // rows differ more.
+  for (const auto& [format, subsampling] : k10BitFormats) {
+    SCOPED_TRACE(av_get_pix_fmt_name(format));
+    const auto frames = make_10bit_frames(format);
+    const auto desc = get_10bit_filter_desc(format, kWidth, kHeight);
+    auto converter = DirectConverter::create(desc, false, false, true);
+    ASSERT_NE(converter, nullptr);
+    const auto expected = filter(desc, frames);
+    EXPECT_LE(max_diff(convert(*converter, frames), expected), 13);
+    if (subsampling == YuvSubsampling::S420) {
+      EXPECT_GT(
+          max_diff(
+              kernel_10bit(frames, subsampling, ChromaUpsampling::Replicate),
+              expected),
+          13);
+    }
+  }
+}
+
+TEST(DirectConverterTest, TenBitOddChromaSizesTakeTheFilterGraph) {
+  // With an odd width (4:2:0, 4:2:2) or an odd height (4:2:0), the filter
+  // graph scales the chroma to the luma size, so these frames take it. 4:4:4
+  // frames of any size are converted directly.
+  const std::tuple<AVPixelFormat, int, int, bool> cases[] = {
+      {AV_PIX_FMT_YUV420P10LE, 65, 48, false},
+      {AV_PIX_FMT_YUV420P10LE, 64, 49, false},
+      {AV_PIX_FMT_YUV422P10LE, 65, 48, false},
+      {AV_PIX_FMT_YUV422P10LE, 64, 49, true},
+      {AV_PIX_FMT_YUV444P10LE, 65, 49, true}};
+  for (const auto& [format, width, height, direct] : cases) {
+    SCOPED_TRACE(
+        std::string(av_get_pix_fmt_name(format)) + " " + std::to_string(width) +
+        "x" + std::to_string(height));
+    const auto frames = make_10bit_frames(format, width, height);
+    const auto desc = get_10bit_filter_desc(format, width, height);
+    auto converter = DirectConverter::create(desc, false, false, true);
+    ASSERT_NE(converter, nullptr);
+    const auto out = convert(*converter, frames);
+    EXPECT_EQ(converter->num_direct(), direct ? frames.size() : 0);
+    if (!direct) {
+      EXPECT_EQ(out, filter(desc, frames));
+    }
+  }
+}
+
+TEST(DirectConverterTest, TenBitOff) {
+  // Without `ten_bit`, 10-bit frames take the filter graph.
+  for (const auto& [format, subsampling] : k10BitFormats) {
+    SCOPED_TRACE(av_get_pix_fmt_name(format));
+    const auto frames = make_10bit_frames(format);
+    const auto desc = get_10bit_filter_desc(format, kWidth, kHeight);
+    auto converter = DirectConverter::create(desc, true, false, false);
+    ASSERT_NE(converter, nullptr);
+    EXPECT_EQ(convert(*converter, frames), filter(desc, frames));
+    EXPECT_EQ(converter->num_direct(), 0);
+  }
 }
 
 TEST(DirectConverterTest, OnlyFormatConversions) {

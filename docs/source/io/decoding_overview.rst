@@ -339,16 +339,30 @@ Conversion to RGB
 When the filter graph only converts the pixel format to RGB24 (the default of
 :py:func:`~spdl.io.get_video_filter_desc`), and the frames are decoded into one buffer
 (:py:func:`~spdl.io.load_video`, a fused ``convert_frames(decode_packets(...))`` or
-``convert_frames(sample_decode_video(...))``, and streaming), SPDL converts 8-bit planar YUV
-frames (4:2:0, 4:2:2 and 4:4:4, limited or full range, BT.601, BT.709 or BT.2020) to RGB with its
-own kernel, straight into the buffer. Other formats, other filters and other paths use the filter
-graph (FFmpeg's ``swscale``).
+``convert_frames(sample_decode_video(...))``, and streaming), SPDL converts 8-bit and 10-bit
+planar YUV frames (4:2:0, 4:2:2 and 4:4:4, limited or full range, BT.601, BT.709 or BT.2020) to RGB
+with its own kernel, straight into the buffer. Other formats, other filters and other paths use the
+filter graph (FFmpeg's ``swscale``). 10-bit frames with an odd width (4:2:0 and 4:2:2) or an odd
+height (4:2:0) also use the filter graph, because ``swscale`` scales their chroma.
 
 The kernel has several implementations. They give the same bytes, which the tests check for
 every implementation against a scalar reference, and every value is within 1 of the exact
-floating-point conversion. Compared with the filter graph, a value can differ by up to 3, because
-``swscale`` rounds less precisely. The fastest implementation that the CPU supports is chosen at
-run time:
+floating-point conversion. Compared with the filter graph, an 8-bit value can differ by up to 3,
+because ``swscale`` rounds less precisely.
+
+For 8-bit 4:2:0 frames, the kernel uses the chroma of a 2x2 block for each of its pixels, as the
+8-bit path of ``swscale`` does. For 10-bit 4:2:0 frames, the kernel interpolates the chroma rows,
+as ``swscale`` does for them. Each chroma row is midway between its two rows of pixels, and each row
+of pixels takes the 4 nearest chroma rows, with the weights of the bicubic filter of ``swscale``
+(B = 0, C = 0.6). In a row, two pixels side by side use the same chroma.
+
+Compared with the filter graph, a 10-bit value can differ by up to 13, and by about 1 on average.
+The cause is in the filter graph: it rounds the 10-bit samples to 8 bits before it applies the
+color matrix. The kernel keeps the 10 bits until the end, so its values are closer to the exact
+conversion. To convert 10-bit frames with the filter graph instead, set the environment variable
+``SPDL_YUV_TO_RGB_10BIT=0`` before the first decoding in the process.
+
+The fastest implementation that the CPU supports is chosen at run time:
 
 .. list-table::
    :header-rows: 1
@@ -367,7 +381,9 @@ run time:
 
 On Windows, MSVC builds include the AVX2, AVX-512 and NEON implementations too. MSVC does not
 vectorize the portable C++ implementation, so there it is about 4 ns per pixel. The numbers are
-for one core, 8-bit 4:2:0, and vary with the CPU.
+for one core, 8-bit 4:2:0, and vary with the CPU. The interpolation of the chroma rows of 10-bit
+4:2:0 frames makes the conversion up to two times slower.
+
 .. _decoding-selected-frames:
 
 Decoding Selected Frames

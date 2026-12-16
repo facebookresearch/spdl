@@ -34,17 +34,23 @@ __all__ = [
 ]
 
 
-def assert_rgb_close(hyp: NDArray, ref: NDArray) -> None:
-    """Assert that two RGB arrays are the same within 3 per value.
+# The largest difference between SPDL's YUV to RGB kernel and the filter
+# graph (swscale), for 8-bit and for 10-bit frames.
+RGB_ATOL_8BIT = 3
+RGB_ATOL_10BIT = 13
+
+
+def assert_rgb_close(hyp: NDArray, ref: NDArray, atol: int = RGB_ATOL_8BIT) -> None:
+    """Assert that two RGB arrays are the same within ``atol`` per value.
 
     Decoding to RGB24 into a buffer converts YUV to RGB with SPDL's kernel,
     which differs from the filter graph's (swscale) by up to 3 for 8-bit
-    frames.
+    frames, and by up to 13 for 10-bit frames (pass ``RGB_ATOL_10BIT``).
     """
     np.testing.assert_equal(hyp.shape, ref.shape)
     np.testing.assert_equal(hyp.dtype, ref.dtype)
     np.testing.assert_allclose(
-        hyp.astype(np.int32), ref.astype(np.int32), rtol=0, atol=3
+        hyp.astype(np.int32), ref.astype(np.int32), rtol=0, atol=atol
     )
 
 

@@ -16,7 +16,14 @@ from parameterized import parameterized
 from spdl.io import _core, _fuse, _sampling
 from spdl.io.lib import _libspdl
 
-from ..fixture import assert_rgb_close, FFMPEG_CLI, get_sample, SrcInfo
+from ..fixture import (
+    assert_rgb_close,
+    FFMPEG_CLI,
+    get_sample,
+    RGB_ATOL_8BIT,
+    RGB_ATOL_10BIT,
+    SrcInfo,
+)
 
 # name -> (pixel format, codec, extra encoder options)
 _CLIPS: dict[str, tuple[str, str, str]] = {
@@ -73,9 +80,13 @@ def _reference(path: str, filter_desc: str | None, **kwargs: Any) -> Any:
     return spdl.io.convert_frames(frames)
 
 
+def _atol(clip: str) -> int:
+    return RGB_ATOL_10BIT if clip == "10bit" else RGB_ATOL_8BIT
+
+
 class TestDecodeToBuffer(unittest.TestCase):
-    def assert_same(self, buffer: Any, ref: Any) -> None:
-        assert_rgb_close(spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref))
+    def assert_same(self, buffer: Any, ref: Any, atol: int = RGB_ATOL_8BIT) -> None:
+        assert_rgb_close(spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), atol)
         self.assertEqual(buffer.metadata.pts, ref.metadata.pts)
         self.assertEqual(buffer.metadata.time_base, ref.metadata.time_base)
 
@@ -101,7 +112,7 @@ class TestDecodeToBuffer(unittest.TestCase):
                 buffer = _core._decode_packets_to_buffer(
                     spdl.io.demux_video(path), _config(threads), filter_desc
                 )
-                self.assert_same(buffer, ref)
+                self.assert_same(buffer, ref, _atol(clip))
                 frames = spdl.io.decode_packets(
                     spdl.io.demux_video(path),
                     decode_config=_config(threads),
@@ -146,7 +157,7 @@ class TestDecodeToBuffer(unittest.TestCase):
         """`load_video` decodes into the buffer, with the same result."""
         path = _sample("10bit")
         ref = _reference(path, spdl.io.get_video_filter_desc())
-        self.assert_same(spdl.io.load_video(path), ref)
+        self.assert_same(spdl.io.load_video(path), ref, RGB_ATOL_10BIT)
 
     def test_fused(self) -> None:
         """A fused decoding and conversion decodes into the buffer when nothing
@@ -220,7 +231,7 @@ class TestDecodeToBuffer(unittest.TestCase):
                     buffer = _libspdl._decode_frames_at_to_buffer(
                         packets, indices, **kwargs
                     )
-                    self.assert_same(buffer, ref)
+                    self.assert_same(buffer, ref, _atol(clip))
 
     def test_sampled_fused(self) -> None:
         """A fused `sample_decode_video` and batch conversion decodes into the
