@@ -116,15 +116,9 @@ class _FuseCudaTest(unittest.TestCase):
         self.device_config = spdl.io.cuda_config(
             device_index=0, stream=torch.cuda.current_stream(0).cuda_stream
         )
-        for loader in (
-            spdl.io.load_image,
-            spdl.io.load_video,
-            spdl.io.load_image_batch,
-        ):
-            # The loading functions are cached once they are fused themselves.
-            if clear := vars(loader).get("_clear_cache"):
-                clear()
+        _fuse._clear_caches()
         self.addCleanup(_core._del_cached_decoder)
+        self.addCleanup(_fuse._clear_caches)
 
     def _cpu(self, result: Any) -> torch.Tensor:
         tensor = (
@@ -219,6 +213,46 @@ class FuseCudaLoaderTest(_FuseCudaTest):
                     return loader(source, device_config=device_config, **kwargs)
 
                 self._assert_modes(load, src, self.device_config)
+
+    def test_direct_loaders_reuse_program(self) -> None:
+        """Direct CUDA loaders execute once and subsequently reuse native programs."""
+        for loader, src, kwargs in self._loader_cases():
+            with self.subTest(loader=loader.__name__, kwargs=kwargs):
+                _fuse._clear_caches()
+                with _eager():
+                    ref = self._cpu(
+                        loader(src, device_config=self.device_config, **kwargs)
+                    )
+                self._assert_direct_loader(loader, src, kwargs, ref)
+
+    def _assert_direct_loader(
+        self,
+        loader: Callable[..., Any],
+        src: Any,
+        kwargs: dict[str, Any],
+        ref: torch.Tensor,
+    ) -> None:
+        counts = []
+        with (
+            mock.patch.object(_core, "_libspdl_cuda", new=self._cuda_factories()),
+            mock.patch.object(
+                _fuse._Program,
+                "run",
+                autospec=True,
+                side_effect=_ORIGINAL_PROGRAM_RUN,
+            ) as program_run,
+        ):
+            for _ in range(3):
+                with mock.patch.object(
+                    _fuse._LazyGraph, "_execute", autospec=True, side_effect=_EXECUTE
+                ) as execute:
+                    hyp = self._cpu(
+                        loader(src, device_config=self.device_config, **kwargs)
+                    )
+                torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
+                counts.append(execute.call_count)
+        self.assertEqual(counts, [1, 0, 0])
+        self.assertEqual(program_run.call_count, 2)
 
     def test_explicit_transfer(self) -> None:
         """Demux, decode, convert and explicit CUDA transfer remain one native call."""
