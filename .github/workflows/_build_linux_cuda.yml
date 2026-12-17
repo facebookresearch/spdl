@@ -186,7 +186,7 @@ jobs:
           name: "${{ env.ARTIFACT }}"
           path: ~/package
 
-      - uses: conda-incubator/setup-miniconda@v3
+      - uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4.0
         with:
           python-version: ${{ inputs.python-version }}
           channels: conda-forge
@@ -266,7 +266,7 @@ jobs:
           name: "${{ env.ARTIFACT }}"
           path: ~/package
 
-      - uses: conda-incubator/setup-miniconda@v3
+      - uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4.0
         with:
           python-version: ${{ inputs.python-version }}
           channels: conda-forge
@@ -333,7 +333,7 @@ jobs:
           name: "${{ env.ARTIFACT }}"
           path: ~/package
 
-      - uses: conda-incubator/setup-miniconda@v3
+      - uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4.0
         with:
           python-version: ${{ inputs.python-version }}
           channels: conda-forge
