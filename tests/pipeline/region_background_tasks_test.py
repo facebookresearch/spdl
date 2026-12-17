@@ -23,6 +23,7 @@ import tempfile
 import threading
 import time
 import unittest
+import uuid
 from functools import partial
 from typing import Any
 
@@ -61,11 +62,8 @@ def add_one(x: int) -> int:
 
 
 def _write(evidence_dir: str, kind: str, record: dict[str, Any]) -> None:
-    # Subinterpreter workers share the process, so the thread ID tells them apart.
-    path = os.path.join(
-        evidence_dir,
-        f"{kind}-{os.getpid()}-{threading.get_native_id()}-{time.monotonic_ns()}.json",
-    )
+    # Tasks on one event loop can write within one clock tick, so name files by UUID.
+    path = os.path.join(evidence_dir, f"{kind}-{uuid.uuid4().hex}.json")
     with open(f"{path}.tmp", "w") as f:
         f.write(json.dumps({"kind": kind, "pid": os.getpid(), **record}))
     os.replace(f"{path}.tmp", path)
