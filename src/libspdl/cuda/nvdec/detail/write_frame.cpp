@@ -14,7 +14,8 @@
 
 namespace spdl::cuda::detail {
 
-void write_frame(
+namespace {
+void write_p016_frame(
     CUstream stream,
     NvDecOutputFormat format,
     const void* src,
@@ -23,6 +24,34 @@ void write_frame(
     size_t width,
     size_t height,
     const spdl::core::YuvToRgb& yuv_to_rgb) {
+  const auto* s = static_cast<const uint8_t*>(src);
+  auto* d = static_cast<uint8_t*>(dst);
+  const int p = static_cast<int>(pitch), w = static_cast<int>(width),
+            h = static_cast<int>(height);
+  if (format == NvDecOutputFormat::NV12) {
+    p016_to_nv12(stream, s, p, d, w, h);
+    return;
+  }
+  p016_to_planar_rgb(
+      stream, s, p, d, w, h, format == NvDecOutputFormat::BGR, yuv_to_rgb);
+}
+} // namespace
+
+void write_frame(
+    CUstream stream,
+    cudaVideoSurfaceFormat surface,
+    NvDecOutputFormat format,
+    const void* src,
+    size_t pitch,
+    void* dst,
+    size_t width,
+    size_t height,
+    const spdl::core::YuvToRgb& yuv_to_rgb) {
+  if (surface == cudaVideoSurfaceFormat_P016) {
+    write_p016_frame(
+        stream, format, src, pitch, dst, width, height, yuv_to_rgb);
+    return;
+  }
   switch (format) {
     case NvDecOutputFormat::NV12: {
       CUDA_MEMCPY2D cfg{

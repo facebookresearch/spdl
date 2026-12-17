@@ -179,8 +179,11 @@ std::pair<unsigned long, unsigned long> get_max_size(
 size_t estimate_bytes(const CUVIDDECODECREATEINFO& info) {
   const size_t pixels = align16(info.ulMaxWidth) * align16(info.ulMaxHeight);
   const size_t decode_bpp = info.bitDepthMinus8 ? 2 : 1;
+  const size_t output_bpp =
+      info.OutputFormat == cudaVideoSurfaceFormat_P016 ? 2 : 1;
   return pixels * 3 / 2 *
-      (info.ulNumDecodeSurfaces * decode_bpp + info.ulNumOutputSurfaces);
+      (info.ulNumDecodeSurfaces * decode_bpp +
+       info.ulNumOutputSurfaces * output_bpp);
 }
 } // namespace
 

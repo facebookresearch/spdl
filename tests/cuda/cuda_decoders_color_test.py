@@ -67,28 +67,17 @@ CLIPS: dict[str, tuple[str, str, tuple[str, str]]] = {
         "h264_mp4toannexb",
         ("bt601", "tv"),
     ),
-    "hevc_10bit_bt2020": (
-        f"{_src('320x240')} "
-        "-vf scale=out_color_matrix=bt2020:out_range=tv,format=yuv420p10le "
-        "-colorspace bt2020nc -color_primaries bt2020 -color_range tv "
-        "-c:v libx265 -x265-params log-level=error sample.mp4",
-        "hevc_mp4toannexb",
-        ("bt2020", "tv"),
-    ),
 }
 
-# The largest difference from FFmpeg's conversion (rounding). For 10-bit
-# video, NVDEC's 8-bit samples also differ by 1 from FFmpeg's, which the
-# matrix amplifies.
+# The largest difference from FFmpeg's conversion (rounding). 10-bit video is
+# tested in cuda_decoders_10bit_test.py.
 _TOLERANCE = 2
-_TOLERANCE_10BIT = 5
 
 
 def _cpu_rgb(src: SrcInfo, matrix: str, range_: str) -> torch.Tensor:
-    """FFmpeg's RGB, planar ``[N, 3, H, W]``, converted from 8-bit samples
-    like the GPU output (NVDEC outputs 10-bit video as 8-bit NV12).
+    """FFmpeg's RGB, planar ``[N, 3, H, W]``.
 
-    The conversion to 8 bits keeps the matrix and range explicitly: the
+    The conversion to planar 4:2:0 keeps the matrix and range explicitly: the
     filter graph's source is untagged, and from FFmpeg 8, its automatic
     conversion also converts tagged frames to the untagged colorspace."""
     color = f"in_color_matrix={matrix}:in_range={range_}"
@@ -128,20 +117,19 @@ class TestColorConversion(unittest.TestCase):
         cmd, bsf, (matrix, range_) = CLIPS[name]
         src = get_sample(cmd)
         ref = _cpu_rgb(src, matrix, range_)
-        tol = _TOLERANCE_10BIT if "10bit" in name else _TOLERANCE
         cfg = spdl.io.cuda_config(device_index=0)
         with spdl.io.cuda_decoders(cfg) as decoders:
             packets = spdl.io.demux_video(src.path, bsf=bsf)
-            self._assert_close(decoders.decode(packets, pix_fmt="rgb"), ref, tol)
+            self._assert_close(decoders.decode(packets, pix_fmt="rgb"), ref)
             packets = spdl.io.demux_video(src.path, bsf=bsf)
             codec = spdl.io.Demuxer(src.path).video_codec
             chunks = list(decoders._streaming_decode(codec, [packets], pix_fmt="rgb"))
             stream = torch.cat([spdl.io.to_torch(c) for c in chunks])
-            self._assert_close(stream, ref, tol)
+            self._assert_close(stream, ref)
         buffer = spdl.io.decode_packets_nvdec(
             spdl.io.demux_video(src.path), device_config=cfg
         )
-        self._assert_close(buffer, ref, tol)
+        self._assert_close(buffer, ref)
 
     @parameterized.expand(
         [

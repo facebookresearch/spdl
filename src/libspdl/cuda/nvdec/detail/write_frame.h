@@ -12,18 +12,21 @@
 #include <libspdl/cuda/nvdec/types.h>
 
 #include <cuda.h>
+#include <cuviddec.h>
 
 #include <cstddef>
 
 namespace spdl::cuda::detail {
 
-/// Enqueues the copy (NV12) or the color conversion (RGB/BGR) of one decoded
-/// NV12 frame of `width` x `height` pixels at `src` (with `pitch` bytes per
-/// row) into `dst`, on `stream`. The destination layout is `[height*1.5,
-/// width]` for NV12 and `[3, height, width]` for RGB/BGR, which uses
-/// `yuv_to_rgb`.
+/// Enqueues the copy or conversion (NV12) or the color conversion (RGB/BGR)
+/// of one decoded frame of `width` x `height` pixels at `src` (with `pitch`
+/// bytes per row) into `dst`, on `stream`. The frame is an NVDEC output
+/// surface of `surface` format: NV12, or P016 (10-bit 4:2:0, see
+/// `p016_to_planar_rgb`). The destination layout is `[height*1.5, width]` for
+/// NV12 and `[3, height, width]` for RGB/BGR, which uses `yuv_to_rgb`.
 void write_frame(
     CUstream stream,
+    cudaVideoSurfaceFormat surface,
     NvDecOutputFormat format,
     const void* src,
     size_t pitch,

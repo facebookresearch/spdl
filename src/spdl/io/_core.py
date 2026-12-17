@@ -940,6 +940,9 @@ def decode_packets_nvdec(
     .. versionchanged:: 0.10.0
        The RGB conversion follows the video's color tags (``color_matrix``
        and ``color_range``). It used BT.709 limited range for all videos.
+       10-bit 4:2:0 videos are converted from their 10-bit samples, with the
+       chroma interpolated as in SPDL's CPU decoding. They were converted
+       from 8-bit samples, with each chroma sample copied to its 2x2 pixels.
     """
     log_api_usage_once("spdl.io.decode_packets_nvdec")
     packets = _fuse._unwrap_materialized(packets)

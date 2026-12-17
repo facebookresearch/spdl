@@ -34,6 +34,10 @@ cudaVideoSurfaceFormat get_output_surface_format(
 
 const char* get_surface_format_name(cudaVideoSurfaceFormat surface_fmt);
 
+// The output surface formats (a mask of `1 << cudaVideoSurfaceFormat`) that
+// SPDL converts frames from, for streams of `chroma`.
+unsigned int get_supported_surface_formats(cudaVideoChromaFormat chroma);
+
 CUvideodecoder create_decoder(CUVIDDECODECREATEINFO* param);
 
 void reconfigure_decoder(

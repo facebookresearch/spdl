@@ -729,11 +729,12 @@ int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
       fmt->codec, fmt->chroma_format, fmt->bit_depth_luma_minus8);
   check_supported(*fmt, caps);
   auto output_format = get_output_surface_format(fmt, &caps);
-  if (output_format != cudaVideoSurfaceFormat_NV12) {
+  if (!(get_supported_surface_formats(fmt->chroma_format) &
+        (1u << output_format))) {
     throw NvDecUnsupportedStreamError(
         core::detail::format(
-            "Only streams that NVDEC can output as NV12 are supported. "
-            "Found: {} (chroma format {}).",
+            "Only streams that NVDEC can output as NV12 (or P016 for 10-bit "
+            "4:2:0) are supported. Found: {} (chroma format {}).",
             get_surface_format_name(output_format),
             get_chroma_name(fmt->chroma_format)));
   }
@@ -928,6 +929,7 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
     }
     write_frame(
         stream_,
+        di.OutputFormat,
         job_->format,
         reinterpret_cast<void*>(frame),
         pitch,

@@ -304,11 +304,14 @@ class CudaDecoders:
             pix_fmt: Pixel format of the output.
 
                 - ``"nv12"``: ``uint8`` ``[num_frames, height * 3 // 2, width]``.
-                  10/12-bit 4:2:0 streams are converted to 8 bits.
+                  The samples of 10-bit 4:2:0 streams are rounded to 8 bits.
+                  NVDEC converts 12-bit streams to 8 bits.
                 - ``"rgb"``, ``"bgr"``: planar ``uint8``
                   ``[num_frames, 3, height, width]``, converted directly from
                   the decoder output with ``color_matrix`` and
-                  ``color_range``.
+                  ``color_range``. 10-bit 4:2:0 streams are converted from
+                  their 10-bit samples, with the chroma interpolated as in
+                  SPDL's CPU decoding, so the output is the same as the CPU's.
 
                 The format is chosen per clip; the decoders are shared by all
                 formats.

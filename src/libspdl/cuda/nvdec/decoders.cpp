@@ -19,6 +19,7 @@
 #include "libspdl/cuda/detail/event.h"
 #include "libspdl/cuda/detail/utils.h"
 #include "libspdl/cuda/nvdec/detail/codec.h"
+#include "libspdl/cuda/nvdec/detail/create_info.h"
 #include "libspdl/cuda/nvdec/detail/decoder_pool.h"
 #include "libspdl/cuda/nvdec/detail/job.h"
 #include "libspdl/cuda/nvdec/detail/lane.h"
@@ -727,7 +728,7 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
     return caps.bIsSupported && w >= caps.nMinWidth && w <= caps.nMaxWidth &&
         h >= caps.nMinHeight && h <= caps.nMaxHeight &&
         ((w + 15) >> 4) * ((h + 15) >> 4) <= caps.nMaxMBCount &&
-        (caps.nOutputFormatMask & (1 << cudaVideoSurfaceFormat_NV12));
+        (caps.nOutputFormatMask & get_supported_surface_formats(fmt->first));
   }
 
   spdl::core::DecodersStats stats() {

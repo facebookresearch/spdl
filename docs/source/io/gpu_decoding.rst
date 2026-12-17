@@ -189,11 +189,22 @@ range as arguments, BT.709 limited range by default.
 Only the matrix and the range are applied. HDR transfer functions (PQ, HLG) are not applied, and there is
 no tone mapping.
 
+10-bit 4:2:0 videos (for example HEVC Main 10) are decoded into 10-bit frames (P016), and the conversion
+uses the 10-bit samples. The chroma is interpolated as in SPDL's CPU decoding: each row takes a bicubic
+interpolation of the chroma rows, and a chroma sample applies to its two pixels of a row. So the GPU output
+is the same as the CPU output. Videos of other bit depths, and NV12 buffers converted with
+:py:func:`~spdl.io.nv12_to_rgb`, use 8-bit samples, and each chroma sample applies to its 2x2 pixels, as in
+SPDL's CPU decoding of 8-bit video.
+
 .. note::
 
    Before version 0.10.0, the GPU conversion always used BT.709 limited range, with chroma scaled slightly
    too much. The RGB output of BT.601, untagged and full-range videos changed, and that of BT.709 videos
    changed slightly in saturated colors.
+
+   Before version 0.10.0, the GPU converted 10-bit video from 8-bit samples (NVDEC's conversion), and
+   copied each chroma sample to its 2x2 pixels. The RGB output of 10-bit video changed at chroma edges, by up
+   to about 90 levels.
 
 Hardware-Accelerated Resize and Crop
 -------------------------------------

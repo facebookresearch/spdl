@@ -161,10 +161,15 @@ cudaVideoSurfaceFormat get_output_surface_format(
     CUVIDDECODECAPS* decode_caps) {
   cudaVideoSurfaceFormat surface_format = [&]() {
     switch (video_fmt->chroma_format) {
-      case cudaVideoChromaFormat_Monochrome:
       case cudaVideoChromaFormat_420:
-        // The output buffers are 8-bit NV12. For high bit depth streams,
-        // NVDEC converts the frames to 8 bits when it supports NV12 output.
+        // 10-bit samples stay 10-bit, so that the conversion to RGB is
+        // exact. For other high bit depths, NVDEC converts the frames to 8
+        // bits when it supports NV12 output.
+        if (video_fmt->bit_depth_luma_minus8 == 2) {
+          return cudaVideoSurfaceFormat_P016;
+        }
+        return cudaVideoSurfaceFormat_NV12;
+      case cudaVideoChromaFormat_Monochrome:
         return cudaVideoSurfaceFormat_NV12;
       case cudaVideoChromaFormat_444:
         return video_fmt->bit_depth_luma_minus8
@@ -201,6 +206,14 @@ cudaVideoSurfaceFormat get_output_surface_format(
     return cudaVideoSurfaceFormat_YUV444_16Bit;
   }
   SPDL_FAIL("No supported output format found.");
+}
+
+unsigned int get_supported_surface_formats(cudaVideoChromaFormat chroma) {
+  constexpr unsigned int nv12 = 1u << cudaVideoSurfaceFormat_NV12;
+  if (chroma == cudaVideoChromaFormat_420) {
+    return nv12 | (1u << cudaVideoSurfaceFormat_P016);
+  }
+  return nv12;
 }
 
 const char* get_surface_format_name(cudaVideoSurfaceFormat s) {
