@@ -37,6 +37,7 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavutil/mathematics.h>
 #include <libavutil/rational.h>
 }
 namespace spdl::core {
@@ -748,36 +749,64 @@ std::vector<Tick> get_ticks(
   return ret;
 }
 
+void check_frame_rate(Rational rate) {
+  if (rate.num <= 0 || rate.den <= 0) {
+    throw std::invalid_argument(
+        detail::format(
+            "`frame_rate` must be positive. Found {}/{}.", rate.num, rate.den));
+  }
+}
+
 // The ticks at `rate` from the first frame to the end of the last one, each
-// with the frame displayed at its time (as `TimestampSampling`).
+// with the frame displayed at its time (as `TimestampSampling`). The tick
+// times are compared with the frame times in integers of the time base, so
+// that a tick at the start of a frame, or at the end of the last frame, is
+// not moved by floating-point rounding.
 std::vector<Tick> get_displayed_ticks(
     const VideoPackets& packets,
     const std::vector<WindowFrame>& frames,
     Rational rate) {
-  std::vector<double> times;
-  times.reserve(frames.size());
-  for (const auto& frame : frames) {
-    times.push_back(to_double(to_rational(frame.pts, packets.time_base)));
-  }
-  if (times.empty()) {
+  check_frame_rate(rate);
+  if (frames.empty()) {
     return {};
   }
   const auto& last = frames.back();
-  double end = times.back();
+  int64_t end = last.pts;
   if (last.duration > 0) {
-    end += to_double(to_rational(last.duration, packets.time_base));
-  } else if (times.size() > 1) {
-    end += times.back() - times[times.size() - 2];
+    end += last.duration;
+  } else if (frames.size() > 1) {
+    end += last.pts - frames[frames.size() - 2].pts;
   }
-  const double interval = to_double(Rational{rate.den, rate.num});
+  const auto& tb = packets.time_base;
+  if (tb.num <= 0 || tb.den <= 0) {
+    SPDL_FAIL(
+        detail::format("The time base is invalid: {}/{}.", tb.num, tb.den));
+  }
+  const auto first = frames.front().pts;
+  const double first_time = to_double(to_rational(first, tb));
+  // The tick `k` is `k * num / den` after the first frame, in the time base.
+  const int64_t num = int64_t{rate.den} * tb.den;
+  const int64_t den = int64_t{rate.num} * tb.num;
+  // The first tick at or after `end` (the first tick if `end` is not after
+  // the first frame).
+  const int64_t last_k =
+      end > first ? av_rescale_rnd(end - first, den, num, AV_ROUND_UP) : 0;
   std::vector<Tick> ret;
-  for (int64_t k = 0;; ++k) {
-    const double t = times.front() + static_cast<double>(k) * interval;
-    if (t >= end && k > 0) {
+  for (int64_t k = 0; k <= last_k; ++k) {
+    // Rounded down: a frame is at or before the tick if it is at or before
+    // this pts, and the tick is at or after `end` if this pts is.
+    const int64_t pts = first + av_rescale_rnd(k, num, den, AV_ROUND_DOWN);
+    if (pts >= end && k > 0) {
       break;
     }
-    const auto it = std::upper_bound(times.begin(), times.end(), t);
-    ret.push_back({static_cast<size_t>(it - times.begin()) - 1, t});
+    const auto it = std::upper_bound(
+        frames.begin(),
+        frames.end(),
+        pts,
+        [](int64_t v, const WindowFrame& frame) { return v < frame.pts; });
+    ret.push_back(
+        {static_cast<size_t>(it - frames.begin()) - 1,
+         first_time + static_cast<double>(k) * rate.den / rate.num});
   }
   return ret;
 }
@@ -805,13 +834,7 @@ std::vector<Tick> get_timeline(
   std::vector<Tick> ticks;
   if (timeline.frame_rate) {
     const auto& rate = *timeline.frame_rate;
-    if (rate.num <= 0 || rate.den <= 0) {
-      throw std::invalid_argument(
-          detail::format(
-              "`frame_rate` must be positive. Found {}/{}.",
-              rate.num,
-              rate.den));
-    }
+    check_frame_rate(rate);
     ticks =
         timeline.frame_selection == SamplingTimeline::FrameSelection::Nearest
         ? get_ticks(packets, frames, rate)

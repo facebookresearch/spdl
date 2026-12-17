@@ -22,6 +22,8 @@ no frame on the timeline.
 - ``frame_selection``: the frame of each tick (only with ``frame_rate``):
   ``"displayed"`` (default), the frame displayed at the tick's time, or
   ``"nearest"``, the frame that FFmpeg's ``fps`` filter outputs at the tick.
+  ``"displayed"`` has the ticks before the end of the last frame, and the
+  ``fps`` filter rounds this end to the nearest tick.
 - ``start``, ``end``: keep the frames (or ticks) whose time is at or after
   ``start`` and before ``end`` (seconds; ``None``: no limit).
 """
@@ -133,7 +135,13 @@ class AllFrames(_Timeline):
             (frames at 0.0, 0.1, 0.2, ... seconds) and ``frame_rate=4``
             (ticks at 0, 0.25 and 0.5 seconds), ``"displayed"`` selects the
             frames at 0.0, 0.2 and 0.5 seconds, and ``"nearest"`` the frames
-            at 0.1, 0.3 and 0.6 seconds.
+            at 0.1, 0.3 and 0.6 seconds. With ``"displayed"``, the ticks
+            are the ticks before the end of the last frame (its presentation
+            time plus its duration). The ``fps`` filter rounds this end to
+            the nearest tick, so ``"nearest"`` can have one tick less. For
+            example, for 150 frames of 1001/15000 seconds (10.01 seconds) and
+            ``frame_rate=15``, ``"displayed"`` has 151 ticks (the tick at
+            10.0 seconds shows the last frame), and ``"nearest"`` has 150.
         start: *Optional:* Keep the frames (or ticks) at or after this time
             (seconds).
         end: *Optional:* Keep the frames (or ticks) before this time
@@ -185,7 +193,13 @@ class IndexSampling(_Timeline):
             (frames at 0.0, 0.1, 0.2, ... seconds) and ``frame_rate=4``
             (ticks at 0, 0.25 and 0.5 seconds), ``"displayed"`` selects the
             frames at 0.0, 0.2 and 0.5 seconds, and ``"nearest"`` the frames
-            at 0.1, 0.3 and 0.6 seconds.
+            at 0.1, 0.3 and 0.6 seconds. With ``"displayed"``, the ticks
+            are the ticks before the end of the last frame (its presentation
+            time plus its duration). The ``fps`` filter rounds this end to
+            the nearest tick, so ``"nearest"`` can have one tick less. For
+            example, for 150 frames of 1001/15000 seconds (10.01 seconds) and
+            ``frame_rate=15``, ``"displayed"`` has 151 ticks (the tick at
+            10.0 seconds shows the last frame), and ``"nearest"`` has 150.
         start: *Optional:* Keep the frames (or ticks) at or after this time
             (seconds).
         end: *Optional:* Keep the frames (or ticks) before this time
@@ -256,7 +270,13 @@ class TimestampSampling(_Timeline):
             (frames at 0.0, 0.1, 0.2, ... seconds) and ``frame_rate=4``
             (ticks at 0, 0.25 and 0.5 seconds), ``"displayed"`` selects the
             frames at 0.0, 0.2 and 0.5 seconds, and ``"nearest"`` the frames
-            at 0.1, 0.3 and 0.6 seconds.
+            at 0.1, 0.3 and 0.6 seconds. With ``"displayed"``, the ticks
+            are the ticks before the end of the last frame (its presentation
+            time plus its duration). The ``fps`` filter rounds this end to
+            the nearest tick, so ``"nearest"`` can have one tick less. For
+            example, for 150 frames of 1001/15000 seconds (10.01 seconds) and
+            ``frame_rate=15``, ``"displayed"`` has 151 ticks (the tick at
+            10.0 seconds shows the last frame), and ``"nearest"`` has 150.
         start: *Optional:* Keep the frames (or ticks) at or after this time
             (seconds).
         end: *Optional:* Keep the frames (or ticks) before this time
@@ -344,7 +364,13 @@ class ClipSampling(_Timeline):
             (frames at 0.0, 0.1, 0.2, ... seconds) and ``frame_rate=4``
             (ticks at 0, 0.25 and 0.5 seconds), ``"displayed"`` selects the
             frames at 0.0, 0.2 and 0.5 seconds, and ``"nearest"`` the frames
-            at 0.1, 0.3 and 0.6 seconds.
+            at 0.1, 0.3 and 0.6 seconds. With ``"displayed"``, the ticks
+            are the ticks before the end of the last frame (its presentation
+            time plus its duration). The ``fps`` filter rounds this end to
+            the nearest tick, so ``"nearest"`` can have one tick less. For
+            example, for 150 frames of 1001/15000 seconds (10.01 seconds) and
+            ``frame_rate=15``, ``"displayed"`` has 151 ticks (the tick at
+            10.0 seconds shows the last frame), and ``"nearest"`` has 150.
         start: *Optional:* Keep the frames (or ticks) at or after this time
             (seconds).
         end: *Optional:* Keep the frames (or ticks) before this time

@@ -548,3 +548,71 @@ class TestFrameRateMatchesFpsFilter(unittest.TestCase):
                         filter_desc="format=pix_fmts=rgb24",
                     )
                     np.testing.assert_array_equal(_frames(frames), _frames(full)[keep])
+
+
+class TestFrameRateTickCount(unittest.TestCase):
+    """The number of ticks of `frame_rate` and their frames, on a clip of 32
+    frames at 30 fps (frame `i` is displayed in [i / 30, (i + 1) / 30) seconds,
+    so the video is displayed in [0, 16 / 15) seconds). The MP4 time base
+    (1/15360 seconds) makes many tick times inexact as floating-point numbers.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.src = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size=64x48:rate=30 "
+            "-frames:v 32 -c:v libx264 -bf 0 -pix_fmt yuv420p sample.mp4"
+        )
+
+    def _resolve(self, config: spdl.io.AllFrames) -> list[int]:
+        return _sampling._resolve_sampling(spdl.io.demux_video(self.src.path), config)
+
+    def test_displayed(self) -> None:
+        """A tick at time `t` gives the frame displayed at `t`. The ticks are
+        in [start, end), or in [0, 16 / 15) without `start` and `end`."""
+        for rate, start, end, ticks in [
+            # A tick at the start of each frame.
+            (30, None, None, range(32)),
+            # 16 ticks; the tick at 16 / 15 seconds is at the end of the video.
+            (15, None, None, range(16)),
+            # 7 * 16 / 15 = 7.47, so 8 ticks.
+            (7, None, None, range(8)),
+            (24, None, None, range(26)),
+            # The ticks at 3 / 15 to 11 / 15 seconds.
+            (15, 0.2, 0.8, range(3, 12)),
+            (30, 0.5, None, range(15, 32)),
+        ]:
+            with self.subTest(rate=rate, start=start, end=end):
+                config = spdl.io.AllFrames(frame_rate=rate, start=start, end=end)
+                self.assertEqual(self._resolve(config), [k * 30 // rate for k in ticks])
+
+    def test_ticks_at_frame_starts(self) -> None:
+        """At 15 fps on 30 fps frames with the time base 1/15360 seconds, each
+        tick `k` is at the start of frame `2 * k` (`k * 1024` in the time
+        base). In floating point, `k / 15` is below the frame time for some
+        `k` (for example 23, 31 and 46), but the tick gives frame `2 * k`."""
+        src = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size=64x48:rate=30 "
+            "-frames:v 96 -c:v libx264 -bf 0 -pix_fmt yuv420p sample.mp4"
+        )
+        frames = _sampling._resolve_sampling(
+            spdl.io.demux_video(src.path), spdl.io.AllFrames(frame_rate=15)
+        )
+        self.assertEqual(frames, [2 * k for k in range(48)])
+
+    def test_nearest(self) -> None:
+        """The ticks of the `fps` filter of the same FFmpeg, which rounds the
+        end of the video (16 / 15 seconds) to a tick (FFmpeg 5.1 gives one
+        tick less than other versions at 24 and 30 fps), and `start` and `end`
+        keep the ticks in [start, end)."""
+        for rate in (30, 15, 7, 24):
+            with self.subTest(rate=rate):
+                frames = spdl.io.decode_packets(
+                    spdl.io.demux_video(self.src.path), filter_desc=f"fps={rate}"
+                )
+                config = spdl.io.AllFrames(frame_rate=rate, frame_selection="nearest")
+                self.assertEqual(len(self._resolve(config)), len(frames))
+        config = spdl.io.AllFrames(
+            frame_rate=15, frame_selection="nearest", start=0.2, end=0.8
+        )
+        self.assertEqual(len(self._resolve(config)), 9)
