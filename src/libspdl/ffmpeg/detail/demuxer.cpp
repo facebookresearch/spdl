@@ -29,6 +29,19 @@
 namespace spdl::core::detail {
 namespace {
 
+// Seek to the last key frame at or before the timestamp.
+// If the timestamp is before the start of the stream, the generic seek of
+// FFmpeg (for example, for MP3) finds no key frame and fails.
+// In this case, seek to the first key frame.
+int seek_backward(AVFormatContext* fmt_ctx, int stream_index, int64_t ts) {
+  int ret = av_seek_frame(fmt_ctx, stream_index, ts, AVSEEK_FLAG_BACKWARD);
+  auto start = fmt_ctx->streams[stream_index]->start_time;
+  if (ret < 0 && start != AV_NOPTS_VALUE && ts < start) {
+    ret = av_seek_frame(fmt_ctx, stream_index, ts, 0);
+  }
+  return ret;
+}
+
 // `SPDL_SKIP_H264_PROBE=0` turns off `fill_stream_info_without_decoding`,
 // so every input takes the stream-info probe. The value is read once.
 bool probe_skip_enabled() {
@@ -234,7 +247,7 @@ Generator<AVPacketPtr> DemuxerImpl::demux(
     {
       TRACE_EVENT("demuxing", "av_seek_frame");
       CHECK_AVERROR(
-          av_seek_frame(fmt_ctx_, stream_index, t - 1, AVSEEK_FLAG_BACKWARD),
+          seek_backward(fmt_ctx_, stream_index, t - 1),
           "Failed to seek to the timestamp {} ({}/{}) [sec]",
           start,
           seek_time->num,
@@ -285,11 +298,7 @@ Generator<AVPacketPtr> DemuxerImpl::demux(
         {
           TRACE_EVENT("demuxing", "av_seek_frame (retry)");
           CHECK_AVERROR(
-              av_seek_frame(
-                  fmt_ctx_,
-                  stream_index,
-                  dts_seek_target,
-                  AVSEEK_FLAG_BACKWARD),
+              seek_backward(fmt_ctx_, stream_index, dts_seek_target),
               "Failed to seek to DTS-based timestamp {} [{}/{}]",
               dts_seek_target,
               tb.den,
