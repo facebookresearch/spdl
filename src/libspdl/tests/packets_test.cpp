@@ -24,8 +24,11 @@ extern "C" {
 #include <limits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 namespace spdl::core {
 namespace {
@@ -392,6 +395,36 @@ TEST(PacketsTest, CopyFailureReleasesPreviouslyClonedPackets) {
   EXPECT_THROW((void)PacketSeries{source}, std::runtime_error);
 
   EXPECT_EQ(av_buffer_get_ref_count(first_buffer), 1);
+}
+
+TEST(SamplingTest, DisplayedFrameRateMustBePositive) {
+  // Three frames, each 1/25 seconds long.
+  VideoPackets packets("memory://video", 0, Rational{1, 25});
+  for (int64_t pts = 0; pts < 3; ++pts) {
+    auto* packet = make_key_packet(pts);
+    packet->duration = 1;
+    detail::push_packet(packets.pkts, packet);
+  }
+  const auto all_at = [](int num, int den) {
+    return make_sampling_spec(
+        "all",
+        {},
+        {},
+        std::nullopt,
+        std::tuple{num, den},
+        "displayed",
+        std::nullopt,
+        std::nullopt);
+  };
+
+  const std::vector<size_t> expected{0, 0, 1, 1, 2, 2};
+  EXPECT_EQ(resolve_sampling(packets, all_at(50, 1)), expected);
+  for (const auto& [num, den] :
+       {std::pair{0, 1}, std::pair{-15, 1}, std::pair{15, 0}}) {
+    EXPECT_THROW(
+        resolve_sampling(packets, all_at(num, den)), std::invalid_argument)
+        << num << "/" << den;
+  }
 }
 
 } // namespace
