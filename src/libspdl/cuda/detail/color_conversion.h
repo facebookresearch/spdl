@@ -72,4 +72,35 @@ void p016_to_nv12(
     int width,
     int height);
 
+// Converts one frame of planar 4:4:4 YUV in an NVDEC YUV444 surface (three
+// planes of `height` rows of `src_pitch` bytes) into planar RGB (or BGR) of
+// `[3, height, width]`. With `high_depth` (a YUV444_16Bit surface), the
+// samples are 16 bits with the value in the most significant bits, and the
+// conversion uses their 10 most significant bits. The conversion uses the
+// fixed-point arithmetic of `core::detail::YuvToRgbCoefficients`, so the
+// result is the same as the CPU's.
+void yuv444_to_planar_rgb(
+    CUstream stream,
+    const uint8_t* src,
+    int src_pitch,
+    bool high_depth,
+    uint8_t* dst,
+    int width,
+    int height,
+    bool bgr,
+    const core::YuvToRgb& coefficients);
+
+// Converts one frame in a 4:4:4 surface (see `yuv444_to_planar_rgb`) into
+// NV12 of `[height * 3 / 2, width]`: the luma samples, and each chroma sample
+// the mean of a 2x2 block, rounded to 8 bits. The width and the height must be
+// even.
+void yuv444_to_nv12(
+    CUstream stream,
+    const uint8_t* src,
+    int src_pitch,
+    bool high_depth,
+    uint8_t* dst,
+    int width,
+    int height);
+
 } // namespace spdl::cuda::detail

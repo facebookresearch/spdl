@@ -35,6 +35,36 @@ void write_p016_frame(
   p016_to_planar_rgb(
       stream, s, p, d, w, h, format == NvDecOutputFormat::BGR, yuv_to_rgb);
 }
+
+void write_yuv444_frame(
+    CUstream stream,
+    bool high_depth,
+    NvDecOutputFormat format,
+    const void* src,
+    size_t pitch,
+    void* dst,
+    size_t width,
+    size_t height,
+    const spdl::core::YuvToRgb& yuv_to_rgb) {
+  const auto* s = static_cast<const uint8_t*>(src);
+  auto* d = static_cast<uint8_t*>(dst);
+  const int p = static_cast<int>(pitch), w = static_cast<int>(width),
+            h = static_cast<int>(height);
+  if (format == NvDecOutputFormat::NV12) {
+    yuv444_to_nv12(stream, s, p, high_depth, d, w, h);
+    return;
+  }
+  yuv444_to_planar_rgb(
+      stream,
+      s,
+      p,
+      high_depth,
+      d,
+      w,
+      h,
+      format == NvDecOutputFormat::BGR,
+      yuv_to_rgb);
+}
 } // namespace
 
 void write_frame(
@@ -50,6 +80,20 @@ void write_frame(
   if (surface == cudaVideoSurfaceFormat_P016) {
     write_p016_frame(
         stream, format, src, pitch, dst, width, height, yuv_to_rgb);
+    return;
+  }
+  if (surface == cudaVideoSurfaceFormat_YUV444 ||
+      surface == cudaVideoSurfaceFormat_YUV444_16Bit) {
+    write_yuv444_frame(
+        stream,
+        surface == cudaVideoSurfaceFormat_YUV444_16Bit,
+        format,
+        src,
+        pitch,
+        dst,
+        width,
+        height,
+        yuv_to_rgb);
     return;
   }
   switch (format) {

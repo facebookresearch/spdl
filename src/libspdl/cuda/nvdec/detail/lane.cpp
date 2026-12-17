@@ -733,8 +733,8 @@ int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
         (1u << output_format))) {
     throw NvDecUnsupportedStreamError(
         core::detail::format(
-            "Only streams that NVDEC can output as NV12 (or P016 for 10-bit "
-            "4:2:0) are supported. Found: {} (chroma format {}).",
+            "Only streams that NVDEC can output as NV12, P016 (10-bit 4:2:0) "
+            "or YUV444 (4:4:4) are supported. Found: {} (chroma format {}).",
             get_surface_format_name(output_format),
             get_chroma_name(fmt->chroma_format)));
   }

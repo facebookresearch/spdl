@@ -313,6 +313,9 @@ class CudaDecoders:
                   their 10-bit samples, with the chroma interpolated as in
                   SPDL's CPU decoding, so the output is the same as the CPU's.
 
+                4:4:4 streams keep the full chroma in RGB and BGR. In NV12,
+                each chroma sample is the mean of a 2x2 block.
+
                 The format is chosen per clip; the decoders are shared by all
                 formats.
             crop_left, crop_top, crop_right, crop_bottom: Pixels removed from

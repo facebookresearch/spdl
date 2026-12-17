@@ -119,7 +119,7 @@ constexpr int kMax10 = 1023;
 
 // The 10-bit sample `i` of a P016 row (the value is in the 10 most
 // significant bits).
-__device__ inline int p016_sample(const uint8_t* row, int i) {
+__device__ inline int p016_sample(const uint8_t* row, size_t i) {
   return reinterpret_cast<const uint16_t*>(row)[i] >> 6;
 }
 
@@ -235,6 +235,91 @@ __global__ static void p016_to_nv12_kernel(
     out[1] = to8(p016_sample(in, x + 1));
   }
 }
+
+////////////////////////////////////////////////////////////////////////////////
+// Planar 4:4:4 (8 or 16 bits)
+////////////////////////////////////////////////////////////////////////////////
+// The sample `i` of a 4:4:4 row: 8 bits, or 10 bits from a 16-bit sample with
+// the value in its most significant bits.
+__device__ inline int yuv444_sample(const uint8_t* row, size_t i, uint8_t) {
+  return row[i];
+}
+
+__device__ inline int yuv444_sample(const uint8_t* row, size_t i, uint16_t) {
+  return p016_sample(row, i);
+}
+
+// The bits of the samples that `yuv444_sample` returns.
+template <typename T>
+constexpr int kSampleBits = sizeof(T) == 1 ? 8 : 10;
+
+// One thread per pixel. The three planes are `height` rows of `src_pitch`
+// bytes, one after another.
+template <typename T, class COLOR24>
+__global__ static void yuv444_to_planar_rgb24(
+    const uint8_t* src,
+    int src_pitch,
+    uint8_t* dst,
+    int width,
+    int height,
+    core::detail::YuvToRgbCoefficients coefficients) {
+  const auto x = threadIdx.x + blockIdx.x * blockDim.x;
+  const auto y = threadIdx.y + blockIdx.y * blockDim.y;
+  if (x >= static_cast<unsigned int>(width) ||
+      y >= static_cast<unsigned int>(height)) {
+    return;
+  }
+  const size_t plane = static_cast<size_t>(src_pitch) * height;
+  const uint8_t* row = src + static_cast<size_t>(y) * src_pitch;
+  const auto sample = [&](int p) {
+    return yuv444_sample(row + p * plane, x, T{});
+  };
+  const auto rgb = fixed_yuv_to_rgb_pixel<COLOR24, kSampleBits<T>>(
+      sample(0), sample(1), sample(2), coefficients);
+  const size_t out_plane = static_cast<size_t>(width) * height;
+  uint8_t* out = dst + static_cast<size_t>(y) * width + x;
+  for (int i = 0; i < 3; ++i) {
+    out[i * out_plane] = rgb.v[i];
+  }
+}
+
+// One thread per 2x2 block: the luma samples, and the mean of the four
+// chroma samples of each plane, rounded to 8 bits.
+template <typename T>
+__global__ static void yuv444_to_nv12_kernel(
+    const uint8_t* src,
+    int src_pitch,
+    uint8_t* dst,
+    int width,
+    int height) {
+  const int x = (threadIdx.x + blockIdx.x * blockDim.x) * 2;
+  const int y = (threadIdx.y + blockIdx.y * blockDim.y) * 2;
+  if (x + 1 >= width || y + 1 >= height) {
+    return;
+  }
+  constexpr int kExtra = kSampleBits<T> - 8;
+  // The sum of `1 << log2_n` samples, rounded to 8 bits.
+  const auto to8 = [](int sum, int log2_n) {
+    const int shift = kExtra + log2_n;
+    const int v = shift ? (sum + (1 << (shift - 1))) >> shift : sum;
+    return static_cast<uint8_t>(v > 255 ? 255 : v);
+  };
+  const size_t plane = static_cast<size_t>(src_pitch) * height;
+  const auto at = [&](int p, int dy, int dx) {
+    const uint8_t* row =
+        src + p * plane + static_cast<size_t>(y + dy) * src_pitch;
+    return yuv444_sample(row, x + dx, T{});
+  };
+  for (int dy = 0; dy < 2; ++dy) {
+    uint8_t* out = dst + static_cast<size_t>(y + dy) * width + x;
+    out[0] = to8(at(0, dy, 0), 0);
+    out[1] = to8(at(0, dy, 1), 0);
+  }
+  uint8_t* uv = dst + static_cast<size_t>(height + y / 2) * width + x;
+  for (int p = 1; p < 3; ++p) {
+    uv[p - 1] = to8(at(p, 0, 0) + at(p, 0, 1) + at(p, 1, 0) + at(p, 1, 1), 2);
+  }
+}
 } // namespace
 
 void nv12_to_planar_rgb(
@@ -314,5 +399,56 @@ void p016_to_nv12(
   p016_to_nv12_kernel<<<dimGrid, dimBlock, 0, stream>>>(
       src, src_pitch, dst, width, height);
   CHECK_CUDA(cudaPeekAtLastError(), "Failed to launch kernel p016_to_nv12");
+}
+
+void yuv444_to_planar_rgb(
+    CUstream stream,
+    const uint8_t* src,
+    int src_pitch,
+    bool high_depth,
+    uint8_t* dst,
+    int width,
+    int height,
+    bool bgr,
+    const core::YuvToRgb& coefficients) {
+  const auto c = core::detail::make_yuv_to_rgb_coefficients(
+      coefficients, high_depth ? 10 : 8);
+  const auto dimGrid = dim3((width + 31) / 32, (height + 7) / 8);
+  const auto dimBlock = dim3(32, 8);
+  TRACE_EVENT("nvdec", "yuv444_to_planar_rgb");
+  const auto launch = [&](auto kernel) {
+    kernel<<<dimGrid, dimBlock, 0, stream>>>(
+        src, src_pitch, dst, width, height, c);
+  };
+  if (high_depth) {
+    bgr ? launch(yuv444_to_planar_rgb24<uint16_t, BGR24>)
+        : launch(yuv444_to_planar_rgb24<uint16_t, RGB24>);
+  } else {
+    bgr ? launch(yuv444_to_planar_rgb24<uint8_t, BGR24>)
+        : launch(yuv444_to_planar_rgb24<uint8_t, RGB24>);
+  }
+  CHECK_CUDA(
+      cudaPeekAtLastError(), "Failed to launch kernel yuv444_to_planar_rgb");
+}
+
+void yuv444_to_nv12(
+    CUstream stream,
+    const uint8_t* src,
+    int src_pitch,
+    bool high_depth,
+    uint8_t* dst,
+    int width,
+    int height) {
+  const auto dimGrid = dim3((width + 63) / 64, (height + 15) / 16);
+  const auto dimBlock = dim3(32, 8);
+  TRACE_EVENT("nvdec", "yuv444_to_nv12");
+  if (high_depth) {
+    yuv444_to_nv12_kernel<uint16_t>
+        <<<dimGrid, dimBlock, 0, stream>>>(src, src_pitch, dst, width, height);
+  } else {
+    yuv444_to_nv12_kernel<uint8_t>
+        <<<dimGrid, dimBlock, 0, stream>>>(src, src_pitch, dst, width, height);
+  }
+  CHECK_CUDA(cudaPeekAtLastError(), "Failed to launch kernel yuv444_to_nv12");
 }
 } // namespace spdl::cuda::detail

@@ -712,7 +712,7 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
       return false;
     }
     auto fmt = parse_pix_fmt(codec.get_pix_fmt());
-    if (!fmt || fmt->first == cudaVideoChromaFormat_444) {
+    if (!fmt) {
       return false;
     }
     CUVIDDECODECAPS caps;

@@ -166,6 +166,29 @@ Use :py:class:`~spdl.io.CudaDecoders` directly to decode many clips:
 
 The design behind these characteristics is described in :doc:`../notes/gpu_video_decoding`.
 
+Supported Chroma Formats
+------------------------
+
+NVDEC decodes the codecs, chroma formats and bit depths that the GPU supports (see
+`NVIDIA's decoder support matrix <https://developer.nvidia.com/video-encode-and-decode-gpu-support-matrix-new>`_).
+SPDL outputs the decoded frames of these streams:
+
+- 4:2:0 at 8, 10 and 12 bits, and monochrome.
+- 4:4:4 at 8, 10 and 12 bits (for example HEVC Format Range Extensions). The frames keep the full chroma
+  in RGB and BGR output. NV12 output takes the mean of each 2x2 block of chroma samples.
+
+Streams that the GPU does not decode, or does not output in these formats, raise
+:py:class:`~spdl.io.NvDecUnsupportedStreamError`, and
+:py:meth:`~spdl.io.CudaDecoders.supports` returns ``False`` for them, so that they
+can be decoded on the CPU instead. Current GPUs (for example A100, H100 and GB300) do not decode H.264 4:4:4.
+
+Like NV12, the output of 4:4:4 streams has an even size: an odd width or height is cropped by one column
+or row (see ``odd_size``).
+
+.. note::
+
+   Before version 0.10.0, 4:4:4 streams raised :py:class:`~spdl.io.NvDecUnsupportedStreamError`.
+
 Color Conversion
 ----------------
 

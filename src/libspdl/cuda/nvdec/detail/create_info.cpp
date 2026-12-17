@@ -210,10 +210,15 @@ cudaVideoSurfaceFormat get_output_surface_format(
 
 unsigned int get_supported_surface_formats(cudaVideoChromaFormat chroma) {
   constexpr unsigned int nv12 = 1u << cudaVideoSurfaceFormat_NV12;
-  if (chroma == cudaVideoChromaFormat_420) {
-    return nv12 | (1u << cudaVideoSurfaceFormat_P016);
+  switch (chroma) {
+    case cudaVideoChromaFormat_420:
+      return nv12 | (1u << cudaVideoSurfaceFormat_P016);
+    case cudaVideoChromaFormat_444:
+      return (1u << cudaVideoSurfaceFormat_YUV444) |
+          (1u << cudaVideoSurfaceFormat_YUV444_16Bit);
+    default:
+      return nv12;
   }
-  return nv12;
 }
 
 const char* get_surface_format_name(cudaVideoSurfaceFormat s) {

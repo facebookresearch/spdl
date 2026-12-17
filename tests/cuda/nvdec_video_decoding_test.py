@@ -834,10 +834,11 @@ class TestNvdecDecoderReuse(unittest.TestCase):
 
     def test_decoding_error_keeps_decoder_usable(self) -> None:
         """After a stream fails to decode, the cached decoder decodes the next ones correctly."""
-        # 4:4:4 is not decoded into NV12, so decoding it fails inside the parser.
+        # NVDEC does not decode H.264 4:4:4, so decoding it fails inside the
+        # parser.
         bad = get_sample(
             f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc,format=yuv444p "
-            "-c:v libx265 -t 1 sample.mp4"
+            "-c:v libx264 -t 1 sample.mp4"
         )
         goods = [
             get_sample(
