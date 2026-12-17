@@ -993,11 +993,13 @@ def sample_decode_video(
 
     packets = _fuse._unwrap_materialized(packets)
     if _fuse._is_symbol(packets):
-        # The selection is resolved natively when the packets are known. The
-        # number of frames must be known without them, and the filter must
-        # keep it; otherwise, the packets are needed.
+        # The selection is resolved natively when the packets are known. When
+        # the number of frames is known without them, and the filter keeps it,
+        # there is one output per frame. Otherwise, with `AllFrames`, the
+        # output is the list of all the frames, of any number. With other
+        # configs, the packets are needed.
         num_frames = _sampling._num_selected(config)
-        if num_frames is not None and (
+        if num_frames is None or (
             filter_desc is None or _sampling._is_per_frame(filter_desc)
         ):
             return _fuse._record_sample_decode(

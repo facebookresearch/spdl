@@ -345,6 +345,31 @@ class TestDecodeToBuffer(unittest.TestCase):
                 )
             ],
         )
+        # All the frames of `AllFrames`, as one video frames value.
+        listed = ("sample_decode", {"src": 0, "outs": [1], "as_video": True}, [0], [1])
+        listed_convert: Any = (
+            "convert",
+            {**convert[1], "per_frame_metadata": True},
+            [1],
+            [2],
+        )
+        self.assertEqual(
+            _fuse._decode_to_buffer([listed, listed_convert], {1}),
+            [
+                (
+                    "sample_decode",
+                    {
+                        "src": 0,
+                        "outs": [2],
+                        "as_video": True,
+                        "to_buffer": True,
+                        "num_frames": 0,
+                    },
+                    [0],
+                    [2],
+                )
+            ],
+        )
         # Not all the frames, or not in order.
         for srcs in ([1], [2, 1]):
             partial = (

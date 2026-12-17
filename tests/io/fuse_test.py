@@ -600,12 +600,162 @@ class FuseLazyTest(_FuseTestCase):
             with self.subTest(config=config):
                 self.assert_native_calls(run, (data,), [1, 0, 0], cache=True)
 
+    def test_sample_decode_video_all_frames(self) -> None:
+        """`AllFrames` is recorded natively, with frame rates up and down,
+        `start` and `end`, both frame selections, 1 and automatic decoder
+        threads, and path and bytes sources: the function is traced once and
+        runs as one native call, with the frames, timestamps and metadata of
+        eager decoding. With a filter that is not converted straight into the
+        buffer, the values are the same; with the default filter, they are
+        within the tolerance of the direct RGB conversion."""
+        sample = get_sample(_GOP_VIDEO_CMD)
+        srcs: dict[str, str | bytes] = {
+            "path": sample.path,
+            "bytes": Path(sample.path).read_bytes(),
+        }
+        configs = [
+            spdl.io.AllFrames(),
+            spdl.io.AllFrames(frame_rate=5),
+            spdl.io.AllFrames(frame_rate=60, start=1.0, end=2.5),
+            spdl.io.AllFrames(frame_rate=15, frame_selection="nearest"),
+            spdl.io.AllFrames(frame_rate=7, frame_selection="nearest", end=3.0),
+            spdl.io.AllFrames(start=0.5, end=6.1),
+        ]
+        # The default filter, and a filter that is not converted straight
+        # into the buffer.
+        filters: dict[str, dict[str, Any]] = {
+            "default": {},
+            "scaled": {
+                "filter_desc": spdl.io.get_video_filter_desc(
+                    scale_width=32, scale_height=24
+                )
+            },
+        }
+        for config in configs:
+            for threads in ("1", "0"):
+                decode_config = spdl.io.decode_config(
+                    decoder_options={"threads": threads}
+                )
+                for filter_name, filter_kwargs in filters.items():
+
+                    def run(
+                        src: str | bytes,
+                        config: Any = config,
+                        decode_config: Any = decode_config,
+                        filter_kwargs: dict[str, Any] = filter_kwargs,
+                    ) -> object:
+                        frames = spdl.io.sample_decode_video(
+                            spdl.io.demux_video(src),
+                            sampling_config=config,
+                            decode_config=decode_config,
+                            **filter_kwargs,
+                        )
+                        return spdl.io.convert_frames(frames)
+
+                    for name, src in srcs.items():
+                        with self.subTest(
+                            config=config,
+                            threads=threads,
+                            filter=filter_name,
+                            src=name,
+                        ):
+                            self.assert_native_calls(run, (src,), [1, 0, 0], cache=True)
+                            ref = run(src)
+                            hyp = fuse(run)(src)
+                            assert isinstance(ref, spdl.io.CPUBuffer)
+                            assert isinstance(hyp, spdl.io.CPUBuffer)
+                            self.assertEqual(_pts(hyp), _pts(ref))
+                            if filter_kwargs:
+                                np.testing.assert_array_equal(
+                                    spdl.io.to_numpy(hyp), spdl.io.to_numpy(ref)
+                                )
+
+    def test_sample_decode_video_all_frames_to_buffer(self) -> None:
+        """Converting the frames of `AllFrames` writes them into the buffer
+        as they are decoded (no frames kept and no conversion)."""
+        data = _read_sample(_GOP_VIDEO_CMD)
+
+        def run(src: bytes) -> object:
+            frames = spdl.io.sample_decode_video(
+                spdl.io.demux_video(src),
+                sampling_config=spdl.io.AllFrames(frame_rate=15),
+            )
+            return spdl.io.convert_frames(frames)
+
+        merged: list[Any] = []
+
+        def merge(*args: Any) -> Any:
+            merged.extend(_ORIGINAL_DECODE_TO_BUFFER(*args))
+            return merged
+
+        with mock.patch.object(_fuse, "_decode_to_buffer", side_effect=merge):
+            fuse(run)(data)
+        ops = [(op, kwargs) for op, kwargs, _, _ in merged]
+        self.assertEqual([op for op, _ in ops], ["open", "demux", "sample_decode"])
+        self.assertTrue(ops[-1][1]["to_buffer"])
+        self.assertTrue(ops[-1][1]["as_video"])
+
+    def test_sample_decode_video_all_frames_list(self) -> None:
+        """The frames of `AllFrames` behave as the list of eager decoding:
+        its length, items, iteration, a conversion when the frames are used
+        otherwise as well, and the list returned as is."""
+        data = _read_sample(_GOP_VIDEO_CMD)
+        config = spdl.io.AllFrames(frame_rate=10, start=1.0)
+
+        def decode(src: bytes) -> Any:
+            return spdl.io.sample_decode_video(
+                spdl.io.demux_video(src), sampling_config=config
+            )
+
+        def used(src: bytes) -> tuple[Any, ...]:
+            frames = decode(src)
+            return (
+                len(frames),
+                frames[0].metadata.pts,
+                frames[-1].metadata.pts,
+                spdl.io.convert_frames(frames),
+            )
+
+        def iterated(src: bytes) -> object:
+            return [spdl.io.convert_frames(f) for f in decode(src)]
+
+        def sliced(src: bytes) -> object:
+            return spdl.io.convert_frames(decode(src)[2:9:3])
+
+        # The conversion of the frames used otherwise is not merged with the
+        # decoding: the same values as eager, per-frame metadata included.
+        ref, hyp = used(data), fuse(used)(data)
+        self.assertEqual(hyp[:3], ref[:3])
+        np.testing.assert_array_equal(
+            spdl.io.to_numpy(hyp[3]), spdl.io.to_numpy(ref[3])
+        )
+        self.assertEqual(_pts(hyp[3]), _pts(ref[3]))
+        self.assert_native_calls(used, (data,), [2, 2])
+        self.assert_fused_matches_eager(iterated, data)
+        self.assert_fused_matches_eager(sliced, data)
+
+        ref_list, hyp_list = decode(data), fuse(decode)(data)
+        self.assertIsInstance(hyp_list, list)
+        self.assertEqual(len(hyp_list), len(ref_list))
+        for h, r in zip(hyp_list, ref_list, strict=True):
+            self.assertIsInstance(h, _libspdl.ImageFrames)
+            self.assertEqual(h.metadata.pts, r.metadata.pts)
+        cached = fuse(decode, cache=True)
+        for _ in range(3):
+            out = cached(data)
+            self.assertIsInstance(out, list)
+            self.assertEqual(
+                [f.metadata.pts for f in out], [f.metadata.pts for f in ref_list]
+            )
+
     def test_sample_decode_video_eager_selections(self) -> None:
-        """`AllFrames` and frame-count changing filters need the packets: they
-        run eagerly, with the eager frames."""
+        """Frame-count changing filters need the packets with a config whose
+        number of frames is known: they run eagerly, with the eager frames.
+        `AllFrames` with such a filter is recorded, with the eager frames."""
         data = _read_sample(_GOP_VIDEO_CMD)
         cases: list[tuple[Any, str]] = [
             (spdl.io.AllFrames(frame_rate=5), "format=pix_fmts=rgb24"),
+            (spdl.io.AllFrames(), "fps=5,format=pix_fmts=rgb24"),
             ([0, 30, 60], "fps=5,format=pix_fmts=rgb24"),
         ]
         for config, desc in cases:
@@ -738,6 +888,15 @@ class FuseLazyTest(_FuseTestCase):
             return spdl.io.to_torch(buffer).permute(0, 3, 1, 2).float() / 255.0
 
         self.assert_native_calls(run, (data,), [1, 1])
+
+
+_ORIGINAL_DECODE_TO_BUFFER: Callable[..., list[Any]] = _fuse._decode_to_buffer
+
+
+def _pts(buffer: spdl.io.CPUBuffer) -> list[tuple[list[int], object]]:
+    metadata = buffer.metadata
+    assert isinstance(metadata, list)
+    return [(m.pts, m.time_base) for m in metadata]
 
 
 def _EXECUTE(self: object, exports: list[int]) -> list[Any]:

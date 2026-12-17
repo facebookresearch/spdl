@@ -158,6 +158,10 @@ struct SampleDecodeOp {
   // conversion): `outs` is the buffer, of `num_frames` frames.
   bool to_buffer = false;
   size_t num_frames = 0;
+  // Output all the selected frames as one `VideoFrames` in `outs`, or with
+  // `to_buffer`, one buffer of any number of frames. For a selection whose
+  // number of frames is known only from the packets (`AllFrames`).
+  bool as_video = false;
 };
 
 struct ConvertOp {
@@ -166,6 +170,9 @@ struct ConvertOp {
   int out;
   bool batch;
   std::shared_ptr<CPUStorage> storage;
+  // One metadata entry per frame, as the conversion of a list of images
+  // gives (`SampleDecodeOp::as_video`).
+  bool per_frame_metadata = false;
 };
 
 struct ExternalOp {
@@ -422,7 +429,9 @@ void execute(Registers& regs, const SampleDecodeOp& op) {
         get_filter_graph(*packets->codec, op.filter_desc),
         op.optimized,
         op.optimized);
-    check_num_frames(op.num_frames, buffer->shape.at(0));
+    if (!op.as_video) {
+      check_num_frames(op.num_frames, buffer->shape.at(0));
+    }
     split_metadata(*buffer);
     regs.at(op.outs.at(0)) = std::move(buffer);
     return;
@@ -434,6 +443,10 @@ void execute(Registers& regs, const SampleDecodeOp& op) {
       get_filter_graph(*packets->codec, op.filter_desc),
       op.optimized,
       op.optimized);
+  if (op.as_video) {
+    regs.at(op.outs.at(0)) = std::move(frames);
+    return;
+  }
   check_num_frames(op.outs.size(), frames->get_num_frames());
   for (size_t i = 0; i < op.outs.size(); ++i) {
     regs.at(op.outs[i]) = frames->slice(static_cast<int64_t>(i));
@@ -457,9 +470,12 @@ CPUBufferPtr convert(Registers& regs, const ConvertOp& op) {
 }
 
 void execute(Registers& regs, const ConvertOp& op) {
-  regs.at(op.out) = dispatch(op.media, [&](auto media) -> Value {
-    return convert<media.value>(regs, op);
-  });
+  auto buffer = dispatch(
+      op.media, [&](auto media) { return convert<media.value>(regs, op); });
+  if (op.per_frame_metadata) {
+    split_metadata(*buffer);
+  }
+  regs.at(op.out) = std::move(buffer);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1114,10 +1130,12 @@ class FusedPlan {
       const std::optional<DecodeConfig>& decode_config,
       bool optimized,
       bool to_buffer,
-      size_t num_frames) {
+      size_t num_frames,
+      bool as_video) {
     check(src);
     check(outs);
-    if (outs.empty() || (to_buffer && (outs.size() != 1 || !num_frames))) {
+    if (outs.empty() || ((to_buffer || as_video) && outs.size() != 1) ||
+        (to_buffer && !as_video && !num_frames)) {
       throw std::invalid_argument("Invalid outputs for sample decoding.");
     }
     ops_.emplace_back(
@@ -1137,7 +1155,8 @@ class FusedPlan {
             .decode_config = decode_config,
             .optimized = optimized,
             .to_buffer = to_buffer,
-            .num_frames = num_frames});
+            .num_frames = num_frames,
+            .as_video = as_video});
   }
 
   void add_convert(
@@ -1145,9 +1164,15 @@ class FusedPlan {
       const std::vector<int>& srcs,
       int out,
       bool batch,
-      std::shared_ptr<CPUStorage> storage) {
+      std::shared_ptr<CPUStorage> storage,
+      bool per_frame_metadata) {
     if (srcs.empty() || (!batch && srcs.size() != 1)) {
       throw std::invalid_argument("Invalid number of inputs for conversion.");
+    }
+    if (per_frame_metadata &&
+        (batch || parse_media(media) != MediaType::Video)) {
+      throw std::invalid_argument(
+          "Per-frame metadata is only for the conversion of one VideoFrames.");
     }
     check(srcs);
     check(out);
@@ -1157,7 +1182,8 @@ class FusedPlan {
             .srcs = srcs,
             .out = out,
             .batch = batch,
-            .storage = std::move(storage)});
+            .storage = std::move(storage),
+            .per_frame_metadata = per_frame_metadata});
   }
 
   // `op` is a capsule, typed as `object` so that the stubs do not depend on
@@ -1532,7 +1558,8 @@ void register_fused(nb::module_& m) {
           nb::arg("decode_config") = nb::none(),
           nb::arg("optimized") = true,
           nb::arg("to_buffer") = false,
-          nb::arg("num_frames") = 0)
+          nb::arg("num_frames") = 0,
+          nb::arg("as_video") = false)
       .def(
           "add_convert",
           &FusedPlan::add_convert,
@@ -1541,7 +1568,8 @@ void register_fused(nb::module_& m) {
           nb::arg("out"),
           nb::kw_only(),
           nb::arg("batch"),
-          nb::arg("storage") = nullptr)
+          nb::arg("storage") = nullptr,
+          nb::arg("per_frame_metadata") = false)
       .def(
           "add_external",
           &FusedPlan::add_external,

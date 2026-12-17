@@ -527,6 +527,38 @@ class _PostSymbol(_Symbol):
         raise _GraphBreak(f"`{name}` of the result of `{self._fn.__name__}`")
 
 
+class _FramesListSymbol(_Symbol):
+    """The list of frames of sample decoding when the number of frames is
+    known only from the packets (:py:class:`~spdl.io.AllFrames`).
+
+    The frames are recorded as one video frames value. Converting the list
+    with :py:func:`~spdl.io.convert_frames`, its length and indexing it with
+    an integer are recorded. Other uses (e.g. iterating) execute the function
+    up to this point, and use the actual list.
+    """
+
+    __slots__ = ()
+
+    def __getattr__(self, name: str) -> Any:
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return getattr(self._graph.concrete(self), name)
+
+    def __getitem__(self, key: object) -> Any:
+        if _is_int(key):
+            return self._graph.slice(self, key)
+        return self._graph.concrete(self)[key]
+
+    def __iter__(self) -> Any:
+        return iter(self._graph.concrete(self))
+
+
+def _image_list(frames: Any) -> list[Any]:
+    """The value of a :py:class:`_FramesListSymbol` from its video frames, as
+    `sample_decode_video` returns it."""
+    return [frames[i] for i in range(len(frames))]
+
+
 class _Graph:
     def __init__(self) -> None:
         self.num_registers = 0
@@ -540,6 +572,8 @@ class _Graph:
         self.symbols: dict[int, weakref.ref[_Symbol]] = {}
         # Registers of the sources passed to SPDL IO functions.
         self.opened: set[int] = set()
+        # Registers of `_FramesListSymbol`.
+        self.frames_lists: set[int] = set()
         # Whether executing recorded operations failed.
         self.failed = False
         # The number of operations already executed (lazy execution).
@@ -710,15 +744,22 @@ class _Graph:
         self,
         packets: _Symbol,
         selection: dict[str, object],
-        num_frames: int,
+        num_frames: int | None,
         filter_desc: str | None,
         decode_config: object,
         optimized: bool,
-    ) -> list[_Symbol]:
+    ) -> list[_Symbol] | _Symbol:
+        """One image frames per selected frame, or with ``num_frames=None``
+        (the number of frames is known only from the packets), the list of
+        all of them (:py:class:`_FramesListSymbol`)."""
         self.use(packets, "packets", media="video", consume="sample decoding")
         if optimized:
             self._demux_for_sampling(packets)
-        outs = [self._new("frames", "image") for _ in range(num_frames)]
+        if num_frames is None:
+            outs = [self._new("frames", "video", cls=_FramesListSymbol)]
+            self.frames_lists.add(outs[0]._reg)
+        else:
+            outs = [self._new("frames", "image") for _ in range(num_frames)]
         self._emit(
             "sample_decode",
             [packets._reg],
@@ -729,8 +770,9 @@ class _Graph:
             filter_desc=filter_desc,
             decode_config=decode_config,
             optimized=optimized,
+            as_video=num_frames is None,
         )
-        return outs
+        return outs[0] if num_frames is None else outs
 
     def _demux_for_sampling(self, packets: _Symbol) -> None:
         """Demux ``packets`` for sampling, if only sample decoding uses them.
@@ -770,6 +812,22 @@ class _Graph:
     # Conversion
     ############################################################################
     def convert(self, frames: object, storage: object) -> _Symbol:
+        if isinstance(frames, _FramesListSymbol):
+            # The list of images is one video frames value.
+            sym = self.use(frames, "frames")
+            out = self._new("buffer")
+            self._emit(
+                "convert",
+                [sym._reg],
+                [out._reg],
+                media="video",
+                srcs=[sym._reg],
+                out=out._reg,
+                batch=False,
+                storage=storage,
+                per_frame_metadata=True,
+            )
+            return out
         batch = not isinstance(frames, _Symbol)
         items: list[object] = (
             [frames] if isinstance(frames, _Symbol) else list(_as_sequence(frames))
@@ -790,6 +848,7 @@ class _Graph:
             out=out._reg,
             batch=batch,
             storage=storage,
+            per_frame_metadata=False,
         )
         return out
 
@@ -1051,7 +1110,7 @@ class _LazyGraph(_Graph):
         exports += [s._reg for s in syms if s._reg not in exports]
         self._pending_meta = []
         for reg, value in zip(exports, self.flush(exports), strict=True):
-            self.values[reg] = value
+            self.values[reg] = _image_list(value) if reg in self.frames_lists else value
 
     def finish(self, result: object) -> object:
         """Execute the remaining operations and return the result of the function.
@@ -1267,7 +1326,7 @@ def _record_decode(
 def _record_sample_decode(
     packets: _Symbol,
     selection: dict[str, object],
-    num_frames: int,
+    num_frames: int | None,
     *,
     filter_desc: str | None,
     decode_config: object,
@@ -1275,7 +1334,8 @@ def _record_sample_decode(
 ) -> Any:
     """Record `sample_decode_video`. ``selection`` is the native selection
     (`spdl.io._sampling._native_args`), resolved when the packets are known,
-    and ``num_frames`` the number of frames it selects."""
+    and ``num_frames`` the number of frames it selects (``None`` if it is
+    known only from the packets: the frames are one list symbol)."""
     return packets._graph.sample_decode(
         packets, selection, num_frames, filter_desc, decode_config, optimized
     )
@@ -1436,7 +1496,8 @@ def _resolve_outputs(g: _Graph, outputs: list[Any]) -> tuple[list[int], list[_Ou
             if isinstance(o, _PostSymbol):
                 reg, fn = o._base._reg, o._fn
             else:
-                reg, fn = _check_output(g, o)._reg, None
+                reg = _check_output(g, o)._reg
+                fn = _image_list if reg in g.frames_lists else None
             if reg in regs:
                 # E.g. a buffer and its conversion: the buffer is consumed.
                 raise _GraphBreak("returning a value and its conversion")
@@ -1454,29 +1515,38 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
     are then written into the buffer as they are decoded
     (`decode_packets_to_buffer`, `decode_frames_at_to_buffer`), which saves
     keeping them and copying them afterwards. The frames of sample decoding
-    merge when one batch conversion converts all of them, in order.
+    merge when one batch conversion converts all of them, in order (or the
+    conversion of the list of all of them, `_FramesListSymbol`).
 
     ``dead``: the registers that no operation after ``ops`` uses."""
     uses: dict[int, int] = {}
     for _, _, u, _ in ops:
         for r in u:
             uses[r] = uses.get(r, 0) + 1
-    # The frames registers of each decoding, as a batch conversion takes them.
-    decoded: dict[tuple[int, ...], bool] = {}
+    # The frames registers of each decoding, with the conversion of all of
+    # them: (batch, media, per-frame metadata).
+    decoded: dict[tuple[int, ...], tuple[bool, str, bool]] = {}
     for op, kwargs, _, _ in ops:
         if op == "decode" and kwargs["media"] == "video":
-            decoded[(kwargs["out"],)] = False
+            decoded[(kwargs["out"],)] = (False, "video", False)
         elif op == "sample_decode":
-            decoded[tuple(kwargs["outs"])] = True
+            decoded[tuple(kwargs["outs"])] = (
+                (False, "video", True)
+                if kwargs.get("as_video")
+                else (True, "image", False)
+            )
     # The frames registers to the buffer register.
     merged: dict[tuple[int, ...], int] = {}
     for op, kwargs, _, _ in ops:
         srcs = tuple(kwargs.get("srcs", ()))
         if (
             op == "convert"
-            and srcs in decoded
-            and kwargs["batch"] == decoded[srcs]
-            and kwargs["media"] == ("image" if decoded[srcs] else "video")
+            and decoded.get(srcs)
+            == (
+                kwargs["batch"],
+                kwargs["media"],
+                kwargs.get("per_frame_metadata", False),
+            )
             and kwargs["storage"] is None
             and all(src in dead and uses.get(src) == 1 for src in srcs)
         ):
@@ -1496,7 +1566,7 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
                         **kwargs,
                         "outs": [out],
                         "to_buffer": True,
-                        "num_frames": len(outs),
+                        "num_frames": 0 if kwargs.get("as_video") else len(outs),
                     },
                     u,
                     [out],

@@ -463,7 +463,7 @@ def _native_args(config: SamplingConfig) -> dict[str, Any]:
 
 def _num_selected(config: SamplingConfig) -> int | None:
     """The number of frames that ``config`` selects, if it is known without
-    the packets."""
+    the packets. (``None`` for :py:class:`AllFrames`.)"""
     if isinstance(config, IndexSampling):
         return len(config.indices)
     if isinstance(config, TimestampSampling):
