@@ -42,7 +42,7 @@ class _ThreadQueueWithStats(queue.Queue[Any]):
         self._aggregation_lock = asyncio.Lock()
         self._getc = _StatsCounter()
         self._putc = _StatsCounter()
-        self._started = self._lap_t0 = self._empty_t0 = time.monotonic()
+        self._started = self._lap_t0 = self._empty_t0 = time.perf_counter()
         self._snapshot_now = self._started
         self._snapshot_empty = 0.0
         self._dur_empty = self._lap_dur_empty = 0.0
@@ -98,31 +98,31 @@ class _ThreadQueueWithStats(queue.Queue[Any]):
             raise RuntimeError("Thread sink statistics are unavailable")
 
     def put(self, item: Any, block: bool = True, timeout: float | None = None) -> None:
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         super().put(item, block=block, timeout=timeout)
-        self._capture(False, time.monotonic() - t0)
+        self._capture(False, time.perf_counter() - t0)
 
     def get(self, block: bool = True, timeout: float | None = None) -> Any:
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         item = super().get(block=block, timeout=timeout)
-        self._capture(True, time.monotonic() - t0)
+        self._capture(True, time.perf_counter() - t0)
         return item
 
     def _put(self, item: Any) -> None:
         empty = not self._qsize()
         super()._put(item)
         if empty:
-            self._dur_empty += time.monotonic() - self._empty_t0
+            self._dur_empty += time.perf_counter() - self._empty_t0
 
     def _get(self) -> Any:
         item = super()._get()
         if not self._qsize():
-            self._empty_t0 = time.monotonic()
+            self._empty_t0 = time.perf_counter()
         return item
 
     def _occupancy_snapshot(self) -> tuple[float, float]:
         with self.mutex:
-            now = time.monotonic()
+            now = time.perf_counter()
             empty = self._dur_empty
             if not self._qsize():
                 empty += now - self._empty_t0
@@ -189,7 +189,7 @@ class _ThreadQueueWithStats(queue.Queue[Any]):
             self._capture_closed = False
         await self.flush_stats()
         with self.mutex:
-            self._empty_t0 = time.monotonic()
+            self._empty_t0 = time.perf_counter()
             self._dur_empty = 0.0
             started = self._empty_t0
         self._started = self._lap_t0 = self._snapshot_now = started

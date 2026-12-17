@@ -234,9 +234,9 @@ class _StatsCounter:
 
     @contextmanager
     def count(self) -> Iterator[None]:
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         yield
-        elapsed = time.monotonic() - t0
+        elapsed = time.perf_counter() - t0
         self.update(elapsed)
 
 

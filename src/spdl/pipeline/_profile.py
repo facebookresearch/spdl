@@ -65,13 +65,13 @@ _LG: logging.Logger = logging.getLogger(__name__)
 
 def _run(pipeline: Pipeline[T]) -> tuple[float, list[T]]:
     outputs = []
-    t0 = time.monotonic()
+    t0 = time.perf_counter()
     try:
         with pipeline.auto_stop():
             for item in pipeline:
                 outputs.append(item)
     finally:
-        elapsed = time.monotonic() - t0
+        elapsed = time.perf_counter() - t0
 
     qps = len(outputs) / elapsed if elapsed > 0 else float("nan")
     return qps, outputs

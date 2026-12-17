@@ -239,27 +239,27 @@ class StatsQueue(AsyncQueue):
 
     async def get(self) -> object:
         """Remove and return an item from the queue, track the time."""
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         item = await super().get()
-        self._getc.update(time.monotonic() - t0)
+        self._getc.update(time.perf_counter() - t0)
 
         if self.qsize() == 0:
-            self._empty_t0 = time.monotonic()
+            self._empty_t0 = time.perf_counter()
 
         return item
 
     async def put(self, item: object) -> None:
         """Remove and return an item from the queue, track the time."""
         if self.qsize() == 0:
-            self._dur_empty += time.monotonic() - self._empty_t0
+            self._dur_empty += time.perf_counter() - self._empty_t0
 
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         await super().put(item)
-        self._putc.update(time.monotonic() - t0)
+        self._putc.update(time.perf_counter() - t0)
 
     @asynccontextmanager
     async def stage_hook(self) -> AsyncIterator[None]:
-        t0 = self._lap_t0 = self._empty_t0 = time.monotonic()
+        t0 = self._lap_t0 = self._empty_t0 = time.perf_counter()
         if self.interval > 0:
             done = asyncio.Event()
             report = create_task(
@@ -276,7 +276,7 @@ class StatsQueue(AsyncQueue):
                 done.set()
                 await report  # pyre-ignore: [61]
 
-            now = time.monotonic()
+            now = time.perf_counter()
             elapsed = now - t0
             dur_empty = self._empty_duration(now)
             occupancy_rate = 0.0 if elapsed <= 0 else 1 - dur_empty / elapsed
@@ -300,7 +300,7 @@ class StatsQueue(AsyncQueue):
 
     def _get_lap_stats(self) -> QueuePerfStats:
         # Get the current values
-        now = time.monotonic()
+        now = time.perf_counter()
         num_put, ave_put_time = self._putc.num_items, self._putc.ave_time
         num_get, ave_get_time = self._getc.num_items, self._getc.ave_time
         dur_empty = self._empty_duration(now)
