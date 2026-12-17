@@ -49,8 +49,11 @@ class DirectConverter {
 
  public:
   // nullptr if `filter_desc` does more than converting the pixel format to
-  // RGB. With `async`, the direct conversions run on a worker thread, in
-  // order, while the caller decodes the next frames; `wait` waits for them.
+  // RGB. With `async`, the direct conversions run on worker threads while the
+  // caller decodes the next frames; `wait` waits for them. There is one
+  // thread, and up to `max_threads` (default: `get_max_conversion_threads`)
+  // when the conversions do not keep up with the caller (8 frames wait for
+  // conversion), each converting a different frame.
   // With `never_direct` (for tests), every frame takes the filter graph.
   // `ten_bit` says whether 10-bit frames are converted directly (default:
   // `is_10bit_conversion_enabled`); without it, they take the filter graph.
@@ -58,7 +61,8 @@ class DirectConverter {
       const std::string& filter_desc,
       bool async = false,
       bool never_direct = false,
-      std::optional<bool> ten_bit = std::nullopt);
+      std::optional<bool> ten_bit = std::nullopt,
+      std::optional<int> max_threads = std::nullopt);
   ~DirectConverter();
 
   DirectConverter(const DirectConverter&) = delete;
@@ -82,6 +86,8 @@ class DirectConverter {
 
   // The number of frames converted directly (for tests).
   size_t num_direct() const;
+  // The number of worker threads (for tests).
+  size_t num_threads() const;
 };
 
 } // namespace spdl::core::detail

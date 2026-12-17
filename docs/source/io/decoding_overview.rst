@@ -401,6 +401,12 @@ The scale filter of FFmpeg 4 uses the bilinear filter of ``swscale``, not the bi
 FFmpeg 4, a 10-bit 4:2:0 value of the kernel can differ from the filter graph's by more than 100
 at the edges of colors.
 
+When the decoder uses more than one thread, the kernel converts the frames on worker threads, while
+the decoder works on the next frames. A decoding starts with one worker thread. When 8 frames wait
+for conversion, it adds a thread, up to 4 threads, and the threads convert different frames at the
+same time. The environment variable ``SPDL_YUV_TO_RGB_THREADS`` (1 to 16, read once per process)
+sets the largest number of threads.
+
 The fastest implementation that the CPU supports is chosen at run time:
 
 .. list-table::

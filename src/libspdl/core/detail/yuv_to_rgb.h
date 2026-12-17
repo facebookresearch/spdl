@@ -158,4 +158,9 @@ void yuv_to_rgb(
 /// take the filter graph (FFmpeg's `swscale`).
 bool is_10bit_conversion_enabled();
 
+/// The largest number of threads that convert the frames of one decoding
+/// with `yuv_to_rgb` (see `DirectConverter`): the value of the environment
+/// variable `SPDL_YUV_TO_RGB_THREADS` (1 to 16, read once per process), or 4.
+int get_max_conversion_threads();
+
 } // namespace spdl::core::detail

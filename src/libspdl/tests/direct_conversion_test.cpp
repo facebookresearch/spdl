@@ -438,6 +438,33 @@ TEST(DirectConverterTest, TenBitOff) {
   }
 }
 
+TEST(DirectConverterTest, AsyncAddsThreads) {
+  // Frames written faster than one thread converts them: the worker adds
+  // threads, up to `max_threads`, and the output is the same as without
+  // `async`.
+  constexpr int kW = 640;
+  constexpr int kH = 480;
+  std::vector<AVFramePtr> frames;
+  for (int i = 0; i < 40; ++i) {
+    frames.push_back(
+        make_10bit_frame(AV_PIX_FMT_YUV420P10LE, kW, kH, Chroma::Rows, i));
+  }
+  const auto desc = get_10bit_filter_desc(AV_PIX_FMT_YUV420P10LE, kW, kH);
+  const auto expected =
+      convert(*DirectConverter::create(desc, false, false, true), frames);
+  for (const int max_threads : {1, 4}) {
+    SCOPED_TRACE(max_threads);
+    auto converter =
+        DirectConverter::create(desc, true, false, true, max_threads);
+    ASSERT_NE(converter, nullptr);
+    EXPECT_EQ(convert(*converter, frames), expected);
+    EXPECT_LE(converter->num_threads(), max_threads);
+    if (max_threads > 1) {
+      EXPECT_GT(converter->num_threads(), 1);
+    }
+  }
+}
+
 TEST(DirectConverterTest, OnlyFormatConversions) {
   for (const std::string body :
        {"scale=32:24,format=pix_fmts=rgb24",

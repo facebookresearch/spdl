@@ -11,6 +11,7 @@
 #include "libspdl/core/detail/format.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <optional>
@@ -1152,6 +1153,23 @@ YuvToRgbImpl get_default_impl() {
 bool is_10bit_conversion_enabled() {
   static const bool enabled = get_env("SPDL_YUV_TO_RGB_10BIT") != "0";
   return enabled;
+}
+
+int get_max_conversion_threads() {
+  static const int ret = [] {
+    constexpr int kDefault = 4;
+    const auto value = get_env("SPDL_YUV_TO_RGB_THREADS");
+    if (!value) {
+      return kDefault;
+    }
+    int n = 0;
+    const auto [end, error] =
+        std::from_chars(value->data(), value->data() + value->size(), n);
+    const bool valid = error == std::errc{} &&
+        end == value->data() + value->size() && n >= 1 && n <= 16;
+    return valid ? n : kDefault;
+  }();
+  return ret;
 }
 
 std::string_view to_string(YuvToRgbImpl impl) {

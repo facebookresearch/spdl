@@ -226,9 +226,14 @@ void convert(
 } // namespace
 
 namespace {
-// Runs conversions on one worker thread, in order.
+// Runs conversions on worker threads. It starts with one thread, and adds one
+// (up to `max_threads`) each time a submission finds `kMaxPending`
+// conversions not done, that is, when the conversions do not keep up with the
+// caller. The threads convert different frames at the same time, so the
+// conversions can finish out of order; `wait(n)` waits for the first `n`.
 class Worker {
   struct Task {
+    uint64_t index;
     AVFramePtr frame;
     const Kernel* kernel;
     uint8_t* dst;
@@ -243,10 +248,14 @@ class Worker {
   std::deque<Task> tasks_;
   size_t pending_ = 0;
   uint64_t submitted_ = 0;
+  // The conversions before it are done.
   uint64_t completed_ = 0;
+  // Whether each conversion from `completed_` on is done.
+  std::deque<bool> done_;
   bool stop_ = false;
   std::exception_ptr error_;
-  std::thread thread_;
+  size_t max_threads_;
+  std::vector<std::thread> threads_;
 
   void run() {
     std::unique_lock lock{mutex_};
@@ -280,20 +289,28 @@ class Worker {
       task.frame.reset();
       lock.lock();
       --pending_;
-      ++completed_;
+      done_[task.index - completed_] = true;
+      while (!done_.empty() && done_.front()) {
+        done_.pop_front();
+        ++completed_;
+      }
       cv_.notify_all();
     }
   }
 
  public:
-  Worker() : thread_{[this] { run(); }} {}
+  explicit Worker(size_t max_threads) : max_threads_{max_threads} {
+    threads_.emplace_back([this] { run(); });
+  }
   ~Worker() {
     {
       std::lock_guard lock{mutex_};
       stop_ = true;
     }
     cv_.notify_all();
-    thread_.join();
+    for (auto& t : threads_) {
+      t.join();
+    }
   }
   Worker(const Worker&) = delete;
   Worker& operator=(const Worker&) = delete;
@@ -308,8 +325,13 @@ class Worker {
       int align) {
     AVFramePtr ref{CHECK_AVALLOCATE(av_frame_clone(frame))};
     std::unique_lock lock{mutex_};
+    if (pending_ >= kMaxPending && threads_.size() < max_threads_) {
+      threads_.emplace_back([this] { run(); });
+    }
     cv_.wait(lock, [&] { return pending_ < kMaxPending; });
-    tasks_.push_back(Task{std::move(ref), kernel, dst, format, align});
+    tasks_.push_back(
+        Task{submitted_, std::move(ref), kernel, dst, format, align});
+    done_.push_back(false);
     ++pending_;
     ++submitted_;
     cv_.notify_all();
@@ -318,6 +340,12 @@ class Worker {
   uint64_t submitted() {
     std::lock_guard lock{mutex_};
     return submitted_;
+  }
+
+  // The number of threads (for tests).
+  size_t num_threads() {
+    std::lock_guard lock{mutex_};
+    return threads_.size();
   }
 
   // Wait until the first `n` conversions submitted are done.
@@ -400,7 +428,8 @@ std::unique_ptr<DirectConverter> DirectConverter::create(
     const std::string& filter_desc,
     bool async,
     bool never_direct,
-    std::optional<bool> ten_bit) {
+    std::optional<bool> ten_bit,
+    std::optional<int> max_threads) {
   if (!is_rgb24_conversion(filter_desc)) {
     return nullptr;
   }
@@ -413,7 +442,10 @@ std::unique_ptr<DirectConverter> DirectConverter::create(
           .direct = {},
           .filtered = {},
           .num_direct = 0,
-          .worker = async ? std::make_unique<Worker>() : nullptr}}}};
+          .worker = async
+              ? std::make_unique<Worker>(static_cast<size_t>(
+                    max_threads.value_or(get_max_conversion_threads())))
+              : nullptr}}}};
 }
 
 void DirectConverter::write(const AVFrame* frame, VideoBufferWriter& writer) {
@@ -488,6 +520,10 @@ void DirectConverter::wait(uint64_t mark) {
 
 size_t DirectConverter::num_direct() const {
   return impl_->num_direct;
+}
+
+size_t DirectConverter::num_threads() const {
+  return impl_->worker ? impl_->worker->num_threads() : 0;
 }
 
 } // namespace spdl::core::detail
