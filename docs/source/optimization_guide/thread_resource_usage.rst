@@ -137,8 +137,9 @@ Thread names
 Per-thread numbers are grouped by the OS thread name (``comm``, at most 15 bytes). SPDL names
 its own threads at the OS level on every Python version: the event loop
 (``spdl_event_loop``), the pipeline's thread pool (``spdl_worker_t0``, ``spdl_worker_t1``, …),
-the synchronous source thread (``spdl_sync_source``) and the thread pools it rebuilds in region
-workers from a stage's ``executor=``. Give a stage that matters its own pool with a
+the synchronous source thread (``spdl_sync_source``), the two threads that free decoders
+(``spdl_ctx_free``, Linux only) and the thread pools it rebuilds in region workers from a stage's
+``executor=``. Give a stage that matters its own pool with a
 ``thread_name_prefix`` to see it under its own name:
 
 .. code-block:: python

@@ -205,6 +205,22 @@ The decoder reverses this process to produce **frames**.
    packets = spdl.io.demux_video("video.mp4")
    frames = spdl.io.decode_packets(packets)
 
+Freeing the decoders
+~~~~~~~~~~~~~~~~~~~~
+
+A video decoder can decode with frame threads (the ``threads`` decoder option).
+When SPDL frees such a decoder, it must wait for the frames that are still in
+the threads, then stop the threads.
+This takes a few milliseconds.
+Thus SPDL frees the decoders on two background threads, and the decoding call
+returns at once.
+When eight decoders already wait for these threads, the decoding call frees
+the decoder itself.
+At exit, the background threads free the decoders that wait, and stop.
+
+To free the decoders on the calling thread, set the environment variable
+``SPDL_FREE_DECODERS_IN_BACKGROUND=0`` before the first decoding.
+
 Stage 3: Filtering
 -------------------
 

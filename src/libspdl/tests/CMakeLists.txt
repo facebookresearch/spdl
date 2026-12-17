@@ -49,6 +49,7 @@ set(test_sources
   async_decoders_test.cpp
   buffer_test.cpp
   bytes_test.cpp
+  codec_context_release_test.cpp
   codec_test.cpp
   color_test.cpp
   direct_conversion_test.cpp

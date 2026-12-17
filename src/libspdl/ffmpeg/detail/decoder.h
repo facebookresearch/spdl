@@ -48,7 +48,8 @@ class DecoderImpl {
       const Codec<media>& codec,
       const std::optional<DecodeConfig>& cfg,
       const std::optional<std::string>& filter_desc);
-  ~DecoderImpl() = default;
+  // Frees the context off the calling thread (see `release_codec_context`).
+  ~DecoderImpl();
 
   DecoderImpl(const DecoderImpl&) = delete;
   DecoderImpl& operator=(const DecoderImpl&) = delete;

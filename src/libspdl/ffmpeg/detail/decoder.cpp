@@ -14,6 +14,7 @@
 #include <libspdl/ffmpeg/utils.h>
 
 #include "libspdl/core/detail/tracing.h"
+#include "libspdl/ffmpeg/detail/codec_context_release.h"
 #include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/conversion.h"
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
@@ -141,6 +142,11 @@ DecoderImpl<media>::DecoderImpl(
       skip_frame_(codec_ctx_->skip_frame),
       filter_desc_(filter_desc),
       filter_graph_(filter_desc) {}
+
+template <MediaType media>
+DecoderImpl<media>::~DecoderImpl() {
+  release_codec_context(std::move(codec_ctx_));
+}
 
 template <MediaType media>
 void DecoderImpl<media>::reset() {

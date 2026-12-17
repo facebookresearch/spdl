@@ -22,6 +22,7 @@ endif()
 set(defs)
 set(deps)
 set(srcs
+  detail/codec_context_release.cpp
   detail/containers.cpp
   detail/conversion.cpp
   detail/ctx_utils.cpp
