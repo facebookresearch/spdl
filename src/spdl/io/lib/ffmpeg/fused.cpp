@@ -105,6 +105,8 @@ struct OpenOp {
   int out;
   std::optional<DemuxConfig> demux_config;
   std::optional<std::string> name;
+  // Open with `make_demuxer_for_sampling` (see `DemuxOp::for_sampling`).
+  bool for_sampling = false;
 };
 
 struct DemuxOp {
@@ -113,6 +115,10 @@ struct DemuxOp {
   int out;
   std::optional<TimeWindow> window;
   std::optional<std::string> bsf;
+  // Demux with `Demuxer::demux_video_for_sampling`: the packets have no
+  // payloads when the container allows, and only sample decoding reads them.
+  // `sample_decode_video` of a source records it.
+  bool for_sampling = false;
 };
 
 struct DropOp {
@@ -251,10 +257,14 @@ T take(Registers& regs, int i) {
 ////////////////////////////////////////////////////////////////////////////////
 DemuxerPtr open_source(const Value& src, const OpenOp& op) {
   if (const auto* path = std::get_if<std::string>(&src)) {
-    return make_demuxer(*path, nullptr, op.demux_config, op.name);
+    return op.for_sampling
+        ? make_demuxer_for_sampling(*path, op.demux_config, op.name)
+        : make_demuxer(*path, nullptr, op.demux_config, op.name);
   }
   if (const auto* data = std::get_if<std::string_view>(&src)) {
-    return make_demuxer(*data, op.demux_config, op.name);
+    return op.for_sampling
+        ? make_demuxer_for_sampling(*data, op.demux_config, op.name)
+        : make_demuxer(*data, op.demux_config, op.name);
   }
   throw std::runtime_error("Demuxer input is not a source.");
 }
@@ -265,6 +275,10 @@ void execute(Registers& regs, const OpenOp& op) {
 
 void execute(Registers& regs, const DemuxOp& op) {
   auto& demuxer = get<DemuxerPtr>(regs, op.src);
+  if (op.for_sampling) {
+    regs.at(op.out) = demuxer->demux_video_for_sampling();
+    return;
+  }
   regs.at(op.out) = dispatch(op.media, [&](auto media) -> Value {
     return demuxer->demux_window<media.value>(op.window, op.bsf);
   });
@@ -1012,14 +1026,16 @@ class FusedPlan {
       int src,
       int out,
       const std::optional<DemuxConfig>& demux_config,
-      const std::optional<std::string>& name) {
+      const std::optional<std::string>& name,
+      bool for_sampling) {
     check({src, out});
     ops_.emplace_back(
         OpenOp{
             .src = src,
             .out = out,
             .demux_config = demux_config,
-            .name = name});
+            .name = name,
+            .for_sampling = for_sampling});
   }
 
   void add_demux(
@@ -1027,15 +1043,22 @@ class FusedPlan {
       int src,
       int out,
       const std::optional<PyWindow>& window,
-      const std::optional<std::string>& bsf) {
+      const std::optional<std::string>& bsf,
+      bool for_sampling) {
     check({src, out});
+    const auto media_ = parse_media(media);
+    if (for_sampling && (media_ != MediaType::Video || window || bsf)) {
+      throw std::invalid_argument(
+          "Demuxing for sampling is only for the whole video stream.");
+    }
     ops_.emplace_back(
         DemuxOp{
-            .media = parse_media(media),
+            .media = media_,
             .src = src,
             .out = out,
             .window = to_window(window),
-            .bsf = bsf});
+            .bsf = bsf,
+            .for_sampling = for_sampling});
   }
 
   void add_drop(const std::vector<int>& regs) {
@@ -1459,7 +1482,8 @@ void register_fused(nb::module_& m) {
           nb::arg("out"),
           nb::kw_only(),
           nb::arg("demux_config") = nb::none(),
-          nb::arg("name") = nb::none())
+          nb::arg("name") = nb::none(),
+          nb::arg("for_sampling") = false)
       .def(
           "add_demux",
           &FusedPlan::add_demux,
@@ -1468,7 +1492,8 @@ void register_fused(nb::module_& m) {
           nb::arg("out"),
           nb::kw_only(),
           nb::arg("window") = nb::none(),
-          nb::arg("bsf") = nb::none())
+          nb::arg("bsf") = nb::none(),
+          nb::arg("for_sampling") = false)
       .def("add_drop", &FusedPlan::add_drop, nb::arg("regs"))
       .def(
           "add_bsf",

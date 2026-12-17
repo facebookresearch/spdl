@@ -33,6 +33,31 @@ extract_packets_at_indices(
     std::vector<size_t> indices,
     bool h264_idr_split = true);
 
+/// The packets `[start, end)` of a decoding group, and the selected frames
+/// in it (indices of the frames that decoding the group outputs).
+struct GroupRange {
+  size_t start;
+  size_t end;
+  std::vector<size_t> indices;
+};
+
+/// The decoding groups that hold the frames at `indices` (sorted, unique),
+/// as `extract_packets_at_indices` splits them, without extracting the
+/// packets.
+std::vector<GroupRange> get_group_ranges(
+    const VideoPacketsPtr& src,
+    std::vector<size_t> indices,
+    bool h264_idr_split = true);
+
+/// Copy the packets `[start, end)` (reading their payloads, if the packets
+/// have a payload source).
+VideoPacketsPtr
+extract_packet_range(const VideoPacketsPtr& src, size_t start, size_t end);
+
+/// The `(pts, dts, duration, flags, pos)` of each packet (for tests).
+std::vector<std::tuple<int64_t, int64_t, int64_t, int, int64_t>>
+get_packet_metadata(const VideoPackets& packets);
+
 /// Split video packets into decoding groups, each starting with a keyframe
 /// that decoding can start from (for H.264, a verified IDR access unit).
 ///

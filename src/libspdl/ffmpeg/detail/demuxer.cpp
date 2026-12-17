@@ -17,6 +17,7 @@
 #include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/logging.h"
+#include "libspdl/ffmpeg/detail/payload_source.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 #include "libspdl/ffmpeg/detail/stream_info.h"
 
@@ -386,6 +387,27 @@ template PacketsPtr<MediaType::Video> DemuxerImpl::demux_window(
 template PacketsPtr<MediaType::Image> DemuxerImpl::demux_window(
     const std::optional<TimeWindow>& window,
     const std::optional<std::string>& bsf);
+
+VideoPacketsPtr DemuxerImpl::demux_video_for_sampling() {
+  auto* di = dynamic_cast<SamplingInterface*>(di_.get());
+  if (!di) {
+    return demux_window<MediaType::Video>();
+  }
+  const auto index = get_default_stream_index(MediaType::Video);
+  packets_read_ = true;
+  try {
+    if (auto packets = demux_video_metadata(fmt_ctx_, *di, index)) {
+      return std::move(*packets);
+    }
+  } catch (const std::runtime_error& e) {
+    // Packets were read: demux all the packets with a new demuxer.
+    SPDL_VLOG(1) << "Demuxing all the packets of " << fmt_ctx_->url << ": "
+                 << e.what();
+    DemuxerImpl demuxer{di->reopen()};
+    return demuxer.demux_window<MediaType::Video>();
+  }
+  return demux_window<MediaType::Video>();
+}
 
 namespace {
 AnyPackets

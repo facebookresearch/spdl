@@ -48,6 +48,16 @@ void register_packets(nb::module_& m, nb::module_& core) {
       nb::capsule(&ffmpeg_hooks, ext::kFFmpegHooksCapsule));
 
   m.def(
+      "_packet_metadata",
+      &get_packet_metadata,
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("packets"));
+  m.def(
+      "_keyframe_groups",
+      &get_keyframe_groups,
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("packets"));
+  m.def(
       "_extract_packets_at_indices",
       &extract_packets_at_indices,
       nb::call_guard<nb::gil_scoped_release>(),

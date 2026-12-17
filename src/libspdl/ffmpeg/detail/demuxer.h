@@ -76,6 +76,9 @@ class DemuxerImpl {
 
   int get_default_stream_index(MediaType media) const;
 
+  // See `Demuxer::demux_video_for_sampling`.
+  VideoPacketsPtr demux_video_for_sampling();
+
   Generator<std::map<int, AnyPackets>> streaming_demux(
       // NOLINTNEXTLINE(facebook-hte-ConstantArgumentPassByValue): owned by coro
       const std::set<int> stream_indices,

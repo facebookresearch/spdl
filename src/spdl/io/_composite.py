@@ -841,9 +841,17 @@ def sample_decode_video(
     selected frames; use ``frame_rate``, ``start`` and ``end`` of the
     sampling config to resample or trim. See :ref:`decoding-selected-frames`.
 
+    In a function fused with :py:func:`~spdl.io.fuse`,
+    ``sample_decode_video(demux_video(src), ...)`` reads only the groups that
+    it decodes, when nothing else uses the packets: for MP4 and MOV with a
+    complete sample index, demuxing reads only the metadata of the packets,
+    and decoding reads only the payloads of the decoded groups. Other sources
+    are demuxed in full. The frames are the same. See
+    :ref:`sample-decoding-from-source`.
+
     .. versionchanged:: 0.10.0
        H.264 pictures that are neither selected nor referenced are not
-       decoded.
+       decoded. Fused with ``demux_video``, only the decoded groups are read.
 
     .. mermaid::
 

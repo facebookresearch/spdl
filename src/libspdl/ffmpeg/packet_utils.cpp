@@ -16,6 +16,7 @@
 #include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/filter_graph.h"
 #include "libspdl/ffmpeg/detail/logging.h"
+#include "libspdl/ffmpeg/detail/payload_source.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
@@ -78,14 +79,39 @@ std::optional<uint32_t> read_ue(const uint8_t* data, size_t size, size_t skip) {
   return static_cast<uint32_t>(value - 1);
 }
 
+// The bytes of a packet payload in memory.
+class PacketBytes {
+  const uint8_t* data_;
+  size_t size_;
+
+ public:
+  explicit PacketBytes(const AVPacket& packet)
+      : data_(packet.data),
+        size_(packet.data && packet.size > 0 ? packet.size : 0) {}
+  size_t size() const {
+    return size_;
+  }
+  const uint8_t* at(size_t offset, size_t) const {
+    return data_ + offset;
+  }
+};
+
+// The bytes of a parameter set that its id can be in: the id is the first
+// Exp-Golomb code after at most 3 bytes, and `read_ue` reads at most 8 bytes
+// after them, plus the emulation prevention bytes.
+constexpr size_t kMaxParameterSetIdBytes = 32;
+
+// `Bytes` gives the bytes of the payload (`PacketBytes`, or
+// `detail::PayloadBytes` for packets whose payloads are not read yet):
+// `size()`, and `at(offset, len)`, a pointer to `len` bytes at `offset`.
+template <typename Bytes>
 std::optional<H264AccessUnit> h264_access_unit(
-    const AVPacket& packet,
+    const Bytes& bytes,
     const AVCodecParameters& codec) {
-  if (!packet.data || packet.size <= 0) {
+  const auto size = bytes.size();
+  if (!size) {
     return std::nullopt;
   }
-  const auto* data = packet.data;
-  const auto size = static_cast<size_t>(packet.size);
   H264AccessUnit unit;
   bool other_vcl = false;
   // In Annex B, finding the NAL units means searching the bytes for start
@@ -95,14 +121,18 @@ std::optional<H264AccessUnit> h264_access_unit(
   // type). With length prefixes, every NAL unit is checked, since it costs
   // only a jump per NAL unit.
   const auto is_vcl = [&](size_t offset) {
-    const auto type = data[offset] & 31;
+    const auto type = bytes.at(offset, 1)[0] & 31;
     return type >= 1 && type <= 5;
   };
   const auto accept_nal = [&](size_t offset, size_t length) {
-    if (length < 2 || (data[offset] & 0x80)) {
+    if (length < 2) {
       return false;
     }
-    const auto type = data[offset] & 31;
+    const auto header = bytes.at(offset, 1)[0];
+    if (header & 0x80) {
+      return false;
+    }
+    const auto type = header & 31;
     if (type == 7 || type == 8) {
       // In-band parameter sets (e.g. Annex B) are accepted only before the
       // slices of the access unit; see `result`. The SPS id follows
@@ -110,7 +140,8 @@ std::optional<H264AccessUnit> h264_access_unit(
       if (unit.idr || other_vcl) {
         return false;
       }
-      const auto id = read_ue(data + offset + 1, length - 1, type == 7 ? 3 : 0);
+      const auto n = (std::min)(length - 1, kMaxParameterSetIdBytes);
+      const auto id = read_ue(bytes.at(offset + 1, n), n, type == 7 ? 3 : 0);
       if (!id || *id >= (type == 7 ? 32u : 256u)) {
         return false;
       }
@@ -125,7 +156,7 @@ std::optional<H264AccessUnit> h264_access_unit(
       return false;
     }
     if (type == 5) {
-      if (!(data[offset] & 0x60) || other_vcl) {
+      if (!(header & 0x60) || other_vcl) {
         return false;
       }
       unit.idr = true;
@@ -152,10 +183,12 @@ std::optional<H264AccessUnit> h264_access_unit(
       if (size - offset < length_size) {
         return std::nullopt;
       }
+      const auto* prefix = bytes.at(offset, length_size);
       uint32_t length = 0;
       for (size_t i = 0; i < length_size; ++i) {
-        length = (length << 8) | data[offset++];
+        length = (length << 8) | prefix[i];
       }
+      offset += length_size;
       if (length > size - offset || !accept_nal(offset, length)) {
         return std::nullopt;
       }
@@ -163,6 +196,7 @@ std::optional<H264AccessUnit> h264_access_unit(
     }
     return result();
   }
+  const auto* data = bytes.at(0, size);
   std::optional<size_t> start;
   for (size_t i = 0; i + 3 < size; ++i) {
     if (data[i] || data[i + 1]) {
@@ -201,7 +235,8 @@ std::optional<H264AccessUnit> h264_access_unit(
 
 std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_indices(
     const std::vector<AVPacket*>& packets,
-    const AVCodecParameters* codec) {
+    const AVCodecParameters* codec,
+    const detail::PayloadSource* payload) {
   // Split the input video packets into multiple sets of packets,
   // each of which starts with a key frame.
   //
@@ -264,8 +299,10 @@ std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_indices(
           can_split_h264 = false;
         }
       }
-      const auto unit =
-          can_split_h264 ? h264_access_unit(*pkt, *codec) : std::nullopt;
+      const auto unit = !can_split_h264 ? std::nullopt
+          : payload                     ? h264_access_unit(
+                          detail::PayloadBytes{*payload, i, pkt->pos}, *codec)
+                    : h264_access_unit(PacketBytes{*pkt}, *codec);
       can_split_h264 = can_split_h264 && unit.has_value();
       independent = unit && unit->idr && (sps & ~unit->sps).none() &&
           (pps & ~unit->pps).none();
@@ -274,7 +311,12 @@ std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_indices(
         pps |= unit->pps;
       }
     }
-    if (i && (pkt->flags & AV_PKT_FLAG_KEY) && independent) {
+    // Demuxing H.264 in MP4 flags the IDR pictures as keyframes (with its
+    // parser). The packets demuxed without payloads keep the flags of the
+    // index, so the IDR check decides alone.
+    const bool key = (pkt->flags & AV_PKT_FLAG_KEY) ||
+        (payload && codec && codec->codec_id == AV_CODEC_ID_H264);
+    if (i && key && independent) {
       keyframe_pts.emplace_back(i, pkt->pts);
     }
   }
@@ -342,7 +384,8 @@ using Groups = std::vector<std::tuple<size_t, size_t, size_t>>;
 // done once per packets object (and its copies), not once per call.
 std::shared_ptr<const Groups> get_cached_keyframe_indices(
     const PacketSeries& series,
-    const AVCodecParameters* codec) {
+    const AVCodecParameters* codec,
+    const detail::PayloadSource* payload) {
   std::string key = "keyframe_groups";
   if (codec) {
     key += detail::format(":{}:", int(codec->codec_id));
@@ -354,7 +397,7 @@ std::shared_ptr<const Groups> get_cached_keyframe_indices(
   }
   return std::static_pointer_cast<const Groups>(series.get_cached(key, [&] {
     return std::make_shared<const Groups>(
-        get_keyframe_indices(detail::get_packets(series), codec));
+        get_keyframe_indices(detail::get_packets(series), codec, payload));
   }));
 }
 
@@ -369,10 +412,25 @@ extract_packets(const VideoPacketsPtr& src, size_t start, size_t end) {
   // Do not preserve timestamp as indices are already adjusted
   ret->timestamp = std::nullopt;
   ret->pkts = src->pkts.clone_range(start, end);
+  if (src->payload_source) {
+    const auto& packets = detail::get_packets(ret->pkts);
+    for (size_t i = 0; i < packets.size(); ++i) {
+      detail::read_payload(*src->payload_source, start + i, packets[i]);
+    }
+  }
   return ret;
 }
 
 } // namespace
+
+std::vector<std::tuple<int64_t, int64_t, int64_t, int, int64_t>>
+get_packet_metadata(const VideoPackets& packets) {
+  std::vector<std::tuple<int64_t, int64_t, int64_t, int, int64_t>> ret;
+  for (const auto* p : detail::get_packets(packets.pkts)) {
+    ret.emplace_back(p->pts, p->dts, p->duration, p->flags, p->pos);
+  }
+  return ret;
+}
 
 std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_groups(
     const VideoPackets& packets) {
@@ -381,11 +439,11 @@ std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_groups(
   }
   return *get_cached_keyframe_indices(
       packets.pkts,
-      packets.codec ? detail::get_codecpar(*packets.codec) : nullptr);
+      packets.codec ? detail::get_codecpar(*packets.codec) : nullptr,
+      packets.payload_source.get());
 }
 
-std::vector<std::tuple<VideoPacketsPtr, std::vector<size_t>>>
-extract_packets_at_indices(
+std::vector<GroupRange> get_group_ranges(
     const VideoPacketsPtr& src,
     std::vector<size_t> indices,
     bool h264_idr_split) {
@@ -412,10 +470,11 @@ extract_packets_at_indices(
   const auto groups = get_cached_keyframe_indices(
       src->pkts,
       h264_idr_split && src->codec ? detail::get_codecpar(*src->codec)
-                                   : nullptr);
+                                   : nullptr,
+      src->payload_source.get());
   const auto& split_indices = *groups;
 
-  std::vector<std::tuple<VideoPacketsPtr, std::vector<size_t>>> ret;
+  std::vector<GroupRange> ret;
   size_t i = 0;
   for (auto& [start, end, num_invalid] : split_indices) {
     std::vector<size_t> indices_in_window;
@@ -424,11 +483,30 @@ extract_packets_at_indices(
       ++i;
     }
     if (indices_in_window.size() > 0) {
-      ret.emplace_back(extract_packets(src, start, end), indices_in_window);
+      ret.push_back({start, end, std::move(indices_in_window)});
     }
     if (i >= indices.size()) {
       break;
     }
+  }
+  return ret;
+}
+
+VideoPacketsPtr
+extract_packet_range(const VideoPacketsPtr& src, size_t start, size_t end) {
+  return extract_packets(src, start, end);
+}
+
+std::vector<std::tuple<VideoPacketsPtr, std::vector<size_t>>>
+extract_packets_at_indices(
+    const VideoPacketsPtr& src,
+    std::vector<size_t> indices,
+    bool h264_idr_split) {
+  std::vector<std::tuple<VideoPacketsPtr, std::vector<size_t>>> ret;
+  for (auto& range :
+       get_group_ranges(src, std::move(indices), h264_idr_split)) {
+    ret.emplace_back(
+        extract_packets(src, range.start, range.end), std::move(range.indices));
   }
   return ret;
 }

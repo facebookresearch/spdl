@@ -40,6 +40,18 @@ namespace spdl::core {
 ////////////////////////////////////////////////////////////////////////////////
 // Decoder
 ////////////////////////////////////////////////////////////////////////////////
+namespace {
+template <MediaType media>
+void check_payloads(const PacketsPtr<media>& packets) {
+  if (packets && packets->payload_source) {
+    throw std::invalid_argument(
+        "The packets have no payloads: they were demuxed for sample "
+        "decoding, which reads only the payloads it decodes. Demux the "
+        "packets as usual to decode them.");
+  }
+}
+} // namespace
+
 template <MediaType media>
 Decoder<media>::Decoder(
     const Codec<media>& codec,
@@ -70,6 +82,7 @@ template <MediaType media>
 FramesPtr<media> Decoder<media>::decode_packets(
     PacketsPtr<media> packets,
     int num_frames) {
+  check_payloads(packets);
   return pImpl_->decode_packets(std::move(packets), num_frames);
 }
 
@@ -79,6 +92,7 @@ FramesPtr<media> Decoder<media>::decode_packets(
     const std::vector<int64_t>& frame_indices)
   requires VideoMedia<media>
 {
+  check_payloads(packets);
   return pImpl_->decode_packets(std::move(packets), frame_indices);
 }
 
@@ -89,6 +103,7 @@ void Decoder<media>::decode_packets(
     const std::function<void(const AVFrame*)>& sink)
   requires VideoMedia<media>
 {
+  check_payloads(packets);
   pImpl_->decode_packets(std::move(packets), frame_indices, sink);
 }
 
@@ -98,6 +113,7 @@ CPUBufferPtr Decoder<media>::decode_packets_to_buffer(
     int num_frames)
   requires VideoMedia<media>
 {
+  check_payloads(packets);
   return pImpl_->decode_packets_to_buffer(std::move(packets), num_frames);
 }
 
@@ -106,6 +122,7 @@ Generator<FramesPtr<media>> Decoder<media>::streaming_decode_packets(
     PacketsPtr<media> packets)
   requires TemporalMedia<media>
 {
+  check_payloads(packets);
   return pImpl_->streaming_decode_packets(std::move(packets));
 }
 
@@ -323,9 +340,12 @@ size_t count_before_window(const VideoPackets& packets) {
   return ret;
 }
 
+// `local(group)` is the selected frames of a group.
+template <typename Groups, typename Local>
 bool saves_decoding(
     const VideoPackets& packets,
-    const std::vector<Group>& groups,
+    const Groups& groups,
+    const Local& local,
     const std::vector<size_t>& indices,
     int num_threads) {
   const auto one_pass = count_before_window(packets) + indices.back() + 1;
@@ -340,8 +360,9 @@ bool saves_decoding(
       num_threads,
       (std::min)(groups.size(), static_cast<size_t>(num_threads))));
   double total = 0, longest = 0;
-  for (const auto& [split, local] : groups) {
-    const auto n = *std::max_element(local.begin(), local.end()) + 1;
+  for (const auto& group : groups) {
+    const auto& selected = local(group);
+    const auto n = *std::max_element(selected.begin(), selected.end()) + 1;
     num_split += n;
     total += static_cast<double>(n) + per_worker;
     longest =
@@ -350,6 +371,38 @@ bool saves_decoding(
   return num_split < one_pass ||
       (std::max)(longest, total / threads) <
       (static_cast<double>(one_pass) + threads) / threads;
+}
+
+// The groups of packets without payloads (see `Packets::payload_source`):
+// the groups are planned from the packets, and only the packets to decode
+// are read.
+std::vector<Group> plan_payload_groups(
+    const VideoPacketsPtr& packets,
+    const std::vector<size_t>& unique,
+    const std::optional<DecodeConfig>& cfg) {
+  auto ranges = get_group_ranges(packets, unique);
+  std::vector<Group> ret;
+  if (ranges.size() > 1 &&
+      !saves_decoding(
+          *packets,
+          ranges,
+          [](const GroupRange& r) -> const auto& { return r.indices; },
+          unique,
+          get_num_threads(cfg))) {
+    // One pass, as below. Decoding stops after the last selected frame, so
+    // the packets after the last group are not read.
+    auto pass = extract_packet_range(packets, 0, ranges.back().end);
+    pass->timestamp = packets->timestamp;
+    ret.emplace_back(std::move(pass), unique);
+    return ret;
+  }
+  ret.reserve(ranges.size());
+  for (auto& range : ranges) {
+    ret.emplace_back(
+        extract_packet_range(packets, range.start, range.end),
+        std::move(range.indices));
+  }
+  return ret;
 }
 
 // The sorted unique indices, and the groups to decode them.
@@ -367,9 +420,26 @@ std::pair<std::vector<size_t>, std::vector<Group>> plan_groups(
   std::vector<size_t> unique{indices};
   std::sort(unique.begin(), unique.end());
   unique.erase(std::unique(unique.begin(), unique.end()), unique.end());
+  if (packets->payload_source) {
+    if (!h264_idr_split) {
+      // Without the IDR check, the groups start at the keyframe flags of
+      // demuxing, which the packets without payloads do not have for H.264.
+      auto all = extract_packet_range(
+          packets, 0, detail::get_packets(packets->pkts).size());
+      all->timestamp = packets->timestamp;
+      return plan_groups(all, indices, cfg, h264_idr_split);
+    }
+    auto split = plan_payload_groups(packets, unique, cfg);
+    return {std::move(unique), std::move(split)};
+  }
   auto split = extract_packets_at_indices(packets, unique, h264_idr_split);
   if (h264_idr_split && split.size() > 1 &&
-      !saves_decoding(*packets, split, unique, get_num_threads(cfg))) {
+      !saves_decoding(
+          *packets,
+          split,
+          [](const Group& g) -> const auto& { return std::get<1>(g); },
+          unique,
+          get_num_threads(cfg))) {
     // The groups would cost about as much as one pass (e.g. a dense
     // selection): decode in one pass.
     split.clear();

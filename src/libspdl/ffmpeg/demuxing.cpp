@@ -10,6 +10,7 @@
 
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/demuxer.h"
+#include "libspdl/ffmpeg/detail/payload_source.h"
 
 namespace spdl::core {
 namespace detail {
@@ -88,6 +89,10 @@ template PacketsPtr<MediaType::Image> Demuxer::demux_window(
     const std::optional<TimeWindow>& window,
     const std::optional<std::string>& bsf);
 
+VideoPacketsPtr Demuxer::demux_video_for_sampling() {
+  return pImpl_->demux_video_for_sampling();
+}
+
 AnyPacketsGenerator Demuxer::streaming_demux(
     const std::set<int>& indices,
     int num_packets,
@@ -112,6 +117,34 @@ DemuxerPtr make_demuxer(
   TRACE_EVENT("demuxing", "make_demuxer");
   return std::make_unique<Demuxer>(
       detail::get_in_memory_interface(data, dmx_cfg, name));
+}
+
+DemuxerPtr make_demuxer_for_sampling(
+    const std::string& path,
+    const std::optional<DemuxConfig>& dmx_cfg,
+    const std::optional<std::string>& name) {
+  TRACE_EVENT("demuxing", "make_demuxer_for_sampling");
+  const auto cfg = dmx_cfg.value_or(DemuxConfig{});
+  if (detail::can_skip_payloads(cfg)) {
+    if (auto source = detail::open_file_source(path)) {
+      return std::make_unique<Demuxer>(
+          detail::make_sampling_interface(path, std::move(source), cfg, name));
+    }
+  }
+  return make_demuxer(path, nullptr, dmx_cfg, name);
+}
+
+DemuxerPtr make_demuxer_for_sampling(
+    std::string_view data,
+    const std::optional<DemuxConfig>& dmx_cfg,
+    const std::optional<std::string>& name) {
+  TRACE_EVENT("demuxing", "make_demuxer_for_sampling");
+  const auto cfg = dmx_cfg.value_or(DemuxConfig{});
+  if (!detail::can_skip_payloads(cfg)) {
+    return make_demuxer(data, dmx_cfg, name);
+  }
+  return std::make_unique<Demuxer>(
+      detail::make_sampling_interface(data, cfg, name));
 }
 
 } // namespace spdl::core

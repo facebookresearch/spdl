@@ -542,6 +542,8 @@ class _Graph:
         self.opened: set[int] = set()
         # Whether executing recorded operations failed.
         self.failed = False
+        # The number of operations already executed (lazy execution).
+        self._flushed = 0
 
     def _new(
         self,
@@ -628,6 +630,7 @@ class _Graph:
             out=out._reg,
             demux_config=demux_config,
             name=name,
+            for_sampling=False,
         )
         return out
 
@@ -658,6 +661,7 @@ class _Graph:
             out=out._reg,
             window=window,
             bsf=bsf,
+            for_sampling=False,
         )
         return out
 
@@ -712,6 +716,8 @@ class _Graph:
         optimized: bool,
     ) -> list[_Symbol]:
         self.use(packets, "packets", media="video", consume="sample decoding")
+        if optimized:
+            self._demux_for_sampling(packets)
         outs = [self._new("frames", "image") for _ in range(num_frames)]
         self._emit(
             "sample_decode",
@@ -725,6 +731,40 @@ class _Graph:
             optimized=optimized,
         )
         return outs
+
+    def _demux_for_sampling(self, packets: _Symbol) -> None:
+        """Demux ``packets`` for sampling, if only sample decoding uses them.
+
+        The pattern is ``sample_decode_video(demux_video(src), ...)``: the
+        open and the demux of the whole video stream are not executed yet,
+        the demuxer has no other use and is closed, and the packets have no
+        other use than metadata queries. Then demuxing reads only the
+        metadata of the packets (MP4 and MOV with a complete index), and
+        sample decoding reads only the payloads of the groups that it
+        decodes. Other sources are demuxed in full. The frames are the same.
+        """
+        pending = self.ops[self._flushed :]
+        demux = next(
+            (o for o in pending if o[0] == "demux" and o[3] == [packets._reg]), None
+        )
+        if demux is None:
+            return
+        kwargs = demux[1]
+        if kwargs["media"] != "video" or kwargs["window"] is not None or kwargs["bsf"]:
+            return
+        # Metadata queries do not use the payloads.
+        if any(packets._reg in u for op, _, u, _ in pending if op != "query"):
+            return
+        reg = kwargs["src"]
+        open_ = next((o for o in pending if o[0] == "open" and o[3] == [reg]), None)
+        if open_ is None or sum(reg in uses for _, _, uses, _ in pending) != 1:
+            return
+        ref = self.symbols.get(reg)
+        demuxer = None if ref is None else ref()
+        if demuxer is not None and not demuxer._consumed:
+            return
+        open_[1]["for_sampling"] = True
+        kwargs["for_sampling"] = True
 
     ############################################################################
     # Conversion
@@ -1721,6 +1761,11 @@ def fuse(
     Python allocator callbacks still acquire the GIL when allocating or freeing.
     Metadata of demuxers, codecs, packets and frames, ``clone()`` and
     indexing of video frames are recorded as well.
+
+    ``sample_decode_video(demux_video(src), ...)``, with no other use of the
+    packets, reads only the groups of pictures that sample decoding decodes
+    (MP4 and MOV with a complete index). See
+    :ref:`sample-decoding-from-source`.
 
     **When the GIL is disabled (free-threaded Python), fuse does nothing**,
     and the function runs eagerly. Without the GIL, a native call does not

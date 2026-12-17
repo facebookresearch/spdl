@@ -27,6 +27,7 @@ namespace spdl::core {
 namespace detail {
 struct ContainerAccess;
 struct SeriesCache;
+struct PayloadSource;
 } // namespace detail
 
 /// Media packets template forward declaration.
@@ -169,6 +170,15 @@ struct Packets {
   /// ``AVPacket::buf == NULL``), so derived objects are safe to outlive the
   /// backing memory.
   bool is_view{false};
+
+  /// When set, the packets carry no payload: their payloads are read from
+  /// the source on demand (only for the packets that are decoded), at the
+  /// positions and sizes that the container index gives. Built by
+  /// `Demuxer::demux_video_for_sampling`. The packets of a series with a
+  /// payload source cannot be decoded directly (decoders throw
+  /// `std::invalid_argument`); `extract_packets_at_indices` and sample
+  /// decoding read the payloads of the packets they extract.
+  std::shared_ptr<detail::PayloadSource> payload_source;
 
   /// Default constructor.
   Packets() = default;

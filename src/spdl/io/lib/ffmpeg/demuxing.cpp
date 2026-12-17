@@ -115,6 +115,23 @@ PyDemuxerPtr _make_demuxer_memoryview(
   return std::make_unique<PyDemuxer>(make_demuxer(data_, dmx_cfg, name));
 }
 
+// The packets of the video stream for sample decoding (see
+// `Demuxer::demux_video_for_sampling`). For `sample_decode_video` of a source.
+VideoPacketsPtr _demux_video_for_sampling(
+    const std::string& src,
+    const std::optional<DemuxConfig>& dmx_cfg) {
+  nb::gil_scoped_release __g;
+  return make_demuxer_for_sampling(src, dmx_cfg)->demux_video_for_sampling();
+}
+
+VideoPacketsPtr _demux_video_for_sampling_memoryview(
+    const nb::memoryview& data,
+    const std::optional<DemuxConfig>& dmx_cfg) {
+  auto data_ = ::spdl::detail::memoryview_to_sv(data);
+  nb::gil_scoped_release __g;
+  return make_demuxer_for_sampling(data_, dmx_cfg)->demux_video_for_sampling();
+}
+
 } // namespace
 
 void register_demuxing(nb::module_& m) {
@@ -190,5 +207,27 @@ void register_demuxing(nb::module_& m) {
       nb::arg("demux_config") = nb::none(),
       nb::arg("name") = nb::none(),
       nb::keep_alive<0, 1>());
+
+  m.def(
+      "_demux_video_for_sampling",
+      &_demux_video_for_sampling,
+      nb::arg("src"),
+      nb::kw_only(),
+      nb::arg("demux_config") = nb::none());
+
+  m.def(
+      "_demux_video_for_sampling",
+      &_demux_video_for_sampling_memoryview,
+      nb::arg("src"),
+      nb::kw_only(),
+      nb::arg("demux_config") = nb::none(),
+      nb::keep_alive<0, 1>());
+
+  m.def(
+      "_has_deferred_payloads",
+      [](const VideoPackets& packets) {
+        return packets.payload_source != nullptr;
+      },
+      nb::arg("packets"));
 }
 } // namespace spdl::core

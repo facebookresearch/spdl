@@ -557,6 +557,43 @@ When a filter changes the number of frames, the output is the frames that it out
 per selected index: the frames of a selection with repeated indices or overlapping clips go
 through the filter once each, in display order.
 
+.. _sample-decoding-from-source:
+
+Reading only the decoded groups
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+Demuxing a video reads all of its packets into memory. For a few frames of a long video, most of
+this is not used: one frame of a 5-minute 1080p video needs one group of pictures, but demuxing
+reads the whole file (about 300 MB).
+
+In a function fused with :py:func:`~spdl.io.fuse`, ``sample_decode_video(demux_video(src), ...)``
+does not read the whole file. Demuxing reads only the metadata of the packets (their timestamps,
+positions and sizes), and sample decoding reads only the payloads of the groups that it decodes.
+The frames are the same as without fusion.
+
+.. code-block:: python
+
+   @spdl.io.fuse
+   def sample(src):
+       packets = spdl.io.demux_video(src)
+       frames = spdl.io.sample_decode_video(packets, sampling_config=[0, 3000])
+       return spdl.io.convert_frames(frames)
+
+   # Reads the metadata, and the groups of frames 0 and 3000 only.
+   buffer = sample("video.mp4")
+
+This applies when the whole video stream is demuxed (no time window or bit-stream filter), the
+demuxer is closed, and sample decoding is the only use of the packets other than their metadata
+(e.g. ``codec``). Packets that other operations use (e.g. ``clone()`` or another decoding), or
+whose values Python needs before sample decoding (e.g. ``len(packets)`` in a condition), are
+demuxed in full.
+
+Only MP4 and MOV files with a complete sample index skip the payloads. All other sources are
+demuxed in full, as without fusion. These include other containers (e.g. MPEG-TS and Matroska),
+fragmented MP4, edit lists that drop or repeat samples, encrypted samples, codecs for which
+demuxing parses the payloads (other than H.264, HEVC and VP9), URLs, and local files on Windows.
+For short videos, the difference is small, since most of the file is decoded anyway.
+
 Deprecated arguments
 ~~~~~~~~~~~~~~~~~~~~
 

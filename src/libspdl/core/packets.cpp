@@ -141,7 +141,8 @@ Packets<media>::Packets(const Packets<media>& other)
       pkts(other.pkts),
       time_base(other.time_base),
       timestamp(other.timestamp),
-      codec(other.codec) {}
+      codec(other.codec),
+      payload_source(other.payload_source) {}
 
 template <MediaType media>
 Packets<media>& Packets<media>::operator=(const Packets<media>& other) {
@@ -166,6 +167,7 @@ Packets<media>& Packets<media>::operator=(Packets<media>&& other) noexcept {
   swap(timestamp, other.timestamp);
   swap(codec, other.codec);
   swap(is_view, other.is_view);
+  swap(payload_source, other.payload_source);
   return *this;
 }
 
