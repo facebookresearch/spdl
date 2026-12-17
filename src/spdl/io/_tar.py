@@ -33,6 +33,10 @@ def iter_tarfile(
 ) -> Iterator[tuple[str, memoryview]] | Iterator[tuple[str, bytes]]:
     """**[Experimental]** Parse a TAR file and yields file path and its contents.
 
+    .. versionchanged:: 0.10.0
+       For ``bytes`` input, the memoryviews of different files no longer share
+       one buffer export.
+
     .. seealso::
 
        :ref:`example-benchmark-tarfile`
@@ -47,6 +51,11 @@ def iter_tarfile(
     Yields
         If the source is ``bytes``, then it yields a series of tuples
         consist of the file name and a memoryview of the contents.
+        The memoryview of each file is independent from the others,
+        so different threads can use them at the same time,
+        also in the free-threaded build of Python.
+        (If the source is a ``memoryview``, the memoryviews share the buffer
+        of the source.)
 
         If the source is a file-like object, then it yields a series of
         tuples consist of the file name and its contents (in ``bytes``).
@@ -71,9 +80,14 @@ def iter_tarfile(
                   print(f"File: {filepath}, ({len(contents)} bytes)")
                   print(f"Preview: {contents[:30]}")
     """
-    if isinstance(src, (bytes, memoryview)):
-        mv = memoryview(src)
-        for name, offset, size in _libspdl._archive.parse_tar(mv):
-            yield name, mv[offset : offset + size]
-    else:
-        yield from _libspdl._archive.parse_tar(src)
+    match src:
+        case bytes():
+            # Each yielded view is the only export of its own managed buffer.
+            for name, offset, size in _libspdl._archive.parse_tar(memoryview(src)):
+                yield name, memoryview(src)[offset : offset + size]
+        case memoryview():
+            mv = memoryview(src)
+            for name, offset, size in _libspdl._archive.parse_tar(mv):
+                yield name, mv[offset : offset + size]
+        case _:
+            yield from _libspdl._archive.parse_tar(src)
