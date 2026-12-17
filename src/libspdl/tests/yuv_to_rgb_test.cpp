@@ -16,6 +16,8 @@
 #include <memory>
 #include <random>
 #include <stdexcept>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace spdl::core::detail {
@@ -253,12 +255,265 @@ TEST(YuvToRgbTest, Rows) {
   EXPECT_EQ(parts, whole);
 }
 
+// A random 10-bit 4:2:0 image with `ChromaUpsampling::Bicubic`.
+Image bicubic_image(int width, int height, uint32_t seed) {
+  Image image{width, height, YuvSubsampling::S420, 10, seed};
+  image.yuv.chroma = ChromaUpsampling::Bicubic;
+  return image;
+}
+
+TEST(YuvToRgbTest, BicubicImplementationsAreBitExact) {
+  // Widths with and without a tail of the vector loops (of 8, 16 and 32
+  // chroma samples), and heights with one or two chroma rows, where the
+  // rows beyond the edges repeat.
+  for (const auto impl : kImpls) {
+    if (!is_available(impl)) {
+      continue;
+    }
+    for (const int width : {1, 2, 15, 16, 17, 31, 32, 33, 64, 95, 257, 340}) {
+      for (const int height : {1, 2, 3, 4, 7}) {
+        for (const auto order : {RgbOrder::RGB, RgbOrder::BGR}) {
+          for (const auto m : kMatrices) {
+            SCOPED_TRACE(
+                std::string(to_string(impl)) + " width=" +
+                std::to_string(width) + " height=" + std::to_string(height));
+            const auto image = bicubic_image(width, height, 7);
+            const auto c = make_yuv_to_rgb_coefficients(
+                get_yuv_to_rgb(m, ColorRange::Limited), 10);
+            EXPECT_EQ(
+                convert(image, c, order, impl),
+                convert(image, c, order, YuvToRgbImpl::Scalar));
+          }
+        }
+      }
+    }
+  }
+}
+
+TEST(YuvToRgbTest, BicubicNoWritesPastTheOutput) {
+  // As `NoWritesPastTheOutput`, with interpolated chroma rows.
+  constexpr size_t kGuard = 64;
+  std::vector<int> widths;
+  for (int w = 1; w <= 128; ++w) {
+    widths.push_back(w);
+  }
+  widths.insert(widths.end(), {456, 1288, 1920});
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT2020, ColorRange::Limited), 10);
+  for (const auto impl : kImpls) {
+    if (!is_available(impl)) {
+      continue;
+    }
+    for (const int width : widths) {
+      for (const int height : {1, 2, 3}) {
+        SCOPED_TRACE(
+            std::string(to_string(impl)) + " width=" + std::to_string(width) +
+            " height=" + std::to_string(height));
+        const auto image = bicubic_image(width, height, 13);
+        const size_t size = static_cast<size_t>(3 * width * height);
+        std::vector<uint8_t> guarded(size + kGuard, 0xAB);
+        yuv_to_rgb(
+            image.yuv,
+            c,
+            RgbOrder::RGB,
+            guarded.data(),
+            3 * width,
+            0,
+            height,
+            impl);
+        EXPECT_TRUE(
+            std::all_of(
+                guarded.begin() + static_cast<ptrdiff_t>(size),
+                guarded.end(),
+                [](uint8_t b) { return b == 0xAB; }));
+        auto exact = std::make_unique<uint8_t[]>(size);
+        yuv_to_rgb(
+            image.yuv,
+            c,
+            RgbOrder::RGB,
+            exact.get(),
+            3 * width,
+            0,
+            height,
+            impl);
+        EXPECT_TRUE(
+            std::equal(exact.get(), exact.get() + size, guarded.begin()));
+      }
+    }
+  }
+}
+
+// The interpolated chroma of plane `p` at the pixel `(x, y)`, as
+// `kChromaTermBits` defines it.
+int interpolate(const Image& image, int p, int x, int y) {
+  const int last = (image.yuv.height + 1) / 2 - 1;
+  const int parity = y & 1;
+  const double scale = 1 << (kChromaTapBits - kChromaTermBits);
+  int sum = 0;
+  for (int t = 0; t < 4; ++t) {
+    const int r = std::clamp((y >> 1) - 2 + parity + t, 0, last);
+    const int s = image.sample(p, x, 2 * r);
+    sum += static_cast<int>(std::floor(s * kChromaTaps[parity][t] / scale));
+  }
+  const int round = 1 << (kChromaTermBits - 1);
+  return std::clamp((sum + round) >> kChromaTermBits, 0, 1023);
+}
+
+TEST(YuvToRgbTest, BicubicFollowsTheDefinition) {
+  // The chroma interpolated as `kChromaTermBits` defines it, then converted
+  // with the arithmetic of `YuvToRgbCoefficients`, gives the same bytes.
+  constexpr int kWidth = 38;
+  constexpr int kHeight = 11;
+  for (const auto m : kMatrices) {
+    for (const auto r : kRanges) {
+      const auto c = make_yuv_to_rgb_coefficients(get_yuv_to_rgb(m, r), 10);
+      const auto image = bicubic_image(kWidth, kHeight, 29);
+      const auto mul = [](int a, int k) { return (a * k + (1 << 14)) >> 15; };
+      const auto sat = [](int v) { return std::clamp(v >> 5, 0, 255); };
+      const ptrdiff_t linesize = kWidth * 3 + 5;
+      std::vector<uint8_t> expected(static_cast<size_t>(linesize * kHeight), 0);
+      for (int y = 0; y < kHeight; ++y) {
+        for (int x = 0; x < kWidth; ++x) {
+          const int yy = mul((image.sample(0, x, y) - c.y_offset) << 5, c.cy);
+          const int u = (interpolate(image, 1, x, y) - c.c_offset) << 5;
+          const int v = (interpolate(image, 2, x, y) - c.c_offset) << 5;
+          uint8_t* out = expected.data() + linesize * y + 3 * x;
+          out[0] = static_cast<uint8_t>(sat(yy + mul(v, c.crv) + 16));
+          out[1] = static_cast<uint8_t>(
+              sat(yy + mul(u, c.cgu) + mul(v, c.cgv) + 16));
+          out[2] = static_cast<uint8_t>(sat(yy + mul(u, c.cbu) + 16));
+        }
+      }
+      EXPECT_EQ(
+          convert(image, c, RgbOrder::RGB, YuvToRgbImpl::Scalar), expected);
+      EXPECT_EQ(convert(image, c, RgbOrder::RGB, YuvToRgbImpl::Auto), expected);
+    }
+  }
+}
+
+// The bicubic kernel (B = 0, C = 0.6) at the distance `d`.
+double bicubic(double d) {
+  constexpr double kC = 0.6;
+  d = std::abs(d);
+  if (d < 1) {
+    return (2 - kC) * d * d * d - (3 - kC) * d * d + 1;
+  }
+  if (d < 2) {
+    return kC * (-d * d * d + 5 * d * d - 8 * d + 4);
+  }
+  return 0;
+}
+
+TEST(YuvToRgbTest, BicubicWithinOneOfFloat) {
+  // The chroma rows interpolated in floating point to each luma row (the
+  // chroma row `k` is midway between the luma rows `2k` and `2k + 1`, and the
+  // rows beyond the edges repeat the edge rows), clamped to the sample
+  // range, then converted in floating point, rounded half up and clamped.
+  constexpr int kSize = 64;
+  for (const auto m : kMatrices) {
+    for (const auto r : kRanges) {
+      const auto f = get_yuv_to_rgb(m, r);
+      const auto c = make_yuv_to_rgb_coefficients(f, 10);
+      const auto image = bicubic_image(kSize, kSize, 17);
+      const auto out = convert(image, c, RgbOrder::RGB, YuvToRgbImpl::Auto);
+      const ptrdiff_t linesize = kSize * 3 + 5;
+      int max_diff = 0;
+      for (int y = 0; y < kSize; ++y) {
+        const double pos = (y >> 1) - 0.25 + 0.5 * (y & 1);
+        for (int x = 0; x < kSize; ++x) {
+          double chroma[2] = {0, 0};
+          for (int p = 1; p < 3; ++p) {
+            double v = 0;
+            for (int k = (y >> 1) - 2; k <= (y >> 1) + 2; ++k) {
+              const int row = std::clamp(k, 0, kSize / 2 - 1);
+              v += bicubic(pos - k) * image.sample(p, x, 2 * row);
+            }
+            chroma[p - 1] = std::clamp(v, 0.0, 1023.0) / 4 - 128;
+          }
+          const double yy = image.sample(0, x, y) / 4.0 - f.y_offset;
+          for (int k = 0; k < 3; ++k) {
+            const double ref =
+                f.m[k][0] * yy + f.m[k][1] * chroma[0] + f.m[k][2] * chroma[1];
+            const int expected =
+                std::clamp(static_cast<int>(std::floor(ref + 0.5)), 0, 255);
+            const int got = out[static_cast<size_t>(linesize * y + 3 * x + k)];
+            max_diff = (std::max)(max_diff, std::abs(got - expected));
+          }
+        }
+      }
+      EXPECT_LE(max_diff, 1);
+    }
+  }
+}
+
+TEST(YuvToRgbTest, BicubicOfConstantColumnsIsReplicate) {
+  // Chroma that is the same in every row of a column: the interpolation gives
+  // it back, so the output is that of replicated chroma.
+  auto image = bicubic_image(40, 10, 19);
+  for (int p = 1; p < 3; ++p) {
+    const ptrdiff_t ls = image.yuv.linesize[p];
+    for (int y = 1; y < 5; ++y) {
+      std::memcpy(
+          image.planes[p].data() + ls * y,
+          image.planes[p].data(),
+          static_cast<size_t>(ls));
+    }
+  }
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT709, ColorRange::Limited), 10);
+  const auto interpolated =
+      convert(image, c, RgbOrder::RGB, YuvToRgbImpl::Auto);
+  image.yuv.chroma = ChromaUpsampling::Replicate;
+  EXPECT_EQ(
+      interpolated, convert(image, c, RgbOrder::RGB, YuvToRgbImpl::Scalar));
+}
+
+TEST(YuvToRgbTest, BicubicRows) {
+  // Rows converted in parts (each starting at an odd or an even row) give the
+  // same output.
+  const auto image = bicubic_image(40, 9, 23);
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT2020, ColorRange::Limited), 10);
+  const auto whole = convert(image, c, RgbOrder::RGB, YuvToRgbImpl::Auto);
+  const ptrdiff_t linesize = 40 * 3 + 5;
+  std::vector<uint8_t> parts(whole.size(), 0);
+  for (const auto& [begin, end] :
+       {std::pair{0, 3}, std::pair{3, 4}, std::pair{4, 9}}) {
+    yuv_to_rgb(image.yuv, c, RgbOrder::RGB, parts.data(), linesize, begin, end);
+  }
+  EXPECT_EQ(parts, whole);
+}
+
+TEST(YuvToRgbTest, BicubicOnlyChangesTenBit420) {
+  // 4:2:2 and 4:4:4 samples have a chroma row for each luma row, so
+  // `Bicubic` does not change them.
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT709, ColorRange::Limited), 10);
+  for (const auto s : {YuvSubsampling::S422, YuvSubsampling::S444}) {
+    Image image{33, 5, s, 10, 31};
+    const auto replicated =
+        convert(image, c, RgbOrder::RGB, YuvToRgbImpl::Auto);
+    image.yuv.chroma = ChromaUpsampling::Bicubic;
+    EXPECT_EQ(convert(image, c, RgbOrder::RGB, YuvToRgbImpl::Auto), replicated);
+  }
+}
+
 TEST(YuvToRgbTest, Errors) {
   const auto f = get_yuv_to_rgb(ColorMatrix::BT601, ColorRange::Limited);
   EXPECT_THROW(make_yuv_to_rgb_coefficients(f, 12), std::invalid_argument);
   auto g = f;
   g.m[0][1] = 0.1f;
   EXPECT_THROW(make_yuv_to_rgb_coefficients(g, 8), std::invalid_argument);
+  // Interpolated chroma rows need 10-bit samples.
+  Image image{8, 4, YuvSubsampling::S420, 8, 37};
+  image.yuv.chroma = ChromaUpsampling::Bicubic;
+  EXPECT_THROW(
+      convert(
+          image,
+          make_yuv_to_rgb_coefficients(f, 8),
+          RgbOrder::RGB,
+          YuvToRgbImpl::Auto),
+      std::invalid_argument);
 }
 
 } // namespace

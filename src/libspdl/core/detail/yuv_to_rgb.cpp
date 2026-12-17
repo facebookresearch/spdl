@@ -17,6 +17,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #if defined(__x86_64__) || defined(_M_X64)
 #define SPDL_YUV_X86
@@ -808,6 +809,291 @@ RowsFn select(const YuvPlanes& src, RgbOrder order, YuvToRgbImpl impl) {
           detail::format("Samples must be 8 or 10 bits. Found: {}", src.bits));
   }
 }
+
+////////////////////////////////////////////////////////////////////////////////
+// Bicubic chroma rows (10-bit 4:2:0)
+////////////////////////////////////////////////////////////////////////////////
+// The bicubic kernel of Mitchell and Netravali, with B = 0 and C = 0.6, at
+// the distance `d`.
+constexpr double bicubic(double d) {
+  constexpr double C = 0.6;
+  d = d < 0 ? -d : d;
+  if (d < 1) {
+    return (2 - C) * d * d * d - (3 - C) * d * d + 1;
+  }
+  if (d < 2) {
+    return C * (-d * d * d + 5 * d * d - 8 * d + 4);
+  }
+  return 0;
+}
+
+// Whether `kChromaTaps` follow their definition: the luma row `2k + p` is at
+// the chroma row position `k - 1/4 + p/2`, and the weight of the chroma row
+// `k - 2 + p + t` is `bicubic` of their distance, rounded with the rounding
+// error of the weights before it.
+constexpr bool check_chroma_taps() {
+  for (int p = 0; p < 2; ++p) {
+    double error = 0;
+    int sum = 0;
+    for (int t = 0; t < 4; ++t) {
+      const double distance = -0.25 + 0.5 * p - (t - 2 + p);
+      const double w = bicubic(distance) * (1 << kChromaTapBits) + error;
+      const int q = static_cast<int>(w < 0 ? w - 0.5 : w + 0.5);
+      if (q != kChromaTaps[p][t]) {
+        return false;
+      }
+      error = w - q;
+      sum += q;
+    }
+    if (sum != 1 << kChromaTapBits) {
+      return false;
+    }
+  }
+  return true;
+}
+static_assert(check_chroma_taps());
+// The two rows of a pair take the middle row with the same weight, so the
+// implementations compute that term once.
+static_assert(kChromaTaps[0][2] == kChromaTaps[1][1]);
+
+// The SIMD implementations compute a term as the high 16 bits of a 16-bit
+// product (x86 `pmulhw`): of the sample shifted left by `kChromaSampleShift`
+// (so that 10 bits span 15) and of the weight shifted left by
+// `kChromaWeightShift`.
+constexpr int kChromaSampleShift = 5;
+constexpr int kChromaWeightShift =
+    16 - kChromaSampleShift - (kChromaTapBits - kChromaTermBits);
+static_assert(kChromaWeightShift == 3);
+
+constexpr int16_t shifted_weight(int p, int t) {
+  return static_cast<int16_t>(kChromaTaps[p][t] * (1 << kChromaWeightShift));
+}
+
+// The chroma rows `k - 2` to `k + 2` of plane `p`, for the luma rows `2k`
+// (`kChromaTaps[0]` takes the rows 0 to 3 of them) and `2k + 1`
+// (`kChromaTaps[1]` takes the rows 1 to 4), with the rows beyond the edges
+// repeating the edge rows.
+struct ChromaWindow {
+  const uint16_t* r[5];
+  int width;
+
+  ChromaWindow(const YuvPlanes& s, int p, int k)
+      : r{}, width{(s.width + 1) / 2} {
+    const int last = (s.height + 1) / 2 - 1;
+    for (int i = 0; i < 5; ++i) {
+      r[i] = row<uint16_t>(
+          s.data[p], s.linesize[p], std::clamp(k - 2 + i, 0, last));
+    }
+  }
+};
+
+// The term of a sample and its weight (see `kChromaTermBits`).
+inline int32_t chroma_term(uint16_t s, int16_t w) {
+  return (int32_t{s} * w) >> (kChromaTapBits - kChromaTermBits);
+}
+
+// The interpolated sample of the sum of 4 terms.
+inline uint16_t chroma_sample(int32_t sum) {
+  const int32_t v = (sum + (1 << (kChromaTermBits - 1))) >> kChromaTermBits;
+  return static_cast<uint16_t>(std::clamp(v, 0, 1023));
+}
+
+// The interpolated samples `[x0, width)` of the luma rows `2k` (`out0`) and
+// `2k + 1` (`out1`), one at a time.
+void interpolate_scalar(
+    const ChromaWindow& c,
+    uint16_t* __restrict out0,
+    uint16_t* __restrict out1,
+    int x0) {
+  for (int x = x0; x < c.width; ++x) {
+    int32_t sum0 = 0;
+    int32_t sum1 = 0;
+    for (int t = 0; t < 4; ++t) {
+      sum0 += chroma_term(c.r[t][x], kChromaTaps[0][t]);
+      sum1 += chroma_term(c.r[t + 1][x], kChromaTaps[1][t]);
+    }
+    out0[x] = chroma_sample(sum0);
+    out1[x] = chroma_sample(sum1);
+  }
+}
+
+// The interpolation of `Scalar` and `Vector`.
+void interpolate_plain(const ChromaWindow& c, uint16_t* out0, uint16_t* out1) {
+  interpolate_scalar(c, out0, out1, 0);
+}
+
+#ifdef SPDL_YUV_X86
+SPDL_AVX2 void
+interpolate_avx2(const ChromaWindow& c, uint16_t* out0, uint16_t* out1) {
+  __m256i w0[4], w1[4];
+  for (int t = 0; t < 4; ++t) {
+    w0[t] = _mm256_set1_epi16(shifted_weight(0, t));
+    w1[t] = _mm256_set1_epi16(shifted_weight(1, t));
+  }
+  const __m256i round = _mm256_set1_epi16(1 << (kChromaTermBits - 1));
+  const __m256i zero = _mm256_setzero_si256();
+  const __m256i max = _mm256_set1_epi16(1023);
+  int x = 0;
+  for (; x + 16 <= c.width; x += 16) {
+    __m256i s[5];
+    for (int i = 0; i < 5; ++i) {
+      s[i] = _mm256_slli_epi16(
+          _mm256_loadu_si256(reinterpret_cast<const __m256i*>(c.r[i] + x)),
+          kChromaSampleShift);
+    }
+    const __m256i mid =
+        _mm256_add_epi16(round, _mm256_mulhi_epi16(s[2], w0[2]));
+    __m256i sum0 = mid;
+    __m256i sum1 = mid;
+    for (const int t : {0, 1, 3}) {
+      sum0 = _mm256_add_epi16(sum0, _mm256_mulhi_epi16(s[t], w0[t]));
+    }
+    for (const int t : {0, 2, 3}) {
+      sum1 = _mm256_add_epi16(sum1, _mm256_mulhi_epi16(s[t + 1], w1[t]));
+    }
+    sum0 = _mm256_srai_epi16(sum0, kChromaTermBits);
+    sum1 = _mm256_srai_epi16(sum1, kChromaTermBits);
+    _mm256_storeu_si256(
+        reinterpret_cast<__m256i*>(out0 + x),
+        _mm256_min_epi16(_mm256_max_epi16(sum0, zero), max));
+    _mm256_storeu_si256(
+        reinterpret_cast<__m256i*>(out1 + x),
+        _mm256_min_epi16(_mm256_max_epi16(sum1, zero), max));
+  }
+  interpolate_scalar(c, out0, out1, x);
+}
+
+SPDL_AVX512 void
+interpolate_avx512(const ChromaWindow& c, uint16_t* out0, uint16_t* out1) {
+  __m512i w0[4], w1[4];
+  for (int t = 0; t < 4; ++t) {
+    w0[t] = _mm512_set1_epi16(shifted_weight(0, t));
+    w1[t] = _mm512_set1_epi16(shifted_weight(1, t));
+  }
+  const __m512i round = _mm512_set1_epi16(1 << (kChromaTermBits - 1));
+  const __m512i zero = _mm512_setzero_si512();
+  const __m512i max = _mm512_set1_epi16(1023);
+  int x = 0;
+  for (; x + 32 <= c.width; x += 32) {
+    __m512i s[5];
+    for (int i = 0; i < 5; ++i) {
+      s[i] =
+          _mm512_slli_epi16(_mm512_loadu_si512(c.r[i] + x), kChromaSampleShift);
+    }
+    const __m512i mid =
+        _mm512_add_epi16(round, _mm512_mulhi_epi16(s[2], w0[2]));
+    __m512i sum0 = mid;
+    __m512i sum1 = mid;
+    for (const int t : {0, 1, 3}) {
+      sum0 = _mm512_add_epi16(sum0, _mm512_mulhi_epi16(s[t], w0[t]));
+    }
+    for (const int t : {0, 2, 3}) {
+      sum1 = _mm512_add_epi16(sum1, _mm512_mulhi_epi16(s[t + 1], w1[t]));
+    }
+    sum0 = _mm512_srai_epi16(sum0, kChromaTermBits);
+    sum1 = _mm512_srai_epi16(sum1, kChromaTermBits);
+    _mm512_storeu_si512(
+        out0 + x, _mm512_min_epi16(_mm512_max_epi16(sum0, zero), max));
+    _mm512_storeu_si512(
+        out1 + x, _mm512_min_epi16(_mm512_max_epi16(sum1, zero), max));
+  }
+  interpolate_scalar(c, out0, out1, x);
+}
+#endif
+
+#ifdef SPDL_YUV_NEON
+// `vqdmulh` is `(2 * a * b) >> 16`, so half of each (even) shifted weight
+// gives the term; `vrshr` adds the rounding.
+void interpolate_neon(const ChromaWindow& c, uint16_t* out0, uint16_t* out1) {
+  constexpr auto w = [](int p, int t) {
+    return static_cast<int16_t>(shifted_weight(p, t) / 2);
+  };
+  const int16x8_t zero = vdupq_n_s16(0);
+  const int16x8_t max = vdupq_n_s16(1023);
+  int x = 0;
+  for (; x + 8 <= c.width; x += 8) {
+    int16x8_t s[5];
+    for (int i = 0; i < 5; ++i) {
+      s[i] = vshlq_n_s16(
+          vreinterpretq_s16_u16(vld1q_u16(c.r[i] + x)), kChromaSampleShift);
+    }
+    const int16x8_t mid = vqdmulhq_n_s16(s[2], w(0, 2));
+    int16x8_t sum0 = mid;
+    int16x8_t sum1 = mid;
+    for (const int t : {0, 1, 3}) {
+      sum0 = vaddq_s16(sum0, vqdmulhq_n_s16(s[t], w(0, t)));
+    }
+    for (const int t : {0, 2, 3}) {
+      sum1 = vaddq_s16(sum1, vqdmulhq_n_s16(s[t + 1], w(1, t)));
+    }
+    sum0 = vrshrq_n_s16(sum0, kChromaTermBits);
+    sum1 = vrshrq_n_s16(sum1, kChromaTermBits);
+    vst1q_u16(
+        out0 + x, vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(sum0, zero), max)));
+    vst1q_u16(
+        out1 + x, vreinterpretq_u16_s16(vminq_s16(vmaxq_s16(sum1, zero), max)));
+  }
+  interpolate_scalar(c, out0, out1, x);
+}
+#endif
+
+// Writes the interpolated chroma of the luma rows `2k` and `2k + 1` of a
+// window. Every implementation gives the same result.
+using InterpolateFn = void (*)(const ChromaWindow&, uint16_t*, uint16_t*);
+
+InterpolateFn select_interpolate(YuvToRgbImpl impl) {
+  switch (impl) {
+#ifdef SPDL_YUV_X86
+    case YuvToRgbImpl::AVX2:
+      return &interpolate_avx2;
+    case YuvToRgbImpl::AVX512:
+      return &interpolate_avx512;
+#endif
+#ifdef SPDL_YUV_NEON
+    case YuvToRgbImpl::NEON:
+      return &interpolate_neon;
+#endif
+    default:
+      return &interpolate_plain;
+  }
+}
+
+// `yuv_to_rgb` of 10-bit 4:2:0 samples with `ChromaUpsampling::Bicubic`: for
+// each pair of luma rows, the chroma is interpolated into scratch rows, from
+// which each row is converted as 4:2:2.
+void yuv_to_rgb_bicubic(
+    const YuvPlanes& src,
+    const YuvToRgbCoefficients& coefficients,
+    RgbOrder order,
+    uint8_t* dst,
+    ptrdiff_t dst_linesize,
+    int row_begin,
+    int row_end,
+    YuvToRgbImpl impl) {
+  YuvPlanes rows = src;
+  rows.subsampling = YuvSubsampling::S422;
+  rows.chroma = ChromaUpsampling::Replicate;
+  rows.linesize[1] = 0;
+  rows.linesize[2] = 0;
+  const YuvToRgbImpl resolved = resolve(impl);
+  const auto cw = static_cast<size_t>((src.width + 1) / 2);
+  // The U and the V samples of the luma rows `2k` and `2k + 1`.
+  std::vector<uint16_t> scratch(4 * cw);
+  uint16_t* const u[2] = {scratch.data(), scratch.data() + cw};
+  uint16_t* const v[2] = {scratch.data() + 2 * cw, scratch.data() + 3 * cw};
+  const RowsFn convert = select(rows, order, resolved);
+  const InterpolateFn interpolate = select_interpolate(resolved);
+  for (int k = row_begin / 2; 2 * k < row_end; ++k) {
+    interpolate(ChromaWindow{src, 1, k}, u[0], u[1]);
+    interpolate(ChromaWindow{src, 2, k}, v[0], v[1]);
+    const int end = (std::min)(2 * k + 2, row_end);
+    for (int y = (std::max)(2 * k, row_begin); y < end; ++y) {
+      rows.data[1] = reinterpret_cast<const uint8_t*>(u[y & 1]);
+      rows.data[2] = reinterpret_cast<const uint8_t*>(v[y & 1]);
+      convert(rows, coefficients, dst + dst_linesize * y, nullptr, y);
+    }
+  }
+}
 } // namespace
 
 YuvToRgbCoefficients make_yuv_to_rgb_coefficients(const YuvToRgb& m, int bits) {
@@ -863,6 +1149,11 @@ YuvToRgbImpl get_default_impl() {
   return impl;
 }
 
+bool is_10bit_conversion_enabled() {
+  static const bool enabled = get_env("SPDL_YUV_TO_RGB_10BIT") != "0";
+  return enabled;
+}
+
 std::string_view to_string(YuvToRgbImpl impl) {
   switch (impl) {
     case YuvToRgbImpl::Auto:
@@ -890,6 +1181,17 @@ void yuv_to_rgb(
     int row_begin,
     int row_end,
     YuvToRgbImpl impl) {
+  if (src.chroma == ChromaUpsampling::Bicubic &&
+      src.subsampling == YuvSubsampling::S420) {
+    if (src.bits != 10) {
+      throw std::invalid_argument(
+          detail::format(
+              "Bicubic chroma rows need 10-bit samples. Found: {}", src.bits));
+    }
+    yuv_to_rgb_bicubic(
+        src, coefficients, order, dst, dst_linesize, row_begin, row_end, impl);
+    return;
+  }
   const RowsFn fn = select(src, order, resolve(impl));
   // With 4:2:0, the two rows of a chroma row are converted together.
   const bool pairs = src.subsampling == YuvSubsampling::S420;

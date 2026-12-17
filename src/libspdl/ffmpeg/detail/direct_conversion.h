@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 
 struct AVFrame;
@@ -34,9 +35,12 @@ bool is_rgb24_conversion(const std::string& filter_desc);
 // the default of `get_video_filter_desc`), straight into the output buffer (see
 // `yuv_to_rgb`), instead of converting them into frames of the filter graph
 // and copying those. The color matrix and range follow the frame's tags, as
-// the filter graph's `scale` filter does (untagged: BT.601, limited range);
-// the chroma of a 2x2 or 2x1 block applies to each of its pixels. Frames of
-// other formats or matrices take the filter graph.
+// the filter graph's `scale` filter does (untagged: BT.601, limited range).
+// The chroma of a 2x2 or 2x1 block applies to each of its pixels, except
+// that the chroma rows of 10-bit 4:2:0 frames are interpolated
+// (`ChromaUpsampling::Bicubic`), as the filter graph's `swscale` does. Frames
+// of other formats or matrices, and 10-bit frames whose subsampled width or
+// height is odd, take the filter graph.
 class DirectConverter {
   struct Impl;
   std::unique_ptr<Impl> impl_;
@@ -48,10 +52,13 @@ class DirectConverter {
   // RGB. With `async`, the direct conversions run on a worker thread, in
   // order, while the caller decodes the next frames; `wait` waits for them.
   // With `never_direct` (for tests), every frame takes the filter graph.
+  // `ten_bit` says whether 10-bit frames are converted directly (default:
+  // `is_10bit_conversion_enabled`); without it, they take the filter graph.
   static std::unique_ptr<DirectConverter> create(
       const std::string& filter_desc,
       bool async = false,
-      bool never_direct = false);
+      bool never_direct = false,
+      std::optional<bool> ten_bit = std::nullopt);
   ~DirectConverter();
 
   DirectConverter(const DirectConverter&) = delete;

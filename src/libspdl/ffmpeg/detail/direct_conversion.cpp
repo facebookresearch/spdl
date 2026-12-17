@@ -80,11 +80,16 @@ bool is_rgb24_conversion(const std::string& filter_desc) {
 }
 
 namespace {
-// The properties of a frame that its conversion depends on.
-using Kind = std::tuple<int, int, int>;
+// The properties of a frame that its conversion depends on: the pixel
+// format, the color tags, and whether the width and the height are odd.
+using Kind = std::tuple<int, int, int, int>;
 
 Kind get_kind(const AVFrame* f) {
-  return {f->format, f->colorspace, f->color_range};
+  return {
+      f->format,
+      f->colorspace,
+      f->color_range,
+      (f->width & 1) | ((f->height & 1) << 1)};
 }
 
 // The direct conversion of one kind of frames.
@@ -92,13 +97,30 @@ struct Kernel {
   YuvSubsampling subsampling;
   int bits;
   bool full_range;
+  ChromaUpsampling chroma;
   YuvToRgbCoefficients coefficients;
 };
 
-// The planar 8-bit YUV layouts, and the full-range "J" formats. 10-bit frames
-// take the filter graph: its swscale interpolates their chroma, and the
-// kernel replicates it, so the output would change at chroma edges.
-std::optional<std::tuple<YuvSubsampling, int, bool>> get_layout(int format) {
+using Layout = std::tuple<YuvSubsampling, int, bool>;
+
+// The planar 10-bit little-endian YUV layouts, which the HEVC, H.264, VP9 and
+// AV1 decoders output.
+std::optional<Layout> get_10bit_layout(AVPixelFormat format) {
+  switch (format) {
+    case AV_PIX_FMT_YUV420P10LE:
+      return Layout{YuvSubsampling::S420, 10, false};
+    case AV_PIX_FMT_YUV422P10LE:
+      return Layout{YuvSubsampling::S422, 10, false};
+    case AV_PIX_FMT_YUV444P10LE:
+      return Layout{YuvSubsampling::S444, 10, false};
+    default:
+      return std::nullopt;
+  }
+}
+
+// The planar 8-bit YUV layouts, the full-range "J" formats, and with
+// `ten_bit`, the 10-bit layouts.
+std::optional<Layout> get_layout(int format, bool ten_bit) {
   switch (static_cast<AVPixelFormat>(format)) {
     case AV_PIX_FMT_YUV420P:
       return std::tuple{YuvSubsampling::S420, 8, false};
@@ -113,8 +135,24 @@ std::optional<std::tuple<YuvSubsampling, int, bool>> get_layout(int format) {
     case AV_PIX_FMT_YUVJ444P:
       return std::tuple{YuvSubsampling::S444, 8, true};
     default:
-      return std::nullopt;
+      return ten_bit ? get_10bit_layout(static_cast<AVPixelFormat>(format))
+                     : std::nullopt;
   }
+}
+
+// Whether a dimension that the chroma subsampling halves is odd. With such
+// 10-bit frames, the filter graph's `swscale` scales the chroma to the luma
+// size, which the kernel does not do.
+bool has_odd_chroma_size(YuvSubsampling subsampling, const AVFrame* frame) {
+  switch (subsampling) {
+    case YuvSubsampling::S420:
+      return (frame->width & 1) || (frame->height & 1);
+    case YuvSubsampling::S422:
+      return frame->width & 1;
+    case YuvSubsampling::S444:
+      return false;
+  }
+  return true;
 }
 
 // The color matrix of the frame's tag, as the filter graph's `scale` filter
@@ -135,18 +173,26 @@ std::optional<ColorMatrix> get_matrix(AVColorSpace colorspace) {
   }
 }
 
-std::optional<Kernel> make_kernel(const AVFrame* frame) {
-  const auto layout = get_layout(frame->format);
+// The kernel of a frame, if it can be converted directly. The filter graph's
+// `swscale` interpolates the chroma rows of 10-bit 4:2:0 frames, so the kernel
+// does too. (With 8-bit frames, it replicates them.)
+std::optional<Kernel> make_kernel(const AVFrame* frame, bool ten_bit) {
+  const auto layout = get_layout(frame->format, ten_bit);
   const auto matrix = get_matrix(static_cast<AVColorSpace>(frame->colorspace));
   if (!layout || !matrix) {
     return std::nullopt;
   }
   const auto [subsampling, bits, j_format] = *layout;
+  if (bits > 8 && has_odd_chroma_size(subsampling, frame)) {
+    return std::nullopt;
+  }
   const bool full = j_format || frame->color_range == AVCOL_RANGE_JPEG;
   return Kernel{
       .subsampling = subsampling,
       .bits = bits,
       .full_range = full,
+      .chroma =
+          bits > 8 ? ChromaUpsampling::Bicubic : ChromaUpsampling::Replicate,
       .coefficients = make_yuv_to_rgb_coefficients(
           get_yuv_to_rgb(
               *matrix, full ? ColorRange::Full : ColorRange::Limited),
@@ -172,7 +218,8 @@ void convert(
       .width = width,
       .height = height,
       .subsampling = k->subsampling,
-      .bits = k->bits};
+      .bits = k->bits,
+      .chroma = k->chroma};
   yuv_to_rgb(
       planes, k->coefficients, RgbOrder::RGB, data[0], linesize[0], 0, height);
 }
@@ -297,6 +344,7 @@ struct DirectConverter::Impl {
   AVPixelFormat format;
   FilterGraphImpl graph;
   bool never_direct;
+  bool ten_bit;
   // The kinds of frames converted directly, and those that take the filter
   // graph.
   std::map<Kind, Kernel> direct;
@@ -334,7 +382,7 @@ struct DirectConverter::Impl {
     if (filtered.contains(kind)) {
       return nullptr;
     }
-    auto kernel = never_direct ? std::nullopt : make_kernel(frame);
+    auto kernel = never_direct ? std::nullopt : make_kernel(frame, ten_bit);
     if (!kernel) {
       filtered.insert(kind);
       return nullptr;
@@ -351,7 +399,8 @@ DirectConverter::~DirectConverter() = default;
 std::unique_ptr<DirectConverter> DirectConverter::create(
     const std::string& filter_desc,
     bool async,
-    bool never_direct) {
+    bool never_direct,
+    std::optional<bool> ten_bit) {
   if (!is_rgb24_conversion(filter_desc)) {
     return nullptr;
   }
@@ -360,6 +409,7 @@ std::unique_ptr<DirectConverter> DirectConverter::create(
           .format = AV_PIX_FMT_RGB24,
           .graph = FilterGraphImpl{filter_desc},
           .never_direct = never_direct,
+          .ten_bit = ten_bit.value_or(is_10bit_conversion_enabled()),
           .direct = {},
           .filtered = {},
           .num_direct = 0,

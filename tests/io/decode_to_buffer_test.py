@@ -15,8 +15,16 @@ import spdl.io
 from parameterized import parameterized
 from spdl.io import _core, _fuse, _sampling
 from spdl.io.lib import _libspdl
+from spdl.io.utils import get_ffmpeg_versions
 
-from ..fixture import assert_rgb_close, FFMPEG_CLI, get_sample, SrcInfo
+from ..fixture import (
+    assert_rgb_close,
+    FFMPEG_CLI,
+    get_sample,
+    RGB_ATOL_8BIT,
+    RGB_ATOL_10BIT,
+    SrcInfo,
+)
 
 # name -> (pixel format, codec, extra encoder options)
 _CLIPS: dict[str, tuple[str, str, str]] = {
@@ -73,9 +81,26 @@ def _reference(path: str, filter_desc: str | None, **kwargs: Any) -> Any:
     return spdl.io.convert_frames(frames)
 
 
+def _atol(clip: str) -> int:
+    return RGB_ATOL_10BIT if clip == "10bit" else RGB_ATOL_8BIT
+
+
+def _kernel_differs_from_filter_graph(clip: str, filter_name: str) -> bool:
+    """For the chroma rows of 10-bit 4:2:0 frames, the kernel follows the
+    bicubic filter of swscale, which the scale filter of FFmpeg 5 and later
+    (libavfilter 8) uses. The scale filter of FFmpeg 4 uses the bilinear
+    filter, whose values differ by more than ``RGB_ATOL_10BIT`` at the edges
+    of colors."""
+    return (
+        clip == "10bit"
+        and filter_name == "rgb"
+        and get_ffmpeg_versions()["libavfilter"][0] < 8
+    )
+
+
 class TestDecodeToBuffer(unittest.TestCase):
-    def assert_same(self, buffer: Any, ref: Any) -> None:
-        assert_rgb_close(spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref))
+    def assert_same(self, buffer: Any, ref: Any, atol: int = RGB_ATOL_8BIT) -> None:
+        assert_rgb_close(spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), atol)
         self.assertEqual(buffer.metadata.pts, ref.metadata.pts)
         self.assertEqual(buffer.metadata.time_base, ref.metadata.time_base)
 
@@ -93,6 +118,8 @@ class TestDecodeToBuffer(unittest.TestCase):
         for 8-bit, 10-bit and color-tagged clips, with and without color
         conversion, crop and resize, and with 1, 2, 4 or automatic decoder
         threads."""
+        if _kernel_differs_from_filter_graph(clip, filter_name):
+            self.skipTest("The scale filter of FFmpeg 4 is bilinear.")
         path = _sample(clip)
         filter_desc = _FILTERS[filter_name]
         ref = _reference(path, filter_desc)
@@ -101,7 +128,7 @@ class TestDecodeToBuffer(unittest.TestCase):
                 buffer = _core._decode_packets_to_buffer(
                     spdl.io.demux_video(path), _config(threads), filter_desc
                 )
-                self.assert_same(buffer, ref)
+                self.assert_same(buffer, ref, _atol(clip))
                 frames = spdl.io.decode_packets(
                     spdl.io.demux_video(path),
                     decode_config=_config(threads),
@@ -144,9 +171,11 @@ class TestDecodeToBuffer(unittest.TestCase):
 
     def test_load_video(self) -> None:
         """`load_video` decodes into the buffer, with the same result."""
+        if _kernel_differs_from_filter_graph("10bit", "rgb"):
+            self.skipTest("The scale filter of FFmpeg 4 is bilinear.")
         path = _sample("10bit")
         ref = _reference(path, spdl.io.get_video_filter_desc())
-        self.assert_same(spdl.io.load_video(path), ref)
+        self.assert_same(spdl.io.load_video(path), ref, RGB_ATOL_10BIT)
 
     def test_fused(self) -> None:
         """A fused decoding and conversion decodes into the buffer when nothing
@@ -183,6 +212,8 @@ class TestDecodeToBuffer(unittest.TestCase):
         overlapping clips, or by time) gives the buffer of converting the
         selected frames, with any number of decoder threads, with one pass or
         several groups."""
+        if _kernel_differs_from_filter_graph(clip, filter_name):
+            self.skipTest("The scale filter of FFmpeg 4 is bilinear.")
         path = _sample(clip)
         desc = (
             "fps=5,format=pix_fmts=rgb24"
@@ -220,7 +251,7 @@ class TestDecodeToBuffer(unittest.TestCase):
                     buffer = _libspdl._decode_frames_at_to_buffer(
                         packets, indices, **kwargs
                     )
-                    self.assert_same(buffer, ref)
+                    self.assert_same(buffer, ref, _atol(clip))
 
     def test_sampled_fused(self) -> None:
         """A fused `sample_decode_video` and batch conversion decodes into the

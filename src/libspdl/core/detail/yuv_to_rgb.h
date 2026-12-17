@@ -23,15 +23,57 @@ enum class YuvSubsampling {
   S444, ///< Chroma at full size.
 };
 
+/// How the chroma rows of 4:2:0 samples are spread to the luma rows.
+enum class ChromaUpsampling {
+  /// The chroma of a 2x2 block applies to each of its pixels.
+  Replicate,
+  /// Each luma row takes an interpolation of 4 chroma rows (see
+  /// `kChromaTaps`). Horizontally, the chroma of a 2x1 block applies to both
+  /// pixels. Only 10-bit 4:2:0 samples take it: 4:2:2 and 4:4:4 samples
+  /// have a chroma row for each luma row.
+  Bicubic,
+};
+
+/// The fractional bits of `kChromaTaps`.
+inline constexpr int kChromaTapBits = 12;
+
+/// The weights of `ChromaUpsampling::Bicubic`, with `kChromaTapBits`
+/// fractional bits (they sum to 4096).
+///
+/// The chroma row `k` is midway between the luma rows `2k` and `2k + 1`
+/// (the "center" siting that FFmpeg's `scale` filter uses by default), so
+/// the luma row `2k + p` (`p` is 0 or 1) is at the chroma row position
+/// `k - 1/4 + p/2`. It takes the chroma rows `k - 2 + p` to `k + 1 + p`,
+/// with the weights `kChromaTaps[p][0]` to `kChromaTaps[p][3]`. The rows
+/// beyond the edges repeat the edge rows. The weights are the bicubic kernel
+/// with B = 0 and C = 0.6 (the default of FFmpeg's `swscale`) at the
+/// distances 1.75, 0.75, 0.25 and 1.25 (`p = 0`; mirrored for `p = 1`),
+/// each rounded with the rounding error of the weights before it.
+inline constexpr int16_t kChromaTaps[2][4] = {
+    {-115, 985, 3572, -346},
+    {-346, 3572, 985, -115}};
+
+/// The fractional bits of the terms of `ChromaUpsampling::Bicubic`.
+///
+/// A 10-bit chroma sample `s` and its weight `w` give the term
+/// `floor(s * w / 2^(kChromaTapBits - kChromaTermBits))`, and the
+/// interpolated sample is
+/// `clamp((t0 + t1 + t2 + t3 + 2^(kChromaTermBits - 1)) >> kChromaTermBits,
+/// 0, 1023)`. (A term is the high 16 bits of the product of `s << 5` and
+/// `w << 3`, as x86 `pmulhw` gives.) The interpolated chroma then takes
+/// the conversion of `YuvToRgbCoefficients`.
+inline constexpr int kChromaTermBits = 4;
+
 /// Planar YUV samples. With 8 bits, a sample is a byte; with 10 bits, a
 /// little-endian 16-bit word (FFmpeg's `yuv4xxp10le`).
 struct YuvPlanes {
-  const uint8_t* data[3];
-  ptrdiff_t linesize[3];
-  int width;
-  int height;
-  YuvSubsampling subsampling;
-  int bits;
+  const uint8_t* data[3]{};
+  ptrdiff_t linesize[3]{};
+  int width = 0;
+  int height = 0;
+  YuvSubsampling subsampling = YuvSubsampling::S420;
+  int bits = 8;
+  ChromaUpsampling chroma = ChromaUpsampling::Replicate;
 };
 
 /// The interleaved 8-bit RGB layouts.
@@ -95,10 +137,11 @@ std::string_view to_string(YuvToRgbImpl impl);
 /// Convert rows `[row_begin, row_end)` of `src` to interleaved 8-bit RGB (or
 /// BGR) at `dst` (the start of row 0; rows `dst_linesize` bytes apart).
 /// The chroma of a 2x2 (4:2:0) or 2x1 (4:2:2) block applies to each of its
-/// pixels. The result is the same with every implementation (see
-/// `YuvToRgbCoefficients`).
-/// @throws std::invalid_argument If `impl` is not available, or the
-/// samples are not 8 or 10 bits.
+/// pixels, or with 10-bit 4:2:0 samples, follows `src.chroma`. The result is
+/// the same with every implementation (see `YuvToRgbCoefficients` and
+/// `kChromaTermBits`).
+/// @throws std::invalid_argument If `impl` is not available, the samples are
+/// not 8 or 10 bits, or 8-bit 4:2:0 samples have `ChromaUpsampling::Bicubic`.
 void yuv_to_rgb(
     const YuvPlanes& src,
     const YuvToRgbCoefficients& coefficients,
@@ -108,5 +151,11 @@ void yuv_to_rgb(
     int row_begin,
     int row_end,
     YuvToRgbImpl impl = YuvToRgbImpl::Auto);
+
+/// Whether decoding converts 10-bit frames to RGB with `yuv_to_rgb` (see
+/// `DirectConverter`): yes, unless the environment variable
+/// `SPDL_YUV_TO_RGB_10BIT` is "0" (read once per process). With "0", they
+/// take the filter graph (FFmpeg's `swscale`).
+bool is_10bit_conversion_enabled();
 
 } // namespace spdl::core::detail
