@@ -10,6 +10,7 @@ import multiprocessing as mp
 import os
 import pickle
 import tempfile
+import threading
 import unittest
 from functools import partial
 from multiprocessing import reduction, resource_sharer
@@ -29,6 +30,9 @@ _TIMEOUT_S = 60
 # Set by ``_init_worker`` in each worker.
 _INIT_VALUE: int | None = None
 
+# Workers start from several threads, and appends to one file can race on Windows.
+_COUNT_LOCK = threading.Lock()
+
 
 def _rebuild(path: str, value: int) -> "_Counted":
     return _Counted(path, value)
@@ -46,7 +50,7 @@ class _Counted:
         self.value = value
 
     def __reduce__(self) -> tuple[Any, tuple[str, int]]:
-        with open(self.path, "a") as f:
+        with _COUNT_LOCK, open(self.path, "a") as f:
             f.write("x\n")
         return _rebuild, (self.path, self.value)
 
