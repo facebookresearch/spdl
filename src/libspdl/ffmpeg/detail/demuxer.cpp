@@ -11,11 +11,14 @@
 
 #include <libspdl/core/rational_utils.h>
 
+#include "libspdl/core/detail/env.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
+#include "libspdl/ffmpeg/detail/compat.h"
 #include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
+#include "libspdl/ffmpeg/detail/stream_info.h"
 
 #include <set>
 
@@ -25,22 +28,47 @@
 namespace spdl::core::detail {
 namespace {
 
-void init_fmt_ctx(AVFormatContext* fmt_ctx) {
+// `SPDL_SKIP_H264_PROBE=0` turns off `fill_stream_info_without_decoding`,
+// so every input takes the stream-info probe. The value is read once.
+bool probe_skip_enabled() {
+  static const bool enabled = !is_turned_off_by_env("SPDL_SKIP_H264_PROBE");
+  return enabled;
+}
+
+void find_stream_info(AVFormatContext* fmt_ctx) {
   TRACE_EVENT("demuxing", "avformat_find_stream_info");
   CHECK_AVERROR(
       avformat_find_stream_info(fmt_ctx, nullptr),
       detail::format("Failed to find stream information: {}.", fmt_ctx->url))
+}
 
-  // Disable all the non-media streams
+// Reads the audio and video streams, and discards the others.
+void enable_media_streams(AVFormatContext* fmt_ctx) {
   for (int i = 0; i < static_cast<int>(fmt_ctx->nb_streams); ++i) {
     switch (fmt_ctx->streams[i]->codecpar->codec_type) {
       case AVMEDIA_TYPE_AUDIO:
       case AVMEDIA_TYPE_VIDEO:
+        fmt_ctx->streams[i]->discard = AVDISCARD_DEFAULT;
         break;
       default:
         fmt_ctx->streams[i]->discard = AVDISCARD_ALL;
     }
   }
+}
+
+// Returns the index of the stream whose codec parameters were filled without
+// the probe, or -1 when the probe ran.
+int init_fmt_ctx(AVFormatContext* fmt_ctx, const StreamInfoProbe& probe) {
+  int filled_stream = -1;
+  if (probe_skip_enabled()) {
+    TRACE_EVENT("demuxing", "fill_stream_info_without_decoding");
+    filled_stream = fill_stream_info_without_decoding(fmt_ctx);
+  }
+  if (filled_stream < 0) {
+    probe(fmt_ctx);
+  }
+  enable_media_streams(fmt_ctx);
+  return filled_stream;
 }
 
 void enable_for_stream(AVFormatContext* fmt_ctx, const std::set<int>& indices) {
@@ -73,9 +101,37 @@ void enable_for_stream(AVFormatContext* fmt_ctx, const std::set<int>& indices) {
 
 } // namespace
 
-DemuxerImpl::DemuxerImpl(DataInterfacePtr di) : di_(std::move(di)) {
+DemuxerImpl::DemuxerImpl(DataInterfacePtr di)
+    : DemuxerImpl(std::move(di), &find_stream_info) {}
+
+DemuxerImpl::DemuxerImpl(DataInterfacePtr di, StreamInfoProbe probe)
+    : di_(std::move(di)), probe_(std::move(probe)) {
   fmt_ctx_ = di_->get_fmt_ctx();
-  init_fmt_ctx(fmt_ctx_);
+  filled_stream_ = init_fmt_ctx(fmt_ctx_, probe_);
+}
+
+void DemuxerImpl::ensure_stream_info(int stream_index) const {
+  if (filled_stream_ < 0 || stream_index == filled_stream_) {
+    return;
+  }
+  // Run the probe as at the opening: from the first sample, on all the media
+  // streams. Reading packets moved the read position and discarded the
+  // streams that were not read.
+  if (packets_read_) {
+    TRACE_EVENT("demuxing", "av_seek_frame");
+    const auto* entry = get_index_entry(fmt_ctx_->streams[filled_stream_], 0);
+    CHECK_AVERROR(
+        av_seek_frame(
+            fmt_ctx_,
+            filled_stream_,
+            entry ? entry->timestamp : 0,
+            AVSEEK_FLAG_BACKWARD),
+        "Failed to seek to the start of {}.",
+        fmt_ctx_->url)
+  }
+  enable_media_streams(fmt_ctx_);
+  probe_(fmt_ctx_);
+  filled_stream_ = -1;
 }
 
 DemuxerImpl::~DemuxerImpl() {
@@ -113,9 +169,13 @@ int DemuxerImpl::get_default_stream_index() const {
     }
     SPDL_FAIL_INTERNAL("Unexpected media type.");
   }();
+  if (t != AVMEDIA_TYPE_VIDEO) {
+    ensure_stream_info(-1);
+  }
   int i = av_find_best_stream(fmt_ctx_, t, -1, -1, nullptr, 0);
   CHECK_AVERROR_NUM(
       i, detail::format("Failed to find an audio stream in {}", fmt_ctx_->url))
+  ensure_stream_info(i);
   return i;
 }
 
@@ -145,6 +205,9 @@ int DemuxerImpl::get_default_stream_index(MediaType media) const {
     }
     SPDL_FAIL("Unexpected media type.");
   }();
+  if (type != AVMEDIA_TYPE_VIDEO) {
+    ensure_stream_info(-1);
+  }
   int idx;
   {
     TRACE_EVENT("demuxing", "av_find_best_stream");
@@ -157,6 +220,7 @@ int DemuxerImpl::get_default_stream_index(MediaType media) const {
             av_get_media_type_string(type),
             fmt_ctx_->url));
   }
+  ensure_stream_info(idx);
   return idx;
 }
 Generator<AVPacketPtr> DemuxerImpl::demux(
@@ -179,6 +243,7 @@ Generator<AVPacketPtr> DemuxerImpl::demux(
 
   int errnum = 0;
   bool is_first_packet = (seek_time && stream_index >= 0);
+  packets_read_ = true;
 
   while (errnum >= 0) {
     AVPacketPtr packet{CHECK_AVALLOCATE(av_packet_alloc())};
@@ -363,6 +428,9 @@ Generator<std::map<int, AnyPackets>> DemuxerImpl::streaming_demux(
     SPDL_FAIL("Only one of `duration` or `num_packets` can be specified.");
   }
 
+  for (auto i : stream_indices) {
+    ensure_stream_info(i);
+  }
   enable_for_stream(fmt_ctx_, stream_indices);
   std::map<int, AnyPackets> ret;
 

@@ -12,6 +12,7 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
 #include <libavformat/version.h>
 #include <libavutil/version.h>
 }
@@ -51,3 +52,25 @@ extern "C" {
 #else
 #define AVFORMAT_CONST
 #endif
+
+// `avformat_index_get_entries_count` and `avformat_index_get_entry` are in
+// libavformat 58.78.100 and later. FFmpeg 4.4 does not have them, and keeps
+// the index in the fields of `AVStream`.
+namespace spdl::core::detail {
+inline int get_num_index_entries(AVStream* st) {
+#if LIBAVFORMAT_VERSION_INT >= AV_VERSION_INT(58, 78, 100)
+  return avformat_index_get_entries_count(st);
+#else
+  return st->nb_index_entries;
+#endif
+}
+
+inline const AVIndexEntry* get_index_entry(AVStream* st, int idx) {
+#if LIBAVFORMAT_VERSION_INT >= AV_VERSION_INT(58, 78, 100)
+  return avformat_index_get_entry(st, idx);
+#else
+  return (idx >= 0 && idx < st->nb_index_entries) ? &st->index_entries[idx]
+                                                  : nullptr;
+#endif
+}
+} // namespace spdl::core::detail

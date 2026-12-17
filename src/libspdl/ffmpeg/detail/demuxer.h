@@ -15,13 +15,29 @@
 #include "libspdl/ffmpeg/detail/bsf.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
+#include <functional>
 #include <set>
 
 namespace spdl::core::detail {
 
+/// Finds the codec parameters of the streams by reading and decoding the
+/// first packets (`avformat_find_stream_info`).
+/// @throws std::runtime_error If the probe fails.
+using StreamInfoProbe = std::function<void(AVFormatContext*)>;
+
 class DemuxerImpl {
   DataInterfacePtr di_;
   AVFormatContext* fmt_ctx_ = nullptr;
+  // The stream whose codec parameters were filled without the stream-info
+  // probe (see `fill_stream_info_without_decoding`). -1 when the probe ran.
+  mutable int filled_stream_ = -1;
+  // Whether packets were read (or a seek was made).
+  bool packets_read_ = false;
+  StreamInfoProbe probe_;
+
+  // Runs the probe, unless the stream (or -1 for any stream) has its codec
+  // parameters.
+  void ensure_stream_info(int stream_index) const;
 
   Generator<AVPacketPtr> demux_window(
       AVStream* stream,
@@ -31,6 +47,8 @@ class DemuxerImpl {
 
  public:
   explicit DemuxerImpl(DataInterfacePtr di);
+  /// Uses `probe` in place of `avformat_find_stream_info` (for tests).
+  DemuxerImpl(DataInterfacePtr di, StreamInfoProbe probe);
   DemuxerImpl(const DemuxerImpl&) = delete;
   DemuxerImpl& operator=(const DemuxerImpl&) = delete;
   DemuxerImpl(DemuxerImpl&&) = delete;

@@ -60,6 +60,7 @@ set(test_sources
   rational_utils_test.cpp
   smoke_test.cpp
   storage_test.cpp
+  stream_info_test.cpp
   wrappers_test.cpp
   yuv_to_rgb_test.cpp
   )

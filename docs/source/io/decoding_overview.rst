@@ -145,6 +145,40 @@ Demuxing identifies the boundaries between these packets and extracts them one b
    # Demux audio packets for a specific time window
    packets = spdl.io.demux_audio("audio.mp3", timestamp=(5.0, 10.0))
 
+Finding the codec parameters
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+When SPDL opens a source, it must know the codec parameters of each stream,
+such as the pixel format, the frame size and the color tags.
+The container does not always store all of them.
+Thus FFmpeg reads the first packets and decodes them to find the missing
+parameters (``avformat_find_stream_info``).
+This step is the *stream-info probe*.
+It can take more time than the rest of the demuxing.
+
+An H.264 stream in MP4 or MOV usually has its sequence and picture parameter
+sets in the ``avcC`` box of the container.
+These parameter sets contain the codec parameters that the probe finds.
+When an MP4 or MOV source has one video stream, and the stream is H.264,
+SPDL reads the parameters from the ``avcC`` box and does not run the probe.
+The codec parameters, the timestamps and the frames are the same as with the probe.
+
+SPDL runs the probe as usual in these conditions:
+
+- The source is not MP4 or MOV, has more than one video stream, or the video
+  stream is not H.264.
+- The ``avcC`` box has more than one sequence or picture parameter set, or a
+  value that SPDL cannot read with certainty (for example, interlaced frames,
+  or a pixel format other than 8-bit or 10-bit 4:2:0, 4:2:2 and 4:4:4).
+- The first sample of the stream has a parameter set that is different from
+  the one in the ``avcC`` box, or a message that changes a codec parameter.
+
+When you demux audio from such a source, SPDL runs the probe for the audio
+stream at that time.
+
+To run the probe for all sources, set the environment variable
+``SPDL_SKIP_H264_PROBE=0`` before the first source is opened.
+
 Stage 2: Decoding
 ------------------
 
