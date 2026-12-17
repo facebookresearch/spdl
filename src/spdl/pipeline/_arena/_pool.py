@@ -58,7 +58,7 @@ from ._direct import (
 )
 from ._ownership import _export_buffer, _ExportGuard
 from ._pinning import _check_host_budget, _HostRegistration, _local_device
-from ._shm import _attach
+from ._shm import _attach, _check_space, _create
 from ._sync import _process_exists, _signal_space
 
 _LG: logging.Logger = logging.getLogger(__name__)
@@ -106,14 +106,12 @@ def _prefault(buf: "memoryview[int]") -> None:
 def _create_segments(
     segment_size: int, count: int
 ) -> tuple[shared_memory.SharedMemory, list[shared_memory.SharedMemory]]:
-    ctrl = shared_memory.SharedMemory(
-        create=True, size=_CTRL.size + _control_size(count)
-    )
+    ctrl = _create(_CTRL.size + _control_size(count))
     segments = []
     try:
         _CTRL.pack_into(cast(memoryview, ctrl.buf), 0, 0, 0, 0, 0, 0, 0, 0)
         for _ in range(count):
-            segments.append(shared_memory.SharedMemory(create=True, size=segment_size))
+            segments.append(_create(segment_size))
     except BaseException as error:
         for segment in [ctrl, *segments]:
             try:
@@ -261,6 +259,7 @@ class SharedMemorySegmentPool:
         self._count: int = count
         self._acquire_timeout: float = acquire_timeout
         self._pin_memory = pin_memory
+        _check_space(_CTRL.size + _control_size(count) + segment_size * count)
         context = _mp_context or multiprocessing.get_context("spawn")
         self._space_cv: _Condition = context.Condition(context.RLock())
         self._space_signal: _Semaphore = context.Semaphore(0)
