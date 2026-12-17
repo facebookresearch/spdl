@@ -9,7 +9,8 @@ import os
 import pickle
 import time
 import unittest
-from collections.abc import Iterator
+from collections.abc import Iterator, MutableMapping, MutableSequence
+from contextlib import AbstractContextManager
 from multiprocessing.shared_memory import SharedMemory
 from unittest.mock import patch
 
@@ -41,17 +42,26 @@ class _PageRoundedSharedMemory(SharedMemory):
 
 
 class _SlowUnpickleDataset(Dataset[int]):
-    def __init__(self, state, lock, process_ids, size: int = 16) -> None:
+    def __init__(
+        self,
+        state: MutableMapping[str, int] | None,
+        lock: AbstractContextManager[object] | None,
+        process_ids: MutableSequence[int] | None,
+        size: int = 16,
+    ) -> None:
         self._state = state
         self._lock = lock
         self._process_ids = process_ids
         self._size = size
 
-    def __getstate__(self):
+    def __getstate__(self) -> dict[str, object]:
         return self.__dict__
 
-    def __setstate__(self, state) -> None:
+    def __setstate__(self, state: dict[str, object]) -> None:
         self.__dict__.update(state)
+        assert self._state is not None
+        assert self._lock is not None
+        assert self._process_ids is not None
         with self._lock:
             self._state["active"] += 1
             self._state["peak"] = max(self._state["peak"], self._state["active"])
