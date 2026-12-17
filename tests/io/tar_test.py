@@ -98,3 +98,13 @@ class TestIterTarfile(unittest.TestCase):
         tar_data = _create_test_tar(ref_data, format=tarfile.GNU_FORMAT)
 
         self._test(ref_data, tar_data)
+
+    def test_iter_tar_memoryview_released_mid_iteration(self) -> None:
+        """Members stay readable after the source memoryview is released."""
+        ref_data = [("a.txt", b"a" * 10), ("b.txt", b"b" * 10), ("c.txt", b"c" * 10)]
+        src = memoryview(_create_test_tar(ref_data))
+        files = spdl.io.iter_tarfile(src)
+        first = next(files)
+        src.release()
+        outputs = [first, *files]
+        self.assertEqual([(p, bytes(c)) for p, c in outputs], ref_data)
