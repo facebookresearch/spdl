@@ -98,3 +98,27 @@ class TestBatchAudioConversion(unittest.TestCase):
 
         ref = np.stack(refs)
         np.testing.assert_array_equal(hyp, ref, strict=True)
+
+
+class TestLoadAudioTimeRange(unittest.TestCase):
+    def test_load_mp3_from_start(self) -> None:
+        """A time range that starts at 0 decodes a short MP3 completely."""
+        # fmt: off
+        cmd = f"""
+        {FFMPEG_CLI} -hide_banner -y \
+        -f lavfi -i sine=sample_rate=44100:frequency=440:duration=0.3 \
+        sample.mp3
+        """
+        # fmt: on
+        sample = get_sample(cmd)
+        timestamp = (0.0, 10.0)
+
+        ref = spdl.io.to_numpy(spdl.io.load_audio(sample.path))
+
+        filter_desc = get_audio_filter_desc(timestamp=timestamp)
+        buffer = spdl.io.load_audio(
+            sample.path, timestamp=timestamp, filter_desc=filter_desc
+        )
+        hyp = spdl.io.to_numpy(buffer)
+
+        np.testing.assert_array_equal(hyp, ref, strict=True)
