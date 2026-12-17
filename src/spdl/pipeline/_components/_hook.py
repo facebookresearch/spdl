@@ -310,7 +310,7 @@ class TaskStatsHook(TaskHook):
     async def stage_hook(self) -> AsyncIterator[None]:
         """Track the stage runtime and log the task stats."""
         if self.interval > 0:
-            self._lap_t0 = time.monotonic()
+            self._lap_t0 = time.perf_counter()
             done = asyncio.Event()
             report = create_task(
                 _periodic_dispatch(self._log_interval_stats, done, self.interval),
@@ -338,7 +338,7 @@ class TaskStatsHook(TaskHook):
     @asynccontextmanager
     async def task_hook(self, input_item: Any = None) -> AsyncIterator[None]:
         """Track task runtime and success rate."""
-        t0 = time.monotonic()
+        t0 = time.perf_counter()
         try:
             yield
         except StopAsyncIteration:
@@ -347,7 +347,7 @@ class TaskStatsHook(TaskHook):
             self.num_tasks += 1
             raise
         else:
-            elapsed = time.monotonic() - t0
+            elapsed = time.perf_counter() - t0
             self.num_tasks += 1
             self.num_success += 1
             self.ave_time += (elapsed - self.ave_time) / self.num_success
