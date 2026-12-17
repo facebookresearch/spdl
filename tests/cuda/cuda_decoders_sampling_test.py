@@ -177,3 +177,57 @@ class TestCudaSampling(unittest.TestCase):
                 decoders.sample_decode(
                     _demux(self.src), sampling_config=spdl.io.ClipSampling(1, 200)
                 )
+
+
+# Cut at 1.3 seconds with stream copy, between keyframes: the edit list of the
+# MP4 makes the packets from the keyframe before the cut to the cut
+# decode-only (decoded as references, but not displayed).
+_CUT_CMD = (
+    f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size=320x240:rate=25 "
+    "-frames:v 125 -c:v libx264 -pix_fmt yuv420p -bf 2 -g 30 full.mp4 && "
+    f"{FFMPEG_CLI} -hide_banner -y -ss 1.3 -i full.mp4 -c copy cut.mp4 && "
+    "rm full.mp4"
+)
+
+
+class TestCudaEditList(unittest.TestCase):
+    def test_decode_only_packets(self) -> None:
+        """The frames of decode-only packets are not output, as on the CPU:
+        `decode` and streaming output the displayed frames, and index-based
+        selections index them."""
+        src = get_sample(_CUT_CMD)
+        cpu = spdl.io.decode_packets(
+            spdl.io.demux_video(src.path), filter_desc="format=pix_fmts=nv12"
+        )
+        num_frames = len(cpu)
+        self.assertLess(num_frames, len(_demux(src)))
+        configs: list[Any] = [
+            [0, 1, 2, 40, num_frames - 1],
+            spdl.io.ClipSampling(3, 8, seed=0),
+            spdl.io.AllFrames(frame_rate=10),
+            spdl.io.TimestampSampling([0.0, 1.0, 2.5]),
+        ]
+        cfg = spdl.io.cuda_config(device_index=0)
+        streamed = [
+            spdl.io.to_torch(buffer).cpu()
+            for buffer in spdl.io.streaming_load_video_nvdec(
+                src.path, cfg, num_frames=16
+            )
+        ]
+        with spdl.io.cuda_decoders(cfg) as decoders:
+            full, _ = _gpu(decoders.decode(_demux(src)))
+        self.assertTrue(torch.equal(torch.cat(streamed), full))
+        for num_lanes in (1, 4):
+            with spdl.io.cuda_decoders(cfg, num_lanes=num_lanes) as decoders:
+                frames, timestamps = _gpu(decoders.decode(_demux(src)))
+                with self.subTest(num_lanes=num_lanes):
+                    self.assertEqual(len(frames), num_frames)
+                    self.assertEqual(timestamps, list(cpu.metadata.timestamps))
+                for config in configs:
+                    with self.subTest(num_lanes=num_lanes, config=config):
+                        ref, ref_ts = _cpu_nv12(src, config)
+                        frames, timestamps = _gpu(
+                            decoders.sample_decode(_demux(src), sampling_config=config)
+                        )
+                        self.assertTrue(torch.equal(frames, ref))
+                        self.assertEqual(timestamps, ref_ts)

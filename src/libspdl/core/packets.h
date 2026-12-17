@@ -66,11 +66,14 @@ using PacketSeriesPtr = std::unique_ptr<PacketSeries>;
 /// NVDEC decoder to operate without libavutil dependencies.
 struct RawPacketData {
   /// Pointer to packet data.
-  uint8_t* data;
+  uint8_t* data = nullptr;
   /// Size of packet data in bytes.
-  int size;
+  int size = 0;
   /// Presentation timestamp.
-  int64_t pts;
+  int64_t pts = 0;
+  /// The packet is decoded only as a reference: its frame is not displayed
+  /// (e.g. before the start of an MP4 edit list). Decoders do not output it.
+  bool decode_only = false;
 };
 
 /// Container managing a series of compressed packets.

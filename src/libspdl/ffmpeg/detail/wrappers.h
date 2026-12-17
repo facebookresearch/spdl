@@ -174,6 +174,13 @@ class DPtr {
 using AVDictionaryDPtr = DPtr<AVDictionary, av_dict_free>;
 using AVFilterInOutDPtr = DPtr<AVFilterInOut, avfilter_inout_free>;
 
+// The packet is decoded only as a reference, and its frame is not displayed:
+// the demuxer marks it with `AV_PKT_FLAG_DISCARD` (e.g. the packets before the
+// start of an MP4 edit list), and the decoder does not output its frame.
+inline bool is_decode_only(const AVPacket& packet) noexcept {
+  return (packet.flags & AV_PKT_FLAG_DISCARD) != 0;
+}
+
 } // namespace spdl::core::detail
 
 #ifdef SPDL_DEBUG_REFCOUNT

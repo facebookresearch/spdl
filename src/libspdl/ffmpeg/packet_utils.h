@@ -25,8 +25,10 @@ namespace spdl::core {
 /// Extract packets at specific indices from video packets.
 ///
 /// @param src Source video packets.
-/// @param indices Indices of packets to extract.
-/// @return Vector of tuples containing packets and their original indices.
+/// @param indices Sorted indices of the frames of the time window, in
+/// presentation order (see `get_frame_indices_at`).
+/// @return Vector of tuples containing packets and the indices of the frames
+/// among the frames that decoding them outputs.
 std::vector<std::tuple<VideoPacketsPtr, std::vector<size_t>>>
 extract_packets_at_indices(
     const VideoPacketsPtr& src,
@@ -73,10 +75,11 @@ std::vector<std::tuple<size_t, size_t, size_t>> get_keyframe_groups(
 ///
 /// The frames are those of the packets' time window (all frames if the
 /// packets have no window), in presentation order, the frames that
-/// `frame_indices` index. The frame displayed at `t` is the last frame whose
-/// presentation time is at or before `t`. A frame ends at its presentation
-/// time plus its duration (the packet's duration, else the interval to the
-/// previous frame).
+/// `frame_indices` index. Decode-only packets (e.g. before the start of an
+/// MP4 edit list) have no frame: decoders do not output it. The frame displayed
+/// at `t` is the last frame whose presentation time is at or before `t`. A
+/// frame ends at its presentation time plus its duration (the packet's
+/// duration, else the interval to the previous frame).
 ///
 /// @param packets Video packets.
 /// @param times Times in seconds, in any order.

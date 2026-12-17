@@ -20,6 +20,7 @@
 #include "libspdl/ffmpeg/detail/direct_conversion.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
+#include "libspdl/ffmpeg/detail/wrappers.h"
 
 #include <algorithm>
 
@@ -282,12 +283,14 @@ std::vector<int64_t> get_selected_pts(
       SPDL_FAIL("Frame selection needs the pts of every packet.");
     }
     // Without a window, the frames start at the first (key) packet. A packet
-    // shown before it belongs to the previous group of pictures.
-    const bool in_range = window ? is_within_window(
-                                       to_rational(packet->pts, time_base),
-                                       std::get<0>(*window),
-                                       std::get<1>(*window))
-                                 : packet->pts >= packets.front()->pts;
+    // shown before it belongs to the previous group of pictures. The decoder
+    // does not output the frames of decode-only packets.
+    const bool in_range = !detail::is_decode_only(*packet) &&
+        (window ? is_within_window(
+                      to_rational(packet->pts, time_base),
+                      std::get<0>(*window),
+                      std::get<1>(*window))
+                : packet->pts >= packets.front()->pts);
     if (in_range) {
       pts.push_back(packet->pts);
     }

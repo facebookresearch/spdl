@@ -201,8 +201,7 @@ class SampleDecodeSourceTest(unittest.TestCase):
     def test_same_packets_and_frames(self, name: str) -> None:
         """The packets demuxed for sampling have the same timestamps and
         decoding groups as all the packets, and every sampling config gives
-        the same frames and timestamps, or the same error, with 1 and 4
-        decoder threads."""
+        the same frames and timestamps, with 1 and 4 decoder threads."""
         src = _get_clip(self, _CLIPS[name], name)
         full = spdl.io.demux_video(src.path)
         packets = _libspdl._demux_video_for_sampling(src.path)
@@ -221,23 +220,14 @@ class SampleDecodeSourceTest(unittest.TestCase):
         for config_name, config in _CONFIGS:
             for threads in (1, 4):
                 with self.subTest(config=config_name, threads=threads):
-                    try:
-                        expected, expected_ts = _decode(full.clone(), config, threads)
-                    except RuntimeError as e:
-                        # E.g. a decode-only packet at the end of the H.264
-                        # VFR clip (an edit list that ends before the last
-                        # frame), which some FFmpeg versions write.
-                        with self.assertRaises(type(e)):
-                            _decode(packets.clone(), config, threads)
-                        continue
+                    expected, expected_ts = _decode(full.clone(), config, threads)
                     actual, actual_ts = _decode(packets.clone(), config, threads)
                     np.testing.assert_array_equal(actual, expected)
                     self.assertEqual(actual_ts, expected_ts)
 
     def test_edit_list(self) -> None:
         """An MP4 with an edit list gives the same packets, and every
-        sampling config gives the same result as all the packets: the same
-        frames, or the same error."""
+        sampling config gives the same frames as all the packets."""
         src = get_sample(_EDIT_LIST)
         full = spdl.io.demux_video(src.path)
         packets = _libspdl._demux_video_for_sampling(src.path)
@@ -247,12 +237,7 @@ class SampleDecodeSourceTest(unittest.TestCase):
         self.assertTrue(any(m[3] & _AV_PKT_FLAG_DISCARD for m in metadata))
         for config_name, config in _CONFIGS:
             with self.subTest(config=config_name):
-                try:
-                    expected, expected_ts = _decode(full.clone(), config)
-                except (RuntimeError, IndexError) as e:
-                    with self.assertRaises(type(e)):
-                        _decode(packets.clone(), config)
-                    continue
+                expected, expected_ts = _decode(full.clone(), config)
                 actual, actual_ts = _decode(packets.clone(), config)
                 np.testing.assert_array_equal(actual, expected)
                 self.assertEqual(actual_ts, expected_ts)

@@ -175,6 +175,9 @@ class StreamState {
   int64_t displayed = 0;
   // The time base of the packets, from the first chunk (0/1 until then).
   spdl::core::Rational time_base{0, 1};
+  // The pts of the decode-only packets parsed so far: their pictures are not
+  // output.
+  std::vector<int64_t> decode_only_pts;
 
  private:
   std::mutex mutex_;

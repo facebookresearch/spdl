@@ -61,6 +61,9 @@ struct ClipState {
   // Position in the time window, and the next selected frame of the job.
   int64_t window_index = 0;
   size_t next_index = 0;
+  // The pts of the decode-only packets parsed so far: their pictures are not
+  // output.
+  std::vector<int64_t> decode_only_pts;
   // The pts of the frames the clip outputs (sorted), if it does not output
   // every frame; pictures that are neither output nor referenced are not
   // decoded.
@@ -185,6 +188,9 @@ std::optional<std::vector<int64_t>> get_output_pts(
   for (const auto& pkt : job.packets->pkts.iter_data()) {
     if (pkt.pts == std::numeric_limits<int64_t>::min()) {
       return std::nullopt;
+    }
+    if (pkt.decode_only) {
+      continue;
     }
     if (!window ||
         core::is_within_window(
@@ -867,6 +873,14 @@ int Lane::on_display(void* info) {
       // The picture was not decoded during its own packet: stop skipping.
       c.output_pts.reset();
     }
+    // The frame of a decode-only packet is not displayed, as FFmpeg's
+    // decoders do not output it.
+    if (std::find(
+            c.decode_only_pts.begin(),
+            c.decode_only_pts.end(),
+            static_cast<int64_t>(d.pts)) != c.decode_only_pts.end()) {
+      return 1;
+    }
     if (c.window) {
       const auto pts =
           core::to_rational(static_cast<int64_t>(d.pts), c.time_base);
@@ -973,6 +987,9 @@ void Lane::decode(Job& job) {
       packet.payload = pkt.data;
       packet.pts = static_cast<rd::RocdecTimeStamp>(pkt.pts);
       state.current_pts = pkt.pts;
+      if (pkt.decode_only) {
+        state.decode_only_pts.push_back(pkt.pts);
+      }
       const auto st = rd::rocDecParseVideoData(p, &packet);
       if (state.error) {
         std::rethrow_exception(state.error);

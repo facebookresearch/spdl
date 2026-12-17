@@ -351,6 +351,7 @@ void Lane::decode(DecodeJob& job) {
   window_ = packets.timestamp;
   window_index_ = 0;
   next_index_ = 0;
+  decode_only_pts_.clear();
   yuv_to_rgb_ = std::nullopt;
   callback_error_ = nullptr;
   job.alloc_event->wait_on(stream_);
@@ -374,6 +375,9 @@ void Lane::decode(DecodeJob& job) {
       }
     }
     current_pts_ = pkt.pts;
+    if (pkt.decode_only) {
+      decode_only_pts_.push_back(pkt.pts);
+    }
     parse(
         CUVIDSOURCEDATAPACKET{
             .flags = CUVID_PKT_TIMESTAMP | CUVID_PKT_ENDOFPICTURE,
@@ -464,6 +468,9 @@ void Lane::plan_skip(const DecodeJob& job) {
     if (pkt.pts == kNoPts) {
       return;
     }
+    if (pkt.decode_only) {
+      continue;
+    }
     if (!window_ ||
         spdl::core::is_within_window(
             spdl::core::to_rational(pkt.pts, time_base_),
@@ -546,6 +553,7 @@ void Lane::decode_chunk(DecodeJob& job, StreamChunk& chunk) {
   window_ = std::nullopt;
   window_index_ = 0;
   next_index_ = 0;
+  decode_only_pts_ = std::exchange(stream.decode_only_pts, {});
   yuv_to_rgb_ = std::nullopt;
   callback_error_ = nullptr;
   staged_.clear();
@@ -561,6 +569,9 @@ void Lane::decode_chunk(DecodeJob& job, StreamChunk& chunk) {
       stream.time_base = job.packets->time_base;
     }
     for (auto pkt : job.packets->pkts.iter_data()) {
+      if (pkt.decode_only) {
+        decode_only_pts_.push_back(pkt.pts);
+      }
       parse(
           CUVIDSOURCEDATAPACKET{
               .flags = CUVID_PKT_TIMESTAMP | CUVID_PKT_ENDOFPICTURE,
@@ -585,6 +596,7 @@ void Lane::decode_chunk(DecodeJob& job, StreamChunk& chunk) {
     stream.parser = ParserState{};
   } else {
     stream.decoder = std::exchange(decoder_, std::nullopt);
+    stream.decode_only_pts = std::exchange(decode_only_pts_, {});
   }
   mapped_ = &own_mapped_;
   stream.ctx.lane = nullptr;
@@ -818,6 +830,13 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
       skip_ = false;
     }
     skipped = surface_skipped_[idx];
+  }
+  // The frame of a decode-only packet is not displayed, as FFmpeg's decoders
+  // do not output it.
+  if (std::find(
+          decode_only_pts_.begin(), decode_only_pts_.end(), info->timestamp) !=
+      decode_only_pts_.end()) {
+    return 1;
   }
   if (window_) {
     auto [start, end] = *window_;

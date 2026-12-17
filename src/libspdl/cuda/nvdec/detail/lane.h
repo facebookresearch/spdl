@@ -88,6 +88,9 @@ class Lane {
   // Position in the time window, and the next selected frame of the job.
   int64_t window_index_ = 0;
   size_t next_index_ = 0;
+  // The pts of the decode-only packets of the clip parsed so far: their
+  // pictures are not output.
+  std::vector<int64_t> decode_only_pts_;
   spdl::core::Rational time_base_{};
   std::optional<std::tuple<spdl::core::Rational, spdl::core::Rational>> window_;
   bool callbacks_disabled_ = false;

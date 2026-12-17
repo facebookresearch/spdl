@@ -12,7 +12,10 @@ and :py:meth:`RocmDecoders.sample_decode`, which turn it into the same list of
 frame indices with :py:func:`_resolve_sampling` (natively, so the fused
 functions select the same frames too).
 
-Every config selects on a timeline, built from common options:
+Every config selects on a timeline, built from common options. The frames of
+the video are the frames that decoding outputs: a decode-only packet (decoded
+only as a reference, e.g. a packet before the start of an MP4 edit list) has
+no frame on the timeline.
 
 - ``frame_rate``: ticks at this rate (frames per second) instead of the frames
   of the video (``None``: the frames of the video).

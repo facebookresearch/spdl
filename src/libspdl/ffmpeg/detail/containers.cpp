@@ -49,7 +49,11 @@ void get_packet_data(
     size_t num_packets,
     RawPacketData* dst) noexcept {
   for (size_t i = 0; i < num_packets; ++i) {
-    dst[i] = {packets[i]->data, packets[i]->size, packets[i]->pts};
+    dst[i] = {
+        packets[i]->data,
+        packets[i]->size,
+        packets[i]->pts,
+        is_decode_only(*packets[i])};
   }
 }
 

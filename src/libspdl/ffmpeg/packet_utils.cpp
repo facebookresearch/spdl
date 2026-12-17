@@ -401,6 +401,68 @@ std::shared_ptr<const Groups> get_cached_keyframe_indices(
   }));
 }
 
+// The frame of the packet is a frame of the packets' time window: it is
+// displayed, and its timestamp is in the window.
+bool is_window_frame(const VideoPackets& packets, const AVPacket& packet) {
+  return !detail::is_decode_only(packet) &&
+      (!packets.timestamp ||
+       is_within_window(
+           to_rational(packet.pts, packets.time_base),
+           std::get<0>(*packets.timestamp),
+           std::get<1>(*packets.timestamp)));
+}
+
+// The positions of the frames of the time window among the frames of all the
+// packets (decode-only and outside of the window included), in presentation
+// order. Decoding groups count their frames among all the frames.
+std::vector<size_t> get_window_positions(const VideoPackets& packets) {
+  const auto& pkts = detail::get_packets(packets.pkts);
+  std::vector<size_t> order(pkts.size());
+  for (size_t i = 0; i < order.size(); ++i) {
+    order[i] = i;
+  }
+  std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+    return pkts[a]->pts < pkts[b]->pts;
+  });
+  std::vector<size_t> ret;
+  for (size_t p = 0; p < order.size(); ++p) {
+    if (is_window_frame(packets, *pkts[order[p]])) {
+      ret.push_back(p);
+    }
+  }
+  return ret;
+}
+
+// For each frame that decoding the group `[start, end)` outputs or drops (the
+// packets presented from its keyframe on, in presentation order), the number
+// of decode-only frames before it. Empty if the group has none.
+std::vector<size_t> count_decode_only(
+    const std::vector<AVPacket*>& pkts,
+    size_t start,
+    size_t end) {
+  std::vector<std::pair<int64_t, bool>> frames;
+  bool found = false;
+  for (size_t i = start; i < end; ++i) {
+    if (pkts[i]->pts >= pkts[start]->pts) {
+      const bool decode_only = detail::is_decode_only(*pkts[i]);
+      frames.emplace_back(pkts[i]->pts, decode_only);
+      found = found || decode_only;
+    }
+  }
+  if (!found) {
+    return {};
+  }
+  std::stable_sort(
+      frames.begin(), frames.end(), [](const auto& a, const auto& b) {
+        return a.first < b.first;
+      });
+  std::vector<size_t> ret(frames.size());
+  for (size_t k = 1; k < frames.size(); ++k) {
+    ret[k] = ret[k - 1] + (frames[k - 1].second ? 1 : 0);
+  }
+  return ret;
+}
+
 VideoPacketsPtr
 extract_packets(const VideoPacketsPtr& src, size_t start, size_t end) {
   auto ret = std::make_unique<VideoPackets>();
@@ -447,23 +509,18 @@ std::vector<GroupRange> get_group_ranges(
     const VideoPacketsPtr& src,
     std::vector<size_t> indices,
     bool h264_idr_split) {
-  auto& src_packets = detail::get_packets(src->pkts);
-  // If timestamp is set, then there are frames before the window.
-  // `indices` are supposed to be within the window.
-  // So we adjust the `indices` by shifting the number of frames before the
-  // window.
-  if (src->timestamp) {
-    auto start = std::get<0>(*(src->timestamp));
-    size_t offset = 0;
-    auto tb = src->time_base;
-    for (auto& packet : src_packets) {
-      auto pts = to_rational(packet->pts, tb);
-      if (av_cmp_q(detail::to_av(pts), detail::to_av(start)) < 0) {
-        offset += 1;
-      }
-    }
+  const auto& src_packets = detail::get_packets(src->pkts);
+  // `indices` are of the frames of the time window. The groups count all the
+  // frames of the packets, so the indices are shifted to their positions.
+  if (src->timestamp ||
+      std::any_of(src_packets.begin(), src_packets.end(), [](auto* p) {
+        return detail::is_decode_only(*p);
+      })) {
+    const auto positions = get_window_positions(*src);
     for (size_t& i : indices) {
-      i += offset;
+      // An index out of range stays out of the groups.
+      i = i < positions.size() ? positions[i]
+                               : src_packets.size() + (i - positions.size());
     }
   }
   // Keep the groups alive here: the cache may drop them.
@@ -478,8 +535,16 @@ std::vector<GroupRange> get_group_ranges(
   size_t i = 0;
   for (auto& [start, end, num_invalid] : split_indices) {
     std::vector<size_t> indices_in_window;
+    std::optional<std::vector<size_t>> decode_only;
     while (i < indices.size() && (start <= indices[i] && indices[i] < end)) {
-      indices_in_window.push_back(indices[i] - start - num_invalid);
+      // The decoder counts only the frames it outputs (see
+      // `get_selected_pts`), not the decode-only ones.
+      if (!decode_only) {
+        decode_only = count_decode_only(src_packets, start, end);
+      }
+      const size_t k = indices[i] - start - num_invalid;
+      indices_in_window.push_back(
+          k - (k < decode_only->size() ? (*decode_only)[k] : 0));
       ++i;
     }
     if (indices_in_window.size() > 0) {
@@ -525,11 +590,7 @@ std::vector<size_t> get_frame_indices_at(
   std::vector<std::pair<double, double>> frames;
   for (const auto* pkt : detail::get_packets(packets.pkts)) {
     const auto pts = to_rational(pkt->pts, packets.time_base);
-    if (!packets.timestamp ||
-        is_within_window(
-            pts,
-            std::get<0>(*packets.timestamp),
-            std::get<1>(*packets.timestamp))) {
+    if (is_window_frame(packets, *pkt)) {
       frames.emplace_back(
           to_double(pts),
           pkt->duration > 0
@@ -616,11 +677,7 @@ struct WindowFrame {
 std::vector<WindowFrame> get_window_frames(const VideoPackets& packets) {
   std::vector<WindowFrame> ret;
   for (const auto* pkt : detail::get_packets(packets.pkts)) {
-    if (!packets.timestamp ||
-        is_within_window(
-            to_rational(pkt->pts, packets.time_base),
-            std::get<0>(*packets.timestamp),
-            std::get<1>(*packets.timestamp))) {
+    if (is_window_frame(packets, *pkt)) {
       ret.push_back({pkt->pts, pkt->duration});
     }
   }

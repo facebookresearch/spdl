@@ -20,6 +20,7 @@
 #include "libspdl/ffmpeg/detail/filter_graph.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/rational.h"
+#include "libspdl/ffmpeg/detail/wrappers.h"
 
 #include <algorithm>
 #include <atomic>
@@ -318,28 +319,28 @@ std::vector<VideoFramesPtr> decode_all_groups(
   return results;
 }
 
-// Whether decoding the groups costs less than decoding up to the last
-// selected frame in one pass. Each group decodes up to its last selected
-// frame, and each group after the first also costs about as many frames as
-// the decoder threads, which go idle while a decoder drains at the end of a
-// group and fills again at the start of the next.
-// The frames before the time window, which one pass decodes too (and which
-// the indices of the first group count, see `extract_packets_at_indices`).
-size_t count_before_window(const VideoPackets& packets) {
-  if (!packets.timestamp) {
-    return 0;
-  }
-  const auto start = detail::to_av(std::get<0>(*packets.timestamp));
+// The frames before the time window and the decode-only frames, which one
+// pass decodes too (and which the indices of the first group count, see
+// `extract_packets_at_indices`).
+size_t count_hidden_frames(const VideoPackets& packets) {
   size_t ret = 0;
   for (const auto* packet : detail::get_packets(packets.pkts)) {
-    const auto pts = to_rational(packet->pts, packets.time_base);
-    if (av_cmp_q(detail::to_av(pts), start) < 0) {
+    if (detail::is_decode_only(*packet) ||
+        (packets.timestamp &&
+         av_cmp_q(
+             detail::to_av(to_rational(packet->pts, packets.time_base)),
+             detail::to_av(std::get<0>(*packets.timestamp))) < 0)) {
       ++ret;
     }
   }
   return ret;
 }
 
+// Whether decoding the groups costs less than decoding up to the last
+// selected frame in one pass. Each group decodes up to its last selected
+// frame, and each group after the first also costs about as many frames as
+// the decoder threads, which go idle while a decoder drains at the end of a
+// group and fills again at the start of the next.
 // `local(group)` is the selected frames of a group.
 template <typename Groups, typename Local>
 bool saves_decoding(
@@ -348,7 +349,7 @@ bool saves_decoding(
     const Local& local,
     const std::vector<size_t>& indices,
     int num_threads) {
-  const auto one_pass = count_before_window(packets) + indices.back() + 1;
+  const auto one_pass = count_hidden_frames(packets) + indices.back() + 1;
   // Fewer frames: the frames each group decodes, plus, for each group after
   // the first, as many frames as the decoder threads (the drain and fill).
   size_t num_split = (groups.size() - 1) * static_cast<size_t>(num_threads);

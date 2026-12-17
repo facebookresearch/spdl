@@ -190,13 +190,15 @@ std::optional<SamplePlan> plan_sample_decode(
     data.push_back(pkt);
   }
   std::vector<int64_t> window;
-  for (int64_t p : pts) {
-    if (!packets.timestamp ||
-        is_within_window(
-            to_rational(p, packets.time_base),
-            std::get<0>(*packets.timestamp),
-            std::get<1>(*packets.timestamp))) {
-      window.push_back(p);
+  // The frames of decode-only packets are not output.
+  for (const auto& pkt : data) {
+    if (!pkt.decode_only &&
+        (!packets.timestamp ||
+         is_within_window(
+             to_rational(pkt.pts, packets.time_base),
+             std::get<0>(*packets.timestamp),
+             std::get<1>(*packets.timestamp)))) {
+      window.push_back(pkt.pts);
     }
   }
   std::sort(window.begin(), window.end());
