@@ -25,7 +25,9 @@ extern "C" {
 #include <libavutil/dict.h>
 #include <libavutil/frame.h>
 #include <libavutil/imgutils.h>
+#include <libavutil/mathematics.h>
 #include <libavutil/pixdesc.h>
+#include <libavutil/samplefmt.h>
 }
 
 namespace spdl::core {
@@ -415,6 +417,23 @@ namespace detail {
 ////////////////////////////////////////////////////////////////////////////////
 // Frames to buffer, as they are decoded
 ////////////////////////////////////////////////////////////////////////////////
+namespace {
+// The tags of a frame, as `Frames::get_frames_metadata` copies them.
+std::vector<std::pair<std::string, std::string>> get_tags(
+    const AVDictionary* metadata) {
+  std::vector<std::pair<std::string, std::string>> ret;
+  if (av_dict_count(metadata) > 0) {
+    for (const AVDictionaryEntry* tag =
+             av_dict_get(metadata, "", nullptr, AV_DICT_IGNORE_SUFFIX);
+         tag != nullptr;
+         tag = av_dict_get(metadata, "", tag, AV_DICT_IGNORE_SUFFIX)) {
+      ret.emplace_back(tag->key, tag->value);
+    }
+  }
+  return ret;
+}
+} // namespace
+
 VideoBufferWriter::VideoBufferWriter(size_t capacity)
     : capacity_((std::max)(capacity, size_t{1})) {}
 
@@ -439,14 +458,7 @@ void VideoBufferWriter::init(
   width_ = width;
   height_ = height;
   pts_.reserve(capacity_);
-  if (av_dict_count(metadata) > 0) {
-    for (const AVDictionaryEntry* tag =
-             av_dict_get(metadata, "", nullptr, AV_DICT_IGNORE_SUFFIX);
-         tag != nullptr;
-         tag = av_dict_get(metadata, "", tag, AV_DICT_IGNORE_SUFFIX)) {
-      tags_.emplace_back(tag->key, tag->value);
-    }
-  }
+  tags_ = get_tags(metadata);
 }
 
 // The same errors as `convert_frames`.
@@ -543,6 +555,155 @@ CPUBufferPtr VideoBufferWriter::finish(Rational time_base) {
   // Trim the batch dimension, as `convert_frames` of one `Frames` does.
   ret->shape.erase(ret->shape.begin());
   ret->shape[0] = num_frames_;
+  ret->metadata.push_back(
+      std::make_shared<FramesMetadata>(FramesMetadata{
+          .pts = std::move(pts_),
+          .time_base = time_base,
+          .tags = std::move(tags_)}));
+  ret->batch_metadata = false;
+  return ret;
+}
+
+namespace {
+// The element class of a sample format, as `convert_frames` sets it.
+ElemClass get_elem_class(AVSampleFormat format) {
+  switch (av_get_packed_sample_fmt(format)) {
+    case AV_SAMPLE_FMT_U8:
+      return ElemClass::UInt;
+    case AV_SAMPLE_FMT_S16:
+    case AV_SAMPLE_FMT_S32:
+    case AV_SAMPLE_FMT_S64:
+      return ElemClass::Int;
+    case AV_SAMPLE_FMT_FLT:
+    case AV_SAMPLE_FMT_DBL:
+      return ElemClass::Float;
+    default:
+      SPDL_FAIL_INTERNAL(
+          detail::format(
+              "Unexpected sample format: {}", av_get_sample_fmt_name(format)));
+  }
+}
+} // namespace
+
+AudioBufferWriter::AudioBufferWriter(int64_t duration, Rational time_base)
+    : duration_(duration), time_base_(time_base) {}
+
+void AudioBufferWriter::init(const AVFrame* frame) {
+  const auto format = static_cast<AVSampleFormat>(frame->format);
+  const auto elem_class = get_elem_class(format);
+  format_ = frame->format;
+  num_channels_ = GET_NUM_CHANNELS(frame);
+  depth_ = static_cast<size_t>(av_get_bytes_per_sample(format));
+  planar_ = av_sample_fmt_is_planar(format);
+  // The expected number of samples, at the sample rate of the frames.
+  const auto expected = duration_ > 0 && frame->sample_rate > 0
+      ? av_rescale_q_rnd(
+            duration_,
+            AVRational{time_base_.num, time_base_.den},
+            AVRational{1, frame->sample_rate},
+            AV_ROUND_UP)
+      : int64_t{0};
+  capacity_ = (std::max)(static_cast<size_t>((std::max)(expected, int64_t{0})),
+                         static_cast<size_t>((std::max)(frame->nb_samples, 1)));
+  const auto channels = static_cast<size_t>(num_channels_);
+  buf_ = cpu_buffer(
+      planar_ ? std::vector<size_t>{1, channels, capacity_}
+              : std::vector<size_t>{1, capacity_, channels},
+      elem_class,
+      depth_);
+  tags_ = get_tags(frame->metadata);
+}
+
+// The same errors as `convert_frames` of frames that do not match.
+void AudioBufferWriter::check(const AVFrame* frame) const {
+  if (frame->format != format_) {
+    SPDL_FAIL(
+        detail::format(
+            "Inconsistent sample format: {} vs {}",
+            av_get_sample_fmt_name(static_cast<AVSampleFormat>(format_)),
+            av_get_sample_fmt_name(
+                static_cast<AVSampleFormat>(frame->format))));
+  }
+  if (GET_NUM_CHANNELS(frame) != num_channels_) {
+    SPDL_FAIL(
+        detail::format(
+            "Inconsistent number of channels: {} vs {}",
+            num_channels_,
+            GET_NUM_CHANNELS(frame)));
+  }
+}
+
+void AudioBufferWriter::resize(size_t capacity) {
+  auto shape = buf_->shape;
+  shape[planar_ ? 2 : 1] = capacity;
+  auto buf = cpu_buffer(shape, buf_->elem_class, buf_->depth);
+  const auto* src = static_cast<const uint8_t*>(buf_->data());
+  auto* dst = static_cast<uint8_t*>(buf->data());
+  if (planar_) {
+    for (int c = 0; c < num_channels_; ++c) {
+      std::memcpy(
+          dst + c * capacity * depth_,
+          src + c * capacity_ * depth_,
+          num_samples_ * depth_);
+    }
+  } else {
+    std::memcpy(dst, src, num_samples_ * num_channels_ * depth_);
+  }
+  buf_ = std::move(buf);
+  capacity_ = capacity;
+}
+
+void AudioBufferWriter::write(const AVFrame* frame) {
+  if (!buf_) {
+    init(frame);
+  } else {
+    check(frame);
+  }
+  const auto n = static_cast<size_t>((std::max)(frame->nb_samples, 0));
+  if (num_samples_ + n > capacity_) {
+    resize((std::max)(2 * capacity_, num_samples_ + n));
+  }
+  auto* dst = static_cast<uint8_t*>(buf_->data());
+  if (planar_) {
+    for (int c = 0; c < num_channels_; ++c) {
+      std::memcpy(
+          dst + (c * capacity_ + num_samples_) * depth_,
+          frame->extended_data[c],
+          n * depth_);
+    }
+  } else {
+    const auto sample_bytes = num_channels_ * depth_;
+    std::memcpy(
+        dst + num_samples_ * sample_bytes,
+        frame->extended_data[0],
+        n * sample_bytes);
+  }
+  num_samples_ += n;
+  pts_.push_back(frame->pts);
+}
+
+CPUBufferPtr AudioBufferWriter::finish(Rational time_base) {
+  if (!num_samples_) {
+    SPDL_FAIL("No frame to convert to buffer.");
+  }
+  // Fewer samples than expected (e.g. a filter that trims them): do not keep
+  // much unused memory. Otherwise, move the channels of a planar buffer next
+  // to each other.
+  if (2 * num_samples_ <= capacity_) {
+    resize(num_samples_);
+  } else if (planar_ && num_samples_ < capacity_) {
+    auto* data = static_cast<uint8_t*>(buf_->data());
+    for (int c = 1; c < num_channels_; ++c) {
+      std::memmove(
+          data + c * num_samples_ * depth_,
+          data + c * capacity_ * depth_,
+          num_samples_ * depth_);
+    }
+  }
+  auto ret = std::move(buf_);
+  // Trim the batch dimension, as `convert_frames` of one `Frames` does.
+  ret->shape.erase(ret->shape.begin());
+  ret->shape[planar_ ? 1 : 0] = num_samples_;
   ret->metadata.push_back(
       std::make_shared<FramesMetadata>(FramesMetadata{
           .pts = std::move(pts_),

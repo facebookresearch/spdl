@@ -832,19 +832,22 @@ def decode_packets(
 
 
 def _decode_packets_to_buffer(
-    packets: "VideoPackets",
+    packets: "AudioPackets | VideoPackets",
     decode_config: "DecodeConfig | None",
     filter_desc: str | None,
 ) -> "CPUBuffer":
-    """``convert_frames(decode_packets(packets, ...))`` for video, copying each
-    frame into the buffer as it is decoded instead of keeping the frames."""
+    """``convert_frames(decode_packets(packets, ...))`` for audio and video,
+    copying each frame into the buffer as it is decoded instead of keeping the
+    frames."""
     if filter_desc is not None:
         assert (codec := packets.codec) is not None
         filter_desc = _resolve_filter_graph(
             filter_desc, codec, getattr(packets, "timestamp", None)
         )
     return _libspdl._decode_packets_to_buffer(
-        packets, decode_config=decode_config, filter_desc=filter_desc
+        packets,  # pyre-ignore[6]
+        decode_config=decode_config,
+        filter_desc=filter_desc,
     )
 
 
