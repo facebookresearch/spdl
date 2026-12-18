@@ -34,6 +34,7 @@ set(srcs
   detail/muxer.cpp
   detail/payload_source.cpp
   detail/stream_info.cpp
+  detail/vorbis_stream_info.cpp
   detail/filter_graph.cpp
   detail/wrappers.cpp
   adaptor/adaptor.cpp
