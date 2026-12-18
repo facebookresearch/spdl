@@ -58,6 +58,7 @@ set(test_sources
   muxer_test.cpp
   packets_serialization_test.cpp
   packets_test.cpp
+  png_stream_info_test.cpp
   rational_utils_test.cpp
   smoke_test.cpp
   storage_test.cpp

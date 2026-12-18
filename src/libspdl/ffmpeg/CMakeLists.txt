@@ -33,6 +33,7 @@ set(srcs
   detail/demuxer.cpp
   detail/muxer.cpp
   detail/payload_source.cpp
+  detail/png_stream_info.cpp
   detail/stream_info.cpp
   detail/filter_graph.cpp
   detail/wrappers.cpp
