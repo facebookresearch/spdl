@@ -9,6 +9,7 @@
 #include <libspdl/ffmpeg/adaptor.h>
 
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
+#include "libspdl/ffmpeg/detail/stream_info.h"
 
 #include <memory>
 
@@ -30,7 +31,7 @@ class BasicInterface : public DataInterface {
       const std::optional<std::string>& name)
       : fmt_ctx(get_input_format_ctx(
             url.c_str(),
-            dmx_cfg.format,
+            dmx_cfg.format ? dmx_cfg.format : get_jpeg_input_format(url),
             dmx_cfg.format_options)) {
     if (name) {
       const std::string& nm = *name;

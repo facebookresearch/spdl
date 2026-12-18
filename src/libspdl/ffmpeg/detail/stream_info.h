@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -122,5 +123,26 @@ JpegHeaderStatus parse_jpeg_stream_parameters(
 // Then the caller must call `avformat_find_stream_info`. The codec
 // parameters do not change when the function returns -1.
 int fill_jpeg_stream_info(AVFormatContext* fmt_ctx);
+
+// Whether `data` is one complete JPEG image: the start of image (SOI) at the
+// start, then segments and entropy-coded data, and the end of image (EOI) as
+// its last two bytes, with no other SOI or EOI. Several images in a row (for
+// example raw MJPEG, or an MPO file) and data after the EOI are not.
+bool is_single_jpeg(std::span<const uint8_t> data);
+
+// The input format that FFmpeg chooses for in-memory `data` that is one
+// complete JPEG image (`jpeg_pipe`, see `is_single_jpeg`), so that the caller
+// can open it without FFmpeg's format probe, which tries every input format.
+// `std::nullopt` for other data, and when the environment variable
+// `SPDL_SKIP_JPEG_FORMAT_PROBE` is "0" (read once per process).
+std::optional<std::string> get_jpeg_input_format(std::span<const uint8_t> data);
+
+// The input format that FFmpeg chooses for a local file with the extension
+// `.jpg` or `.jpeg` (any case) that starts with the JPEG start of image
+// (`image2`, which takes the image from the extension), so that the caller
+// can open it without the format probe. `std::nullopt` for other paths
+// (including URLs), for files that do not start like a JPEG image (or are
+// JPEG-LS images), and when `SPDL_SKIP_JPEG_FORMAT_PROBE` is "0".
+std::optional<std::string> get_jpeg_input_format(const std::string& path);
 
 } // namespace spdl::core::detail

@@ -8,11 +8,15 @@
 
 #include "libspdl/ffmpeg/detail/stream_info.h"
 
+#include "libspdl/core/detail/env.h"
 #include "libspdl/ffmpeg/detail/compat.h"
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cmath>
+#include <cstring>
+#include <fstream>
 #include <iterator>
 #include <string_view>
 #include <vector>
@@ -1128,6 +1132,126 @@ int fill_jpeg_stream_info(AVFormatContext* fmt_ctx) {
   par->color_space = AVCOL_SPC_BT470BG;
   par->chroma_location = AVCHROMA_LOC_CENTER;
   return 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// JPEG input format
+////////////////////////////////////////////////////////////////////////////////
+namespace {
+constexpr uint8_t kEoi = 0xD9;
+constexpr uint8_t kSos = 0xDA;
+constexpr uint8_t kJpegLs = 0xF7;
+
+bool is_restart(uint8_t marker) {
+  return marker >= 0xD0 && marker <= 0xD7;
+}
+
+// The position of the marker after the entropy-coded data that starts at
+// `pos`, or the size of `data`. In the entropy-coded data, 0xFF is followed
+// by a stuffed zero byte or a restart marker (RSTn).
+size_t skip_entropy_coded_data(std::span<const uint8_t> data, size_t pos) {
+  const size_t n = data.size();
+  while (pos < n) {
+    const auto* found = static_cast<const uint8_t*>(
+        std::memchr(data.data() + pos, 0xFF, n - pos));
+    if (!found) {
+      return n;
+    }
+    const auto i = static_cast<size_t>(found - data.data());
+    size_t next = i + 1;
+    while (next < n && data[next] == 0xFF) {
+      ++next;
+    }
+    if (next >= n) {
+      return n;
+    }
+    if (data[next] != 0x00 && !is_restart(data[next])) {
+      return i;
+    }
+    pos = next + 1;
+  }
+  return n;
+}
+
+bool jpeg_format_probe_skip_enabled() {
+  static const bool enabled =
+      !is_turned_off_by_env("SPDL_SKIP_JPEG_FORMAT_PROBE");
+  return enabled;
+}
+
+bool has_jpeg_extension(std::string_view path) {
+  const auto dot = path.rfind('.');
+  if (dot == std::string_view::npos) {
+    return false;
+  }
+  std::string ext{path.substr(dot + 1)};
+  std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return ext == "jpg" || ext == "jpeg";
+}
+} // namespace
+
+bool is_single_jpeg(std::span<const uint8_t> data) {
+  const size_t n = data.size();
+  if (n < 4 || data[0] != 0xFF || data[1] != kSoi || data[n - 2] != 0xFF ||
+      data[n - 1] != kEoi) {
+    return false;
+  }
+  size_t pos = 2;
+  while (pos < n) {
+    // A marker: 0xFF, optional fill bytes (0xFF), and its code.
+    if (data[pos] != 0xFF) {
+      return false;
+    }
+    while (pos < n && data[pos] == 0xFF) {
+      ++pos;
+    }
+    if (pos >= n) {
+      return false;
+    }
+    const uint8_t marker = data[pos];
+    if (marker == kEoi) {
+      return pos == n - 1;
+    }
+    // Another image, or a marker without a segment where a segment must be.
+    if (marker == kSoi || marker == 0x00 || marker == 0x01 ||
+        is_restart(marker) || pos + 2 >= n) {
+      return false;
+    }
+    const size_t length = static_cast<size_t>(read_u16(data, pos + 1));
+    if (length < 2 || pos + 1 + length > n) {
+      return false;
+    }
+    pos += 1 + length;
+    if (marker == kSos) {
+      pos = skip_entropy_coded_data(data, pos);
+    }
+  }
+  return false;
+}
+
+std::optional<std::string> get_jpeg_input_format(
+    std::span<const uint8_t> data) {
+  if (!jpeg_format_probe_skip_enabled() || !is_single_jpeg(data)) {
+    return std::nullopt;
+  }
+  return "jpeg_pipe";
+}
+
+std::optional<std::string> get_jpeg_input_format(const std::string& path) {
+  if (!jpeg_format_probe_skip_enabled() || !has_jpeg_extension(path) ||
+      path.find("://") != std::string::npos) {
+    return std::nullopt;
+  }
+  std::ifstream file{path, std::ios::binary};
+  unsigned char head[4] = {};
+  if (!file.read(reinterpret_cast<char*>(head), sizeof(head)) ||
+      head[0] != 0xFF || head[1] != kSoi || head[2] != 0xFF ||
+      head[3] == kJpegLs) {
+    return std::nullopt;
+  }
+  return "image2";
 }
 
 } // namespace spdl::core::detail

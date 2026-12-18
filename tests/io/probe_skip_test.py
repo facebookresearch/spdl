@@ -15,6 +15,7 @@ is in a subprocess.
 import multiprocessing
 import os
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -176,9 +177,9 @@ def _decode_images(path: str) -> dict[str, Any]:
 
 
 def _decode_images_with_probe(
-    path: str, queue: "multiprocessing.Queue[dict[str, Any]]"
+    path: str, queue: "multiprocessing.Queue[dict[str, Any]]", env: str = _JPEG_ENV
 ) -> None:
-    os.environ[_JPEG_ENV] = "0"
+    os.environ[env] = "0"
     queue.put(_decode_images(path))
 
 
@@ -224,3 +225,93 @@ class JpegProbeSkipTest(unittest.TestCase):
                         np.testing.assert_array_equal(hyp[src][key], value, strict=True)
                     else:
                         self.assertEqual(hyp[src][key], value)
+
+
+_FORMAT_ENV = "SPDL_SKIP_JPEG_FORMAT_PROBE"
+
+
+def _try_decode_image(src: str | bytes) -> dict[str, Any]:
+    try:
+        return _decode_image(src)
+    except Exception as e:
+        return {"error": type(e).__name__}
+
+
+def _decode_sources(path: str) -> dict[str, Any]:
+    return {
+        "path": _try_decode_image(path),
+        "bytes": _try_decode_image(Path(path).read_bytes()),
+    }
+
+
+def _decode_sources_with_probe(
+    path: str, queue: "multiprocessing.Queue[dict[str, Any]]"
+) -> None:
+    os.environ[_FORMAT_ENV] = "0"
+    queue.put(_decode_sources(path))
+
+
+class JpegFormatProbeSkipTest(unittest.TestCase):
+    """Opening a single JPEG image without FFmpeg's format probe gives the
+    same results as the probe, and other data keeps its behavior."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.jpeg = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y {_IMAGE_SRC} -pix_fmt yuvj420p sample.jpeg"
+        )
+        cls.png = get_sample(f"{FFMPEG_CLI} -hide_banner -y {_IMAGE_SRC} sample.png")
+
+    def _write(self, name: str, data: bytes) -> str:
+        path = Path(self.jpeg.path).parent / name
+        path.write_bytes(data)
+        return str(path)
+
+    @parameterized.expand(
+        [
+            ("single", "single.JPG", lambda j, p: j),
+            ("concatenated", "two.jpg", lambda j, p: j + j),
+            ("trailing_data", "trailing.jpg", lambda j, p: j + b"\0"),
+            ("truncated", "truncated.jpg", lambda j, p: j[:-2]),
+            ("png_named_jpg", "png.jpg", lambda j, p: p),
+            ("jpeg_named_png", "jpeg.png", lambda j, p: j),
+        ]
+    )
+    def test_same_output(
+        self, _: str, name: str, make: Callable[[bytes, bytes], bytes]
+    ) -> None:
+        """Codec properties, timestamps and frames (or the error), from a path
+        and from bytes, are the same as with the probe."""
+        if os.environ.get(_FORMAT_ENV):
+            self.skipTest(f"{_FORMAT_ENV} is set in the test process.")
+        path = self._write(
+            name,
+            make(Path(self.jpeg.path).read_bytes(), Path(self.png.path).read_bytes()),
+        )
+
+        ctx = multiprocessing.get_context("spawn")
+        queue: multiprocessing.Queue[dict[str, Any]] = ctx.Queue()
+        proc = ctx.Process(target=_decode_sources_with_probe, args=(path, queue))
+        proc.start()
+        ref = queue.get(timeout=60)
+        proc.join(timeout=60)
+        hyp = _decode_sources(path)
+
+        self.assertEqual(proc.exitcode, 0)
+        for src in ("path", "bytes"):
+            self.assertEqual(hyp[src].keys(), ref[src].keys(), src)
+            for key, value in ref[src].items():
+                with self.subTest(src=src, key=key):
+                    if key in ("native", "rgb"):
+                        np.testing.assert_array_equal(hyp[src][key], value, strict=True)
+                    else:
+                        self.assertEqual(hyp[src][key], value)
+
+    def test_explicit_format_wins(self) -> None:
+        """An explicit format is used as given: a JPEG image opened as WAV
+        fails."""
+        config = spdl.io.demux_config(format="wav")
+        for src in (self.jpeg.path, Path(self.jpeg.path).read_bytes()):
+            with self.subTest(src=type(src)):
+                with self.assertRaises(RuntimeError):
+                    spdl.io.demux_image(src, demux_config=config)
