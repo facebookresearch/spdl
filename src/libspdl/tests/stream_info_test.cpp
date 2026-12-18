@@ -830,6 +830,79 @@ TEST(StreamInfoTest, OtherInputsNeedProbe) {
   }
 }
 
+// Writes the video of `src` and a subtitle stream with one cue into an MP4
+// file. The filled video stream is then not the only stream.
+std::string remux_with_subtitle(
+    const std::string& src,
+    const std::string& name) {
+  const auto dst = ::testing::TempDir() + name + ".mp4";
+  auto in = open_path(src);
+  EXPECT_TRUE(in);
+  const int index =
+      av_find_best_stream(in.get(), AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+  const AVStream* ist = in->streams[index];
+
+  AVFormatContext* out = nullptr;
+  EXPECT_GE(
+      avformat_alloc_output_context2(&out, nullptr, "mp4", dst.c_str()), 0);
+  AVStream* video = avformat_new_stream(out, nullptr);
+  EXPECT_GE(avcodec_parameters_copy(video->codecpar, ist->codecpar), 0);
+  video->codecpar->codec_tag = 0;
+  video->time_base = ist->time_base;
+  AVStream* text = avformat_new_stream(out, nullptr);
+  text->codecpar->codec_type = AVMEDIA_TYPE_SUBTITLE;
+  text->codecpar->codec_id = AV_CODEC_ID_MOV_TEXT;
+  text->time_base = {1, 1000};
+  EXPECT_GE(avio_open(&out->pb, dst.c_str(), AVIO_FLAG_WRITE), 0);
+  EXPECT_GE(avformat_write_header(out, nullptr), 0);
+
+  AVPacket* pkt = av_packet_alloc();
+  // A mov_text sample: a 16-bit length, then the text.
+  EXPECT_GE(av_new_packet(pkt, 3), 0);
+  const uint8_t cue[] = {0, 1, 'a'};
+  std::memcpy(pkt->data, cue, sizeof(cue));
+  pkt->pts = pkt->dts = 0;
+  pkt->duration = 1000;
+  pkt->stream_index = 1;
+  EXPECT_GE(av_interleaved_write_frame(out, pkt), 0);
+  while (av_read_frame(in.get(), pkt) >= 0) {
+    if (pkt->stream_index == index) {
+      pkt->stream_index = 0;
+      av_packet_rescale_ts(pkt, ist->time_base, video->time_base);
+      EXPECT_GE(av_interleaved_write_frame(out, pkt), 0);
+    }
+    av_packet_unref(pkt);
+  }
+  av_packet_free(&pkt);
+  EXPECT_GE(av_write_trailer(out), 0);
+  avio_closep(&out->pb);
+  avformat_free_context(out);
+  return dst;
+}
+
+// The filled stream is the only stream, so it has the information of all the
+// streams: a request for audio does not run the probe. It fails with the
+// error that the search for an audio stream gives after the probe.
+TEST(StreamInfoTest, RequestForAudioOfOneVideoStreamDoesNotProbe) {
+  const auto path = test::getTestDataPath("test_video.mp4");
+  int num_probes = 0;
+  DemuxerImpl demuxer{
+      SourceAdaptor{}.get_interface(path, DemuxConfig{}),
+      [&](AVFormatContext*) { ++num_probes; }};
+  if (num_probes > 0) {
+    GTEST_SKIP() << "The probe ran at the opening (SPDL_SKIP_H264_PROBE=0).";
+  }
+  const auto expected = "No audio stream was found in " + path + ".";
+  try {
+    demuxer.get_default_stream_index(MediaType::Audio);
+    ADD_FAILURE() << "No error.";
+  } catch (const std::runtime_error& e) {
+    EXPECT_NE(std::string_view{e.what()}.find(expected), std::string::npos)
+        << e.what();
+  }
+  EXPECT_EQ(num_probes, 0);
+}
+
 TEST(StreamInfoTest, FailedProbeAfterOpeningRunsAgain) {
   int num_probes = 0;
   bool fail = false;
@@ -841,7 +914,9 @@ TEST(StreamInfoTest, FailedProbeAfterOpeningRunsAgain) {
   };
   DemuxerImpl demuxer{
       SourceAdaptor{}.get_interface(
-          test::getTestDataPath("test_video.mp4"), DemuxConfig{}),
+          remux_with_subtitle(
+              test::getTestDataPath("test_video.mp4"), "with_subtitle"),
+          DemuxConfig{}),
       probe};
   if (num_probes > 0) {
     GTEST_SKIP() << "The probe ran at the opening (SPDL_SKIP_H264_PROBE=0).";
