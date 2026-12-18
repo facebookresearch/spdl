@@ -53,6 +53,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Iterator, Sequence
 from typing import (
     Any,
+    NamedTuple,
     NoReturn,
     overload,
     ParamSpec,
@@ -1388,10 +1389,10 @@ def _flatten(obj: object, leaves: list[Any]) -> _TreeDef:
     if isinstance(obj, (list, tuple)) and (
         type(obj) in (list, tuple) or _is_namedtuple(type(obj))
     ):
-        return (type(obj), tuple(_flatten(o, leaves) for o in obj))
+        return (type(obj), tuple([_flatten(o, leaves) for o in obj]))
     if isinstance(obj, dict) and type(obj) is dict:
         keys = tuple(obj)
-        return (dict, keys, tuple(_flatten(obj[k], leaves) for k in keys))
+        return (dict, keys, tuple([_flatten(obj[k], leaves) for k in keys]))
     leaves.append(obj)
     return None
 
@@ -1482,9 +1483,19 @@ class _Program:
         self.plan = plan
         self.slots = slots
         self.out_tree = out_tree
+        # The function of the only output (`None` if it is returned as is),
+        # when the result is one output of the plan, as for `load_image`.
+        self.single: tuple[Callable[[Any], Any] | None] | None = (
+            (slots[0][1][1],)
+            if out_tree is None and len(slots) == 1 and slots[0][0] == "out"
+            else None
+        )
 
     def run(self, srcs: list[Any]) -> Any:
         values = self.plan.run(srcs)
+        if self.single is not None:
+            (fn,) = self.single
+            return values[0] if fn is None else fn(values[0])
         results = []
         for kind, value in self.slots:
             if kind == "const":
@@ -1697,6 +1708,9 @@ def _run(
     return fn(*args, **kwargs), None
 
 
+_IS_GIL_ENABLED: Callable[[], bool] | None = getattr(sys, "_is_gil_enabled", None)
+
+
 def _gil_enabled() -> bool:
     """Whether the GIL is enabled.
 
@@ -1704,8 +1718,7 @@ def _gil_enabled() -> bool:
     when it imports an extension module that does not support running
     without it.
     """
-    is_gil_enabled = getattr(sys, "_is_gil_enabled", None)
-    return True if is_gil_enabled is None else is_gil_enabled()
+    return True if _IS_GIL_ENABLED is None else _IS_GIL_ENABLED()
 
 
 def _try_trace(
@@ -1758,36 +1771,68 @@ def _run_eagerly(switch: _Switch) -> bool:
     return switch.disabled or _ACTIVE.get() is not None or not _gil_enabled()
 
 
-def _source_mask(
-    sig: inspect.Signature,
+class _Params(NamedTuple):
+    """The parameters of a fused function, by how arguments bind to them."""
+
+    positional: tuple[str, ...]
+    var_args: str | None
+    var_kwargs: str | None
+    names: frozenset[str]
+
+
+def _get_params(sig: inspect.Signature) -> _Params:
+    params = list(sig.parameters.values())
+    return _Params(
+        positional=tuple(
+            p.name
+            for p in params
+            if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
+        ),
+        var_args=next((p.name for p in params if p.kind == p.VAR_POSITIONAL), None),
+        var_kwargs=next((p.name for p in params if p.kind == p.VAR_KEYWORD), None),
+        names=frozenset(sig.parameters),
+    )
+
+
+def _flatten_args(
+    params: _Params,
     sources: frozenset[str],
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
-) -> list[bool]:
-    """Whether each leaf of ``(args, kwargs)`` is a source.
+) -> tuple[_TreeDef, list[Any], list[bool]]:
+    """``_flatten((args, kwargs), leaves)``, and whether each leaf is a source.
 
     A leaf is a source if it belongs to a parameter in ``sources``, and its
-    type is a source type. The order is the same as :py:func:`_flatten`.
+    type is a source type.
     """
-    params = list(sig.parameters.values())
-    positional = [
-        p.name for p in params if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
-    ]
-    var_args = next((p.name for p in params if p.kind == p.VAR_POSITIONAL), None)
-    var_kwargs = next((p.name for p in params if p.kind == p.VAR_KEYWORD), None)
-
+    leaves: list[Any] = []
     mask: list[bool] = []
 
-    def add(name: str | None, value: object) -> None:
-        leaves: list[Any] = []
-        _flatten(value, leaves)
-        mask.extend(name in sources and _is_source(leaf) for leaf in leaves)
+    def add(name: str | None, value: object) -> _TreeDef:
+        start = len(leaves)
+        tree = _flatten(value, leaves)
+        if name in sources:
+            mask.extend([_is_source(leaf) for leaf in leaves[start:]])
+        else:
+            mask.extend([False] * (len(leaves) - start))
+        return tree
 
-    for i, value in enumerate(args):
-        add(positional[i] if i < len(positional) else var_args, value)
-    for key, value in kwargs.items():
-        add(key if key in sig.parameters else var_kwargs, value)
-    return mask
+    positional = params.positional
+    arg_trees = tuple(
+        [
+            add(positional[i] if i < len(positional) else params.var_args, value)
+            for i, value in enumerate(args)
+        ]
+    )
+    keys = tuple(kwargs)
+    kwarg_trees = tuple(
+        [
+            add(key if key in params.names else params.var_kwargs, kwargs[key])
+            for key in keys
+        ]
+    )
+    tree = (tuple, ((tuple, arg_trees), (dict, keys, kwarg_trees)))
+    return tree, leaves, mask
 
 
 def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]:
@@ -1799,6 +1844,7 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
     name = _qualified_name(fn)
     switch = _Switch(name)
     sig = inspect.signature(fn)
+    params = _get_params(sig)
     declared = None if sources is None else frozenset(sources)
     if declared is not None and (unknown := declared - set(sig.parameters)):
         raise ValueError(f"`sources` must be parameters of {name}. Found: {unknown}")
@@ -1807,18 +1853,20 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
         if _run_eagerly(switch):
             return fn(*args, **kwargs)
-        leaves: list[Any] = []
-        tree = _flatten((args, kwargs), leaves)
         if declared is None:
+            leaves: list[Any] = []
+            tree = _flatten((args, kwargs), leaves)
             is_src = [_is_source(leaf) for leaf in leaves]
         else:
-            is_src = _source_mask(sig, declared, args, kwargs)
+            tree, leaves, is_src = _flatten_args(params, declared, args, kwargs)
         try:
             key = (
                 tree,
                 tuple(
-                    _SOURCE_KEY if src else _const_key(leaf)
-                    for leaf, src in zip(leaves, is_src, strict=True)
+                    [
+                        _SOURCE_KEY if src else _const_key(leaf)
+                        for leaf, src in zip(leaves, is_src, strict=True)
+                    ]
                 ),
             )
         except TypeError:
@@ -1977,10 +2025,13 @@ def fuse(
     the share of time another Python thread runs Python code. Without fusion,
     every native call has to re-acquire the GIL, so the time grows quickly with
     the contention. With fusion, a call re-acquires the GIL about once, so its
-    time grows much more slowly. Compared to the gain of fusing itself, the
-    difference that ``cache=True`` makes is marginal. Without the GIL, the time
-    does not change. The dotted line in the figure is the time without
-    contention, and its y-axis is in log scale.
+    time grows much more slowly. Without the GIL, the time does not change.
+    Without ``cache=True``, each call records the function again, which holds
+    the GIL. When many threads call the function at a high rate, use
+    ``cache=True`` to not record each call. Use it only for functions without
+    side effects whose non-source arguments are hashable. The dotted line in
+    the figure is the time without contention, and its y-axis is in log
+    scale.
 
     .. image:: /_static/data/fuse_benchmark.png
        :alt: Time per call of the functions without fusion, with fuse, with
