@@ -154,9 +154,9 @@ def to_torch(buffer: "ArrayInterface | CUDABuffer") -> "Tensor":
             )
         return tensor
 
-    # Not sure how to make as_tensor work with __array_interface__.
-    # Using numpy as intermediate.
-    return torch.as_tensor(np.array(buffer, copy=False))
+    # NumPy reads `__array_interface__`. `from_numpy` shares the memory, as
+    # `as_tensor` does, and it does not release the GIL.
+    return torch.from_numpy(np.array(buffer, copy=False))
 
 
 def to_numba(buffer: ArrayInterface | CUDAArrayInterface) -> object:
