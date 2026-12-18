@@ -49,6 +49,9 @@ class Releaser {
   bool enabled_;
   bool stopping_ = false;
   ReleaseStats stats_;
+  // The contexts without decoder threads, which the calling thread frees
+  // without the lock.
+  std::atomic<uint64_t> num_unthreaded_{0};
 
   void run() {
     set_thread_name();
@@ -105,6 +108,14 @@ class Releaser {
   explicit Releaser(bool enabled) : enabled_(enabled) {}
 
   void release(AVCodecContextPtr ctx) {
+    // Without frame or slice threads, freeing does not wait for threads, so
+    // it is fast. Freeing it at once does not take the lock, which the
+    // callers of many threads would wait for.
+    if (!ctx->active_thread_type) {
+      free_context(std::move(ctx));
+      num_unthreaded_.fetch_add(1, std::memory_order_relaxed);
+      return;
+    }
     {
       std::lock_guard<std::mutex> lock{mutex_};
       if (enabled_ && !stopping_ &&
@@ -122,7 +133,9 @@ class Releaser {
   ReleaseStats wait() {
     std::unique_lock<std::mutex> lock{mutex_};
     freed_.wait(lock, [this] { return queue_.empty() && num_freeing_ == 0; });
-    return stats_;
+    auto ret = stats_;
+    ret.num_inline += num_unthreaded_.load(std::memory_order_relaxed);
+    return ret;
   }
 
   bool is_enabled() {

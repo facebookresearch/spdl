@@ -149,6 +149,20 @@ TEST_F(CodecContextReleaseTest, FreesContextsInTheBackground) {
   EXPECT_EQ(freed.num_inline, 0u);
 }
 
+// A context without decoder threads is fast to free, so the calling thread
+// frees it.
+TEST_F(CodecContextReleaseTest, FreesContextsWithoutThreadsOnTheCallingThread) {
+  const auto before = wait_codec_context_releases();
+
+  for (int i = 0; i < 4; ++i) {
+    decode(1);
+  }
+
+  const auto freed = wait_codec_context_releases() - before;
+  EXPECT_EQ(freed.num_background, 0u);
+  EXPECT_EQ(freed.num_inline, 4u);
+}
+
 TEST_F(CodecContextReleaseTest, FreesContextsOnTheCallingThreadWhenOff) {
   set_background_release(false);
   const auto before = wait_codec_context_releases();
