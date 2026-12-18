@@ -117,7 +117,9 @@ JpegHeaderStatus parse_jpeg_stream_parameters(
 // with one MJPEG stream) without decoding, so that `avformat_find_stream_info`
 // is not necessary for it. The image must be eligible (see
 // `parse_jpeg_stream_parameters`), and the input seekable, so that the header
-// can be read and the position restored.
+// can be read and the position restored. For `image2`, which has no I/O
+// context until it reads a frame, the header is read from the file of the
+// path.
 //
 // Returns the index of the stream (0), or -1 when the input is not eligible.
 // Then the caller must call `avformat_find_stream_info`. The codec

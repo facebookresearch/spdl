@@ -10,6 +10,7 @@
 
 #include <libspdl/ffmpeg/adaptor.h>
 
+#include "libspdl/ffmpeg/detail/ctx_utils.h"
 #include "libspdl/ffmpeg/detail/demuxer.h"
 
 #include <gtest/gtest.h>
@@ -1095,6 +1096,41 @@ TEST(SingleJpegTest, ChoosesTheInputFormatOfFFmpeg) {
       get_jpeg_input_format(write("e.jpg", Bytes{0xFF, 0xD8, 0xFF, 0xF7})),
       std::nullopt);
   EXPECT_EQ(get_jpeg_input_format(std::string{"missing.jpg"}), std::nullopt);
+}
+
+// `image2` has no I/O context until it reads a frame. The header is read from
+// the file of the path instead.
+TEST(SingleJpegTest, FillsTheStreamOfAPath) {
+  const auto data = complete_image();
+  const auto path = ::testing::TempDir() + "fill.jpg";
+  std::ofstream{path, std::ios::binary}.write(
+      reinterpret_cast<const char*>(data.data()),
+      static_cast<std::streamsize>(data.size()));
+  JpegStreamParameters expected;
+  ASSERT_EQ(
+      parse_jpeg_stream_parameters(data, expected), JpegHeaderStatus::Found);
+
+  auto fmt_ctx = get_input_format_ctx(path, "image2", std::nullopt);
+  ASSERT_EQ(fmt_ctx->pb, nullptr);
+  ASSERT_EQ(fill_jpeg_stream_info(fmt_ctx.get()), 0);
+  const auto* par = fmt_ctx->streams[0]->codecpar;
+  EXPECT_EQ(par->width, expected.width);
+  EXPECT_EQ(par->height, expected.height);
+  EXPECT_EQ(par->format, expected.format);
+}
+
+// A path that `image2` reads as an image sequence is not read.
+TEST(SingleJpegTest, DoesNotReadAnImageSequence) {
+  const auto data = complete_image();
+  const auto dir = ::testing::TempDir();
+  for (const auto* name : {"seq001.jpg", "seq%03d.jpg"}) {
+    std::ofstream{dir + name, std::ios::binary}.write(
+        reinterpret_cast<const char*>(data.data()),
+        static_cast<std::streamsize>(data.size()));
+  }
+  auto fmt_ctx =
+      get_input_format_ctx(dir + "seq%03d.jpg", "image2", std::nullopt);
+  EXPECT_EQ(fill_jpeg_stream_info(fmt_ctx.get()), -1);
 }
 
 } // namespace

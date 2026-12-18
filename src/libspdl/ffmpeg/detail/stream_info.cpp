@@ -1109,6 +1109,32 @@ std::optional<JpegStreamParameters> read_jpeg_stream_parameters(
   }
   return params;
 }
+
+// `image2` opens the file of a frame only when it reads the frame, so the
+// format context has no I/O context. Then the header is read from the file
+// of the path. Paths that `image2` reads as an image sequence (with a number
+// pattern or a glob character) and URLs with a protocol are not read.
+std::optional<JpegStreamParameters> read_jpeg_file_stream_parameters(
+    AVFormatContext* fmt_ctx) {
+  const char* url = fmt_ctx->url;
+  if (!url || av_filename_number_test(url)) {
+    return std::nullopt;
+  }
+  const std::string_view path{url};
+  if (path.find("://") != std::string_view::npos ||
+      path.find_first_of("*?{") != std::string_view::npos) {
+    return std::nullopt;
+  }
+  AVIOContext* pb = nullptr;
+  if (avio_open2(
+          &pb, url, AVIO_FLAG_READ, &fmt_ctx->interrupt_callback, nullptr) <
+      0) {
+    return std::nullopt;
+  }
+  auto ret = read_jpeg_stream_parameters(pb);
+  avio_closep(&pb);
+  return ret;
+}
 } // namespace
 
 int fill_jpeg_stream_info(AVFormatContext* fmt_ctx) {
@@ -1117,7 +1143,9 @@ int fill_jpeg_stream_info(AVFormatContext* fmt_ctx) {
       fmt_ctx->streams[0]->codecpar->codec_id != AV_CODEC_ID_MJPEG) {
     return -1;
   }
-  const auto p = read_jpeg_stream_parameters(fmt_ctx->pb);
+  const auto p = (!fmt_ctx->pb && name == "image2")
+      ? read_jpeg_file_stream_parameters(fmt_ctx)
+      : read_jpeg_stream_parameters(fmt_ctx->pb);
   if (!p) {
     return -1;
   }

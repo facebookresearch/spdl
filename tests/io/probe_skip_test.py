@@ -251,6 +251,68 @@ def _decode_sources_with_probe(
     queue.put(_decode_sources(path))
 
 
+def _decode_sources_with_env(
+    path: str, queue: "multiprocessing.Queue[dict[str, Any]]", env: str
+) -> None:
+    os.environ[env] = "0"
+    queue.put(_decode_sources(path))
+
+
+class JpegPathProbeSkipTest(unittest.TestCase):
+    """A path opens with `image2`, which reads the file only when it reads
+    the image. The stream information of a JPEG path comes from the header of
+    the file, and gives the same results as the probe."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.jpeg = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y {_IMAGE_SRC} -pix_fmt yuvj420p sample.jpeg"
+        )
+        cls.png = get_sample(f"{FFMPEG_CLI} -hide_banner -y {_IMAGE_SRC} sample.png")
+
+    @parameterized.expand(
+        [
+            ("single", "single.jpg", lambda j, p: j),
+            ("concatenated", "two.jpg", lambda j, p: j + j),
+            ("trailing_data", "trailing.jpg", lambda j, p: j + b"\0"),
+            ("truncated", "truncated.jpg", lambda j, p: j[: len(j) // 2]),
+            ("png_named_jpg", "png.jpg", lambda j, p: p),
+            ("jpeg_named_png", "jpeg.png", lambda j, p: j),
+        ]
+    )
+    def test_same_output(
+        self, _: str, name: str, make: Callable[[bytes, bytes], bytes]
+    ) -> None:
+        """Codec properties, timestamps and frames (or the error), from a path
+        and from bytes, are the same as with the probe."""
+        if os.environ.get(_JPEG_ENV):
+            self.skipTest(f"{_JPEG_ENV} is set in the test process.")
+        path = Path(self.jpeg.path).parent / f"probe_{name}"
+        path.write_bytes(
+            make(Path(self.jpeg.path).read_bytes(), Path(self.png.path).read_bytes())
+        )
+
+        ctx = multiprocessing.get_context("spawn")
+        queue: multiprocessing.Queue[dict[str, Any]] = ctx.Queue()
+        proc = ctx.Process(
+            target=_decode_sources_with_env, args=(str(path), queue, _JPEG_ENV)
+        )
+        proc.start()
+        ref = queue.get(timeout=60)
+        proc.join(timeout=60)
+        hyp = _decode_sources(str(path))
+
+        self.assertEqual(proc.exitcode, 0)
+        for src in ("path", "bytes"):
+            self.assertEqual(hyp[src].keys(), ref[src].keys(), src)
+            for key, value in ref[src].items():
+                with self.subTest(src=src, key=key):
+                    if key in ("native", "rgb"):
+                        np.testing.assert_array_equal(hyp[src][key], value, strict=True)
+                    else:
+                        self.assertEqual(hyp[src][key], value)
+
+
 class JpegFormatProbeSkipTest(unittest.TestCase):
     """Opening a single JPEG image without FFmpeg's format probe gives the
     same results as the probe, and other data keeps its behavior."""
