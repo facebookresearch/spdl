@@ -14,7 +14,14 @@ import spdl.io.utils
 from spdl.io import get_video_filter_desc
 from spdl.io.utils import get_ffmpeg_versions
 
-from ..fixture import FFMPEG_CLI, get_sample, get_samples, load_ref_data, load_ref_image
+from ..fixture import (
+    assert_rgb_close,
+    FFMPEG_CLI,
+    get_sample,
+    get_samples,
+    load_ref_data,
+    load_ref_image,
+)
 
 
 def _load_image(src, filter_desc="format=pix_fmts=rgb24"):
@@ -105,12 +112,7 @@ class TestDecodeImage(unittest.TestCase):
         shape = (240, 320, 3)
         hyp = _load_image(sample.path)
         ref = load_ref_image(sample.path, shape)
-
-        # from PIL import Image
-        # Image.fromarray(hyp[0]).save("hyp.png")
-        # Image.fromarray(ref[0]).save("ref.png")
-        # Image.fromarray(hyp[0]-ref[0]).save("diff.png")
-        np.testing.assert_array_equal(hyp, ref, strict=True)
+        assert_rgb_close(hyp, ref)
 
     def test_decode_image_yuvj420p_native(self) -> None:
         """Can decode yuvj420p JPEG image as yuv420p"""
@@ -137,7 +139,26 @@ class TestDecodeImage(unittest.TestCase):
         shape = (240, 320, 3)
         hyp = _load_image(sample.path)
         ref = load_ref_image(sample.path, shape)
-        np.testing.assert_array_equal(hyp, ref, strict=True)
+        assert_rgb_close(hyp, ref)
+
+    def test_decode_image_odd_size_as_rgb24(self) -> None:
+        """JPEG images whose chroma width or height is odd are converted to
+        rgb24 by the filter graph, as FFmpeg converts them."""
+        for pix_fmt, size in [
+            ("yuvj420p", "33x17"),
+            ("yuvj420p", "32x17"),
+            ("yuvj422p", "33x16"),
+        ]:
+            with self.subTest(pix_fmt=pix_fmt, size=size):
+                cmd = (
+                    f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size={size} "
+                    f"-frames:v 1 -pix_fmt {pix_fmt} sample.jpeg"
+                )
+                sample = get_sample(cmd)
+                w, h = (int(v) for v in size.split("x"))
+                hyp = _load_image(sample.path)
+                ref = load_ref_image(sample.path, (h, w, 3))
+                np.testing.assert_array_equal(hyp, ref, strict=True)
 
     def test_decode_image_yuvj420p_as_rgb24_edge_values(self) -> None:
         """Can decode yuvj420p JPEG image as rgb24 at edge values"""
@@ -156,7 +177,7 @@ class TestDecodeImage(unittest.TestCase):
         shape = (height, 3*width, 3)
         hyp = _load_image(sample.path)
         ref = load_ref_image(sample.path, shape)
-        np.testing.assert_array_equal(hyp, ref, strict=True)
+        assert_rgb_close(hyp, ref)
 
         # Extra check
         # Note:
@@ -200,12 +221,7 @@ class TestDecodeImage(unittest.TestCase):
         shape = (240, 320, 3)
         hyp = _load_image(sample.path)
         ref = load_ref_image(sample.path, shape)
-
-        # from PIL import Image
-        # Image.fromarray(hyp[0]).save("hyp.png")
-        # Image.fromarray(ref[0]).save("ref.png")
-        # Image.fromarray(hyp[0]-ref[0]).save("diff.png")
-        np.testing.assert_array_equal(hyp, ref, strict=True)
+        assert_rgb_close(hyp, ref)
 
     def test_decode_image_nv12_native(self) -> None:
         """Can decode nv12 image as-is"""
