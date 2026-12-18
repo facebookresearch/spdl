@@ -119,11 +119,49 @@ std::optional<nvjpegBackend_t> select_nvjpeg_batched_backend(
           *backend));
 }
 
+namespace {
+NVJPEGHardwareInfo probe_nvjpeg_hardware(int device_index) {
+  static std::mutex mutex;
+  static std::map<int, NVJPEGHardwareInfo> infos;
+  const std::lock_guard<std::mutex> lock{mutex};
+  if (auto it = infos.find(device_index); it != infos.end()) {
+    return it->second;
+  }
+  NVJPEGHardwareInfo info{.available = false, .multi_engine = false};
+  nvjpegHandle_t h = nullptr;
+  if (nvjpegCreateEx(
+          NVJPEG_BACKEND_HARDWARE,
+          nullptr,
+          nullptr,
+          NVJPEG_FLAGS_DEFAULT,
+          &h) == NVJPEG_STATUS_SUCCESS) {
+    unsigned int num_engines = 0, num_cores_per_engine = 0;
+    info.available = true;
+    info.multi_engine =
+        nvjpegGetHardwareDecoderInfo(h, &num_engines, &num_cores_per_engine) ==
+            NVJPEG_STATUS_SUCCESS &&
+        num_engines > 1;
+    nvjpegDestroy(h);
+  }
+  infos.emplace(device_index, info);
+  return info;
+}
+} // namespace
+
+NVJPEGHardwareInfo get_nvjpeg_hardware_info(int device_index) {
+  thread_local std::map<int, NVJPEGHardwareInfo> cache;
+  if (auto it = cache.find(device_index); it != cache.end()) {
+    return it->second;
+  }
+  return cache.emplace(device_index, probe_nvjpeg_hardware(device_index))
+      .first->second;
+}
+
 std::optional<nvjpegBackend_t> get_nvjpeg_batched_backend(
     int device_index,
     const std::optional<std::string>& backend) {
   return select_nvjpeg_batched_backend(
-      get_nvjpeg(device_index, NVJPEG_BACKEND_HARDWARE) != nullptr, backend);
+      get_nvjpeg_hardware_info(device_index).available, backend);
 }
 
 namespace {
@@ -139,19 +177,6 @@ nvjpegHandle_t get_nvjpeg_or_fail(int device_index, nvjpegBackend_t backend) {
   return h;
 }
 
-// Concurrent batched decoding on one device competes inside nvJPEG, which
-// costs CPU time and throughput, so the calls are serialized per device.
-std::mutex& get_device_mutex(int device_index) {
-  static std::mutex mutex;
-  static std::map<int, std::unique_ptr<std::mutex>> mutexes;
-  const std::lock_guard<std::mutex> lock{mutex};
-  auto& m = mutexes[device_index];
-  if (!m) {
-    m = std::make_unique<std::mutex>();
-  }
-  return *m;
-}
-
 nvjpegStreamPtr create_jpeg_stream(nvjpegHandle_t handle) {
   nvjpegJpegStream_t stream = nullptr;
   CHECK_NVJPEG(
@@ -161,6 +186,30 @@ nvjpegStreamPtr create_jpeg_stream(nvjpegHandle_t handle) {
 }
 } // namespace
 
+// Concurrent batched decoding on one device competes inside nvJPEG, which
+// costs CPU time and throughput, so the calls are serialized per device.
+namespace {
+NVJPEGDeviceSync& find_nvjpeg_device_sync(int device_index) {
+  static std::mutex mutex;
+  static std::map<int, std::unique_ptr<NVJPEGDeviceSync>> syncs;
+  const std::lock_guard<std::mutex> lock{mutex};
+  auto& sync = syncs[device_index];
+  if (!sync) {
+    sync = std::make_unique<NVJPEGDeviceSync>();
+  }
+  return *sync;
+}
+} // namespace
+
+NVJPEGDeviceSync& get_nvjpeg_device_sync(int device_index) {
+  thread_local std::map<int, NVJPEGDeviceSync*> cache;
+  auto& sync = cache[device_index];
+  if (!sync) {
+    sync = &find_nvjpeg_device_sync(device_index);
+  }
+  return *sync;
+}
+
 NVJPEGBatchedDecoder::NVJPEGBatchedDecoder(
     int device_index,
     nvjpegBackend_t backend)
@@ -168,10 +217,26 @@ NVJPEGBatchedDecoder::NVJPEGBatchedDecoder(
       handle_{get_nvjpeg_or_fail(device_index, backend)},
       state_{get_nvjpeg_jpeg_state(handle_)},
       parser_{create_jpeg_stream(handle_)},
-      device_mutex_{&get_device_mutex(device_index)} {}
+      device_sync_{&get_nvjpeg_device_sync(device_index)} {}
 
 nvjpegBackend_t NVJPEGBatchedDecoder::backend() const {
   return backend_;
+}
+
+NVJPEGCallerScope::NVJPEGCallerScope(NVJPEGDeviceSync& sync) : sync_{sync} {
+  ++sync_.num_callers;
+}
+
+NVJPEGCallerScope::~NVJPEGCallerScope() {
+  --sync_.num_callers;
+}
+
+bool NVJPEGCallerScope::has_other_callers() const {
+  return sync_.num_callers.load() > 1;
+}
+
+bool use_batched_decoder(size_t width, size_t height, bool concurrent) {
+  return !concurrent || width * height >= kMinBatchedPixelsWhenConcurrent;
 }
 
 NVJPEGImageInfo NVJPEGBatchedDecoder::inspect(
@@ -209,7 +274,7 @@ void NVJPEGBatchedDecoder::decode(
     nvjpegOutputFormat_t output_format,
     cudaStream_t stream) {
   const auto batch_size = static_cast<int>(data.size());
-  const std::lock_guard<std::mutex> lock{*device_mutex_};
+  const std::lock_guard<std::mutex> lock{device_sync_->mutex};
   if (batch_size != batch_size_ || output_format != output_format_) {
     TRACE_EVENT("decoding", "nvjpegDecodeBatchedInitialize");
     batch_size_ = 0;

@@ -279,25 +279,54 @@ detail::NVJPEGImageInfo inspect_single(std::string_view data, size_t index) {
       .batch_supported = false};
 }
 
-detail::NVJPEGBatchedDecoder* get_batched_decoder(
-    int device_index,
-    const std::optional<std::string>& backend) {
-  const auto selected =
-      detail::get_nvjpeg_batched_backend(device_index, backend);
-  return selected ? &detail::get_nvjpeg_batched_decoder(device_index, *selected)
-                  : nullptr;
-}
+// The batched decoder of the calling thread, created on first use. A call that
+// decodes all the images one by one does not create it.
+class LazyBatchedDecoder {
+ public:
+  LazyBatchedDecoder(int device_index, std::optional<nvjpegBackend_t> backend)
+      : device_index_{device_index}, backend_{backend} {}
+
+  bool available() const {
+    return backend_.has_value();
+  }
+
+  detail::NVJPEGBatchedDecoder& get() {
+    if (!decoder_) {
+      decoder_ = &detail::get_nvjpeg_batched_decoder(device_index_, *backend_);
+    }
+    return *decoder_;
+  }
+
+  detail::NVJPEGBatchedDecoder* created() const {
+    return decoder_;
+  }
+
+ private:
+  int device_index_;
+  std::optional<nvjpegBackend_t> backend_;
+  detail::NVJPEGBatchedDecoder* decoder_ = nullptr;
+};
 
 // Without the batched decoder, all the images are decoded one by one.
+// With concurrent callers, the header of each image is parsed with the default
+// handle first, and only large images are checked with the batched decoder.
 std::vector<detail::NVJPEGImageInfo> inspect_batch(
     const std::vector<std::string_view>& dataset,
-    detail::NVJPEGBatchedDecoder* decoder) {
+    LazyBatchedDecoder& decoder,
+    bool concurrent) {
   std::vector<detail::NVJPEGImageInfo> infos;
   infos.reserve(dataset.size());
   for (size_t i = 0; i < dataset.size(); ++i) {
-    infos.push_back(
-        decoder ? decoder->inspect(dataset[i], i)
-                : inspect_single(dataset[i], i));
+    if (decoder.available() && !concurrent) {
+      infos.push_back(decoder.get().inspect(dataset[i], i));
+      continue;
+    }
+    auto info = inspect_single(dataset[i], i);
+    if (decoder.available() &&
+        detail::use_batched_decoder(info.width, info.height, concurrent)) {
+      info = decoder.get().inspect(dataset[i], i);
+    }
+    infos.push_back(info);
   }
   return infos;
 }
@@ -484,8 +513,15 @@ CUDABufferPtr decode_image_nvjpeg(
   const auto stream = as_cuda_stream(cuda_config.stream);
 
   detail::CUDAContextPushGuard context_guard{cuda_config.device_index};
-  auto* decoder = get_batched_decoder(cuda_config.device_index, backend);
-  const auto infos = inspect_batch(dataset, decoder);
+  const auto selected =
+      detail::get_nvjpeg_batched_backend(cuda_config.device_index, backend);
+  const detail::NVJPEGCallerScope caller{
+      detail::get_nvjpeg_device_sync(cuda_config.device_index)};
+  const bool concurrent = selected == NVJPEG_BACKEND_HARDWARE &&
+      detail::get_nvjpeg_hardware_info(cuda_config.device_index).multi_engine &&
+      caller.has_other_callers();
+  LazyBatchedDecoder decoder{cuda_config.device_index, selected};
+  const auto infos = inspect_batch(dataset, decoder, concurrent);
   if (!resize) {
     check_same_size(infos);
   }
@@ -513,7 +549,13 @@ CUDABufferPtr decode_image_nvjpeg(
   auto decoded = wrap_images(
       resize ? decoded_buffer->data() : out_buffer->data(), layouts);
   decode_batch(
-      dataset, infos, decoded, fmt, decoder, stream, cuda_config.device_index);
+      dataset,
+      infos,
+      decoded,
+      fmt,
+      decoder.created(),
+      stream,
+      cuda_config.device_index);
 
 #ifdef SPDL_USE_NPPI
   if (resize) {

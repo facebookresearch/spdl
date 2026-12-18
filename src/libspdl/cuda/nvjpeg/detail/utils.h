@@ -14,6 +14,7 @@
 
 #include <cuda_runtime_api.h>
 
+#include <atomic>
 #include <cstddef>
 #include <memory>
 #include <mutex>
@@ -72,6 +73,17 @@ std::optional<nvjpegBackend_t> select_nvjpeg_batched_backend(
     bool has_hardware,
     const std::optional<std::string>& backend);
 
+struct NVJPEGHardwareInfo {
+  // True if the device has hardware JPEG decoders.
+  bool available;
+  // True if the device has more than one hardware JPEG engine.
+  bool multi_engine;
+};
+
+// Probe the hardware JPEG decoder of the device once, with a temporary handle.
+// The CUDA context of the device must be current.
+NVJPEGHardwareInfo get_nvjpeg_hardware_info(int device_index);
+
 // Select the backend for batched decoding on the device.
 // See `select_nvjpeg_batched_backend`.
 std::optional<nvjpegBackend_t> get_nvjpeg_batched_backend(
@@ -84,6 +96,42 @@ struct NVJPEGImageInfo {
   size_t height;
   // True if the batched decoder supports the image.
   bool batch_supported;
+};
+
+// On devices with more than one hardware JPEG engine, nvJPEG runs the batched
+// calls one at a time and waits for each with a sleep-poll loop. When several
+// threads decode batches on such a device, images smaller than this pixel
+// count are decoded faster one by one with `nvjpegDecode`.
+constexpr size_t kMinBatchedPixelsWhenConcurrent = 1280 * 720;
+
+// Return true if the image is decoded with the batched decoder.
+// `concurrent` tells if the per-image path is preferred for small images
+// because other threads decode batches on the device.
+bool use_batched_decoder(size_t width, size_t height, bool concurrent);
+
+struct NVJPEGDeviceSync {
+  std::mutex mutex;
+  std::atomic<int> num_callers{0};
+};
+
+NVJPEGDeviceSync& get_nvjpeg_device_sync(int device_index);
+
+// Count the calling thread as a batch decoding caller on the device while the
+// object is alive.
+class NVJPEGCallerScope {
+ public:
+  explicit NVJPEGCallerScope(NVJPEGDeviceSync& sync);
+  ~NVJPEGCallerScope();
+  NVJPEGCallerScope(const NVJPEGCallerScope&) = delete;
+  NVJPEGCallerScope& operator=(const NVJPEGCallerScope&) = delete;
+  NVJPEGCallerScope(NVJPEGCallerScope&&) = delete;
+  NVJPEGCallerScope& operator=(NVJPEGCallerScope&&) = delete;
+
+  // Return true if other threads decode batches on the device.
+  bool has_other_callers() const;
+
+ private:
+  NVJPEGDeviceSync& sync_;
 };
 
 // A handle, a state and a parser for batched decoding.
@@ -110,7 +158,7 @@ class NVJPEGBatchedDecoder {
   nvjpegHandle_t handle_;
   nvjpegStatePtr state_;
   nvjpegStreamPtr parser_;
-  std::mutex* device_mutex_;
+  NVJPEGDeviceSync* device_sync_;
   int batch_size_ = 0;
   nvjpegOutputFormat_t output_format_ = NVJPEG_OUTPUT_UNCHANGED;
 };
