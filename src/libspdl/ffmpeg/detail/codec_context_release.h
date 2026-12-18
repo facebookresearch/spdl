@@ -21,6 +21,8 @@ namespace spdl::core::detail {
 // milliseconds. So the context is freed on a background thread of the
 // library, and the call returns at once.
 //
+// - A context without frame or slice threads is freed by the calling
+//   thread, at once and without a lock.
 // - The background threads start at the first call. There are at most
 //   `kNumReleaseThreads` of them.
 // - At most `kMaxPendingReleases` contexts wait for them. When the queue is
