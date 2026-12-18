@@ -37,6 +37,7 @@ __all__ = [
     "_record_post",
 ]
 
+import atexit
 import contextlib
 import contextvars
 import dataclasses
@@ -1465,11 +1466,17 @@ _CACHE_REGISTRY_LOCK = threading.Lock()
 
 
 def _clear_caches() -> None:
-    """Reset the live program caches between tests."""
+    """Reset the live program caches, between tests and at exit."""
     with _CACHE_REGISTRY_LOCK:
         caches = list(_CACHE_REGISTRY)
     for cache in caches:
         cache.clear()
+
+
+# Objects that outlive the interpreter (for example the overload registry of
+# `typing` when PyTorch is imported) can keep the fused functions alive. The
+# native plans must be released before the extension module is torn down.
+atexit.register(_clear_caches)
 
 
 # How each output of a fused function is produced: from an output of the
