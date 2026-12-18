@@ -18,8 +18,11 @@
 #include "libspdl/cuda/nvjpeg/detail/utils.h"
 
 #include <array>
+#include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
+#include <vector>
 
 #ifdef SPDL_USE_NPPI
 #include "libspdl/cuda/npp/detail/resize.h"
@@ -169,13 +172,41 @@ std::tuple<CUDABufferPtr, detail::NVJPEGImageLayout> get_output(
           .interleaved = interleaved}};
 }
 
+const unsigned char* as_bytes(std::string_view data) {
+  return reinterpret_cast<const unsigned char*>(data.data());
+}
+
+void decode_single(
+    std::string_view data,
+    nvjpegOutputFormat_t fmt,
+    nvjpegImage_t& image,
+    cudaStream_t stream,
+    int device_index,
+    const std::string& error_message) {
+  auto nvjpeg = detail::get_nvjpeg();
+  auto& states = get_jpeg_state_pool(nvjpeg, device_index);
+
+  // Note: backend is not used by NVJPEG API when using nvjpegDecode().
+  //
+  // https://docs.nvidia.com/cuda/nvjpeg/index.html#decode-apisingle-phase
+  // >> From CUDA 11 onwards, nvjpegDecode() picks the best available back-end
+  // >> for a given image, user no longer has control on this. If there is a
+  // >> need to select the back-end, then consider using nvjpegDecodeJpeg.
+  // >> This is a new API added in CUDA 11 which allows user to control the
+  // >> back-end.
+  auto* state = states.acquire();
+  TRACE_EVENT("decoding", "nvjpegDecode");
+  CHECK_NVJPEG(
+      nvjpegDecode(
+          nvjpeg, state, as_bytes(data), data.size(), fmt, &image, stream),
+      error_message);
+  states.release(stream);
+}
+
 std::tuple<CUDABufferPtr, detail::NVJPEGImageLayout, nvjpegImage_t> decode(
     std::string_view data,
     nvjpegOutputFormat_t fmt,
     const CUDAConfig& cuda_config) {
-  auto nvjpeg = detail::get_nvjpeg();
-  auto& states = get_jpeg_state_pool(nvjpeg, cuda_config.device_index);
-
   int num_components;
   nvjpegChromaSubsampling_t subsampling;
   thread_local int widths[NVJPEG_MAX_COMPONENT];
@@ -184,8 +215,8 @@ std::tuple<CUDABufferPtr, detail::NVJPEGImageLayout, nvjpegImage_t> decode(
     TRACE_EVENT("decoding", "nvjpegGetImageInfo");
     CHECK_NVJPEG(
         nvjpegGetImageInfo(
-            nvjpeg,
-            reinterpret_cast<const unsigned char*>(data.data()),
+            detail::get_nvjpeg(),
+            as_bytes(data),
             data.size(),
             &num_components,
             &subsampling,
@@ -197,33 +228,176 @@ std::tuple<CUDABufferPtr, detail::NVJPEGImageLayout, nvjpegImage_t> decode(
   auto [buffer, meta] = get_output(fmt, heights[0], widths[0], cuda_config);
   nvjpegImage_t image{};
   detail::wrap_nvjpeg_image(buffer->data(), meta, image);
-
-  // Note: backend is not used by NVJPEG API when using nvjpegDecode().
-  //
-  // https://docs.nvidia.com/cuda/nvjpeg/index.html#decode-apisingle-phase
-  // >> From CUDA 11 onwards, nvjpegDecode() picks the best available back-end
-  // >> for a given image, user no longer has control on this. If there is a
-  // >> need to select the back-end, then consider using nvjpegDecodeJpeg.
-  // >> This is a new API added in CUDA 11 which allows user to control the
-  // >> back-end.
-  {
-    const auto stream = as_cuda_stream(cuda_config.stream);
-    auto* state = states.acquire();
-    TRACE_EVENT("decoding", "nvjpegDecode");
-    CHECK_NVJPEG(
-        nvjpegDecode(
-            nvjpeg,
-            state,
-            reinterpret_cast<const unsigned char*>(data.data()),
-            data.size(),
-            fmt,
-            &image,
-            stream),
-        "Failed to decode an image.");
-    states.release(stream);
-  }
+  decode_single(
+      data,
+      fmt,
+      image,
+      as_cuda_stream(cuda_config.stream),
+      cuda_config.device_index,
+      "Failed to decode an image.");
   return {std::move(buffer), meta, image};
 }
+
+detail::NVJPEGImageLayout
+get_layout(nvjpegOutputFormat_t fmt, size_t height, size_t width) {
+  auto [num_channels, interleaved] = get_shape(fmt);
+  return {
+      .width = width,
+      .height = height,
+      .num_channels = num_channels,
+      .interleaved = interleaved};
+}
+
+size_t get_num_bytes(const detail::NVJPEGImageLayout& layout) {
+  return layout.width * layout.height * layout.num_channels;
+}
+
+detail::NVJPEGImageInfo inspect_single(std::string_view data, size_t index) {
+  int num_components;
+  nvjpegChromaSubsampling_t subsampling;
+  int widths[NVJPEG_MAX_COMPONENT];
+  int heights[NVJPEG_MAX_COMPONENT];
+  TRACE_EVENT("decoding", "nvjpegGetImageInfo");
+  const auto status = nvjpegGetImageInfo(
+      detail::get_nvjpeg(),
+      as_bytes(data),
+      data.size(),
+      &num_components,
+      &subsampling,
+      widths,
+      heights);
+  if (status != NVJPEG_STATUS_SUCCESS) {
+    SPDL_FAIL(
+        core::detail::format(
+            "Failed to parse the JPEG header of the image at index {}. ({})",
+            index,
+            detail::to_string(status)));
+  }
+  return {
+      .width = static_cast<size_t>(widths[0]),
+      .height = static_cast<size_t>(heights[0]),
+      .batch_supported = false};
+}
+
+detail::NVJPEGBatchedDecoder* get_batched_decoder(
+    int device_index,
+    const std::optional<std::string>& backend) {
+  const auto selected =
+      detail::get_nvjpeg_batched_backend(device_index, backend);
+  return selected ? &detail::get_nvjpeg_batched_decoder(device_index, *selected)
+                  : nullptr;
+}
+
+// Without the batched decoder, all the images are decoded one by one.
+std::vector<detail::NVJPEGImageInfo> inspect_batch(
+    const std::vector<std::string_view>& dataset,
+    detail::NVJPEGBatchedDecoder* decoder) {
+  std::vector<detail::NVJPEGImageInfo> infos;
+  infos.reserve(dataset.size());
+  for (size_t i = 0; i < dataset.size(); ++i) {
+    infos.push_back(
+        decoder ? decoder->inspect(dataset[i], i)
+                : inspect_single(dataset[i], i));
+  }
+  return infos;
+}
+
+// Decode the supported images with one batched call, then decode the other
+// images one by one.
+void decode_batch(
+    const std::vector<std::string_view>& dataset,
+    const std::vector<detail::NVJPEGImageInfo>& infos,
+    std::vector<nvjpegImage_t>& images,
+    nvjpegOutputFormat_t fmt,
+    detail::NVJPEGBatchedDecoder* decoder,
+    cudaStream_t stream,
+    int device_index) {
+  std::vector<const unsigned char*> data;
+  std::vector<size_t> lengths;
+  std::vector<nvjpegImage_t> destinations;
+  for (size_t i = 0; i < dataset.size(); ++i) {
+    if (infos[i].batch_supported) {
+      data.push_back(as_bytes(dataset[i]));
+      lengths.push_back(dataset[i].size());
+      destinations.push_back(images[i]);
+    }
+  }
+  if (!data.empty()) {
+    decoder->decode(data, lengths, destinations, fmt, stream);
+  }
+  for (size_t i = 0; i < dataset.size(); ++i) {
+    if (!infos[i].batch_supported) {
+      SPDL_VLOG(5) << "Decoding the image at index " << i
+                   << " without the batched decoder.";
+      decode_single(
+          dataset[i],
+          fmt,
+          images[i],
+          stream,
+          device_index,
+          core::detail::format("Failed to decode the image at index {}.", i));
+    }
+  }
+}
+
+void check_same_size(const std::vector<detail::NVJPEGImageInfo>& infos) {
+  const auto& first = infos[0];
+  for (size_t i = 1; i < infos.size(); ++i) {
+    if (infos[i].width != first.width || infos[i].height != first.height) {
+      SPDL_FAIL(
+          core::detail::format(
+              "When `scale_width` and `scale_height` are not given, all the images "
+              "must have the same size. The image at index {} is {}x{} (width x height), "
+              "but the image at index 0 is {}x{}.",
+              i,
+              infos[i].width,
+              infos[i].height,
+              first.width,
+              first.height));
+    }
+  }
+}
+
+// Wrap consecutive regions of `data` as the images of `layouts`.
+std::vector<nvjpegImage_t> wrap_images(
+    void* data,
+    const std::vector<detail::NVJPEGImageLayout>& layouts) {
+  std::vector<nvjpegImage_t> images(layouts.size());
+  auto* ptr = static_cast<uint8_t*>(data);
+  for (size_t i = 0; i < layouts.size(); ++i) {
+    detail::wrap_nvjpeg_image(ptr, layouts[i], images[i]);
+    ptr += get_num_bytes(layouts[i]);
+  }
+  return images;
+}
+
+#ifdef SPDL_USE_NPPI
+// Resize all the images without synchronization.
+void resize_batch(
+    nvjpegOutputFormat_t fmt,
+    const std::vector<nvjpegImage_t>& decoded,
+    const std::vector<detail::NVJPEGImageLayout>& layouts,
+    void* out_data,
+    const detail::NVJPEGImageLayout& out_meta,
+    const CUDAConfig& cuda_config) {
+  const NppStreamContext npp_context = detail::get_npp_stream_context(
+      cuda_config.stream, cuda_config.device_index);
+  nvjpegImage_t out_wrapper{};
+  for (size_t i = 0; i < decoded.size(); ++i) {
+    detail::wrap_nvjpeg_image(out_data, out_meta, out_wrapper, i);
+    detail::resize_npp(
+        fmt,
+        decoded[i],
+        static_cast<int>(layouts[i].width),
+        static_cast<int>(layouts[i].height),
+        out_wrapper,
+        static_cast<int>(out_meta.width),
+        static_cast<int>(out_meta.height),
+        npp_context,
+        false);
+  }
+}
+#endif
 
 } // namespace
 
@@ -244,7 +418,7 @@ CUDABufferPtr decode_image_nvjpeg(
   if (resize) {
 #ifndef SPDL_USE_NPPI
     SPDL_FAIL(
-        "Image resizing while decoding with NVJPEG reqreuires SPDL to be compiled with NPPI support.");
+        "Image resizing while decoding with NVJPEG requires SPDL to be compiled with NPPI support.");
 #else
     CUDABufferPtr buffer2;
     detail::NVJPEGImageLayout meta2{};
@@ -293,69 +467,74 @@ CUDABufferPtr decode_image_nvjpeg(
     int scale_width,
     int scale_height,
     const std::string& pix_fmt,
-    bool sync) {
-#ifndef SPDL_USE_NPPI
-  SPDL_FAIL(
-      "Image resizing while decoding with NVJPEG reqreuires SPDL to be compiled with NPPI support.");
-#else
+    bool sync,
+    const std::optional<std::string>& backend) {
   const auto batch_size = dataset.size();
   if (batch_size == 0) {
     SPDL_FAIL("No input is provided.");
   }
-  // Batch decoding always produces one uniformly-sized output allocation and
-  // always runs the NPP resize path. Unlike single-image decoding, it therefore
-  // has no no-resize mode and requires explicit positive output dimensions.
-  if (!validate_resize_dimensions(scale_width, scale_height)) {
-    SPDL_FAIL("Both `scale_width` and `scale_height` must be specified.");
+  const bool resize = validate_resize_dimensions(scale_width, scale_height);
+#ifndef SPDL_USE_NPPI
+  if (resize) {
+    SPDL_FAIL(
+        "Image resizing while decoding with NVJPEG requires SPDL to be compiled with NPPI support.");
   }
-
+#endif
   auto fmt = detail::get_nvjpeg_output_format(pix_fmt);
+  const auto stream = as_cuda_stream(cuda_config.stream);
 
   detail::CUDAContextPushGuard context_guard{cuda_config.device_index};
-  const NppStreamContext npp_context = detail::get_npp_stream_context(
-      cuda_config.stream, cuda_config.device_index);
+  auto* decoder = get_batched_decoder(cuda_config.device_index, backend);
+  const auto infos = inspect_batch(dataset, decoder);
+  if (!resize) {
+    check_same_size(infos);
+  }
 
-  auto [out_buffer, out_meta] =
-      get_output(fmt, scale_height, scale_width, cuda_config, batch_size);
-  if (!out_buffer) {
+  std::vector<detail::NVJPEGImageLayout> layouts;
+  layouts.reserve(batch_size);
+  size_t total_bytes = 0;
+  for (const auto& info : infos) {
+    layouts.push_back(get_layout(fmt, info.height, info.width));
+    total_bytes += get_num_bytes(layouts.back());
+  }
+
+  auto [out_buffer, out_meta] = resize
+      ? get_output(fmt, scale_height, scale_width, cuda_config, batch_size)
+      : get_output(
+            fmt, infos[0].height, infos[0].width, cuda_config, batch_size);
+  // With resize, decode all the images into one intermediate allocation.
+  auto decoded_buffer =
+      resize ? cuda_buffer({total_bytes}, cuda_config) : CUDABufferPtr{};
+  if (!out_buffer || (resize && !decoded_buffer)) {
     SPDL_FAIL_INTERNAL("NVJPEG output allocation returned a null buffer.");
   }
-  nvjpegImage_t out_wrapper{};
-  std::vector<CUDAStoragePtr> source_storages;
-  source_storages.reserve(batch_size);
   detail::CUDAStreamSyncOnExceptionGuard cleanup_guard{cuda_config.stream};
 
-  for (size_t i = 0; i < batch_size; ++i) {
-    auto [src_buffer, src_meta, decoded] = decode(dataset[i], fmt, cuda_config);
-    source_storages.emplace_back(std::move(src_buffer->storage));
+  auto decoded = wrap_images(
+      resize ? decoded_buffer->data() : out_buffer->data(), layouts);
+  decode_batch(
+      dataset, infos, decoded, fmt, decoder, stream, cuda_config.device_index);
 
-    detail::wrap_nvjpeg_image(out_buffer->data(), out_meta, out_wrapper, i);
-    detail::resize_npp(
-        fmt,
-        decoded,
-        static_cast<int>(src_meta.width),
-        static_cast<int>(src_meta.height),
-        out_wrapper,
-        scale_width,
-        scale_height,
-        npp_context,
-        false);
+#ifdef SPDL_USE_NPPI
+  if (resize) {
+    resize_batch(
+        fmt, decoded, layouts, out_buffer->data(), out_meta, cuda_config);
   }
+#endif
 
   if (sync) {
     CHECK_CUDA(
-        cudaStreamSynchronize(as_cuda_stream(cuda_config.stream)),
+        cudaStreamSynchronize(stream),
         "Failed to synchronize stream after batch NVJPEG decoding.");
-  } else {
-    // Intentionally copy this vector. If dependency-owner allocation throws,
-    // the caller must retain the sole source-storage references until
-    // cleanup_guard synchronizes the stream during unwinding.
+  } else if (decoded_buffer) {
+    // If dependency-owner allocation throws, the caller must retain the sole
+    // source-storage reference until cleanup_guard synchronizes the stream
+    // during unwinding.
     detail::retain_cuda_storage_dependencies(
-        out_buffer->storage, source_storages);
+        out_buffer->storage, {decoded_buffer->storage});
   }
 
   return std::move(out_buffer);
-#endif
 }
 
 } // namespace spdl::cuda
