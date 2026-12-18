@@ -45,31 +45,48 @@ void stop_tracing_session(std::unique_ptr<perfetto::TracingSession> sess);
 // Note: Currently `_ExperimentalConfig(profile_all_threads=True)` is required
 // to show the traces in subthreads.
 
-#include <c10/util/ScopeExit.h>
+#include <ATen/record_function.h>
 #include <torch/csrc/autograd/record_function_ops.h>
+
+#include <string>
+#include <string_view>
 
 #define SPDL_CONCAT_IMPL(x, y) x##y
 #define SPDL_CONCAT(x, y) SPDL_CONCAT_IMPL(x, y)
 
 namespace spdl::core::detail {
 
-thread_local inline c10::intrusive_ptr<
-    torch::autograd::profiler::PythonRecordFunction>
-    _REC;
+// A scope that the PyTorch profiler records. When no profiler (or other
+// callback) is active, it creates no record, and costs one atomic load.
+class TorchRecordScope {
+  c10::intrusive_ptr<torch::autograd::profiler::PythonRecordFunction> rec_;
 
-}
+ public:
+  explicit TorchRecordScope(std::string_view name) {
+    if (at::hasCallbacksForScope(at::RecordScope::USER_SCOPE)) {
+      rec_ = torch::autograd::profiler::record_function_enter_new(
+          std::string{name});
+    }
+  }
+  TorchRecordScope(const TorchRecordScope&) = delete;
+  TorchRecordScope& operator=(const TorchRecordScope&) = delete;
+  TorchRecordScope(TorchRecordScope&&) = delete;
+  TorchRecordScope& operator=(TorchRecordScope&&) = delete;
+  ~TorchRecordScope() {
+    if (rec_) {
+      rec_->record.end();
+    }
+  }
+};
+
+} // namespace spdl::core::detail
 
 #undef TRACE_EVENT
-#define TRACE_EVENT(category, name, ...)                          \
-  spdl::core::detail::_REC =                                      \
-      torch::autograd::profiler::record_function_enter_new(name); \
-  auto SPDL_CONCAT(pytorch_record_guard_, __COUNTER__) =          \
-      c10::make_scope_exit([&]() {                                \
-        if (spdl::core::detail::_REC) {                           \
-          spdl::core::detail::_REC->record.end();                 \
-          spdl::core::detail::_REC.reset();                       \
-        }                                                         \
-      });
+#define TRACE_EVENT(category, name, ...)                  \
+  const spdl::core::detail::TorchRecordScope SPDL_CONCAT( \
+      pytorch_record_scope_, __COUNTER__) {               \
+    name                                                  \
+  }
 #endif
 
 #endif
