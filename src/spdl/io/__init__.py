@@ -212,6 +212,9 @@ def __getattr__(name: str) -> object:
 
     for mod in _mods:
         if name in mod.__all__:
-            return getattr(mod, name)
+            attr = getattr(mod, name)
+            # Later accesses find it in the namespace of the module.
+            globals()[name] = attr
+            return attr
 
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
