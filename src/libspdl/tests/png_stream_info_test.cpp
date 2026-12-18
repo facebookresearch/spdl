@@ -10,8 +10,12 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <memory>
+#include <random>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -417,6 +421,166 @@ TEST(PngStreamInfoTest, OtherChunksNeedProbe) {
     EXPECT_EQ(get_stream_info(input.get()), before);
     EXPECT_EQ(avio_tell(input.get()->pb), position);
   }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Input format
+////////////////////////////////////////////////////////////////////////////////
+const Bytes kIend = make_chunk("IEND", {});
+
+Bytes concat(const std::vector<Bytes>& parts) {
+  Bytes ret;
+  for (const auto& p : parts) {
+    ret.insert(ret.end(), p.begin(), p.end());
+  }
+  return ret;
+}
+
+// A PNG image of the given chunks after the signature.
+Bytes make_png(const std::vector<Bytes>& chunks) {
+  return concat({kSignature, concat(chunks)});
+}
+
+// The demuxer that FFmpeg's format probe chooses for `data` (as bytes,
+// without a file name).
+std::string probe_format(const Bytes& data) {
+  Bytes buf = data;
+  buf.resize(data.size() + AVPROBE_PADDING_SIZE, 0);
+  AVProbeData pd{};
+  pd.buf = buf.data();
+  pd.buf_size = static_cast<int>(data.size());
+  pd.filename = "";
+  const auto* fmt = av_probe_input_format(&pd, 1);
+  return fmt ? fmt->name : "";
+}
+
+// Each case: the data, and whether `is_plain_png` accepts it.
+std::vector<std::tuple<std::string, Bytes, bool>> png_head_cases() {
+  const auto ihdr = make_ihdr(16, 8, 8, 2);
+  const auto idat = make_chunk("IDAT", Bytes(20, 0));
+  const auto actl = make_chunk("acTL", {0, 0, 0, 2, 0, 0, 0, 0});
+  const auto png = make_png({ihdr, idat, kIend});
+  return {
+      {"one image", png, true},
+      {"two image data chunks", make_png({ihdr, idat, idat, kIend}), true},
+      {"text before the image data",
+       make_png({ihdr, make_chunk("tEXt", {'a', 0}), idat, kIend}),
+       true},
+      // The probe does not read past the first image data.
+      {"animation control after the image data",
+       make_png({ihdr, idat, actl, kIend}),
+       true},
+      {"trailing data", concat({png, Bytes{0}}), true},
+      {"two images", concat({png, png}), true},
+      {"no end", make_png({ihdr, idat}), true},
+      {"truncated end", Bytes(png.begin(), png.end() - 4), true},
+      {"encoded", encode_png(AV_PIX_FMT_RGB24, 32, 16, {1, 1}), true},
+      {"animated", make_png({ihdr, actl, idat, kIend}), false},
+      {"no header", make_png({idat, kIend}), false},
+      {"header not first",
+       make_png({make_chunk("tEXt", {'a', 0}), ihdr, idat, kIend}),
+       false},
+      {"no image data", make_png({ihdr, kIend}), false},
+      {"signature only", kSignature, false},
+      {"empty", {}, false},
+      {"JPEG", Bytes{0xFF, 0xD8, 0xFF, 0xE0, 0, 16}, false},
+  };
+}
+
+TEST(PlainPngTest, AcceptsThePngImagesThatAreNotAnimated) {
+  for (const auto& [name, data, expected] : png_head_cases()) {
+    EXPECT_EQ(is_plain_png(data), expected) << name;
+  }
+}
+
+// When `is_plain_png` accepts the data, the format probe chooses `png_pipe`
+// too. When it does not, the probe runs, so its choice does not matter.
+TEST(PlainPngTest, MatchesTheFormatProbe) {
+  for (const auto& [name, data, expected] : png_head_cases()) {
+    if (is_plain_png(data)) {
+      EXPECT_EQ(probe_format(data), "png_pipe") << name;
+    }
+  }
+}
+
+TEST(PlainPngTest, InputFormatOfBytes) {
+  const auto png = encode_png(AV_PIX_FMT_RGB24, 32, 16, {1, 1});
+  const std::string_view data{
+      reinterpret_cast<const char*>(png.data()), png.size()};
+  EXPECT_EQ(get_png_input_format(data, std::nullopt), "png_pipe");
+  EXPECT_EQ(get_png_input_format(data, OptionDict{}), "png_pipe");
+  EXPECT_EQ(
+      get_png_input_format(data, OptionDict{{"probesize", "32"}}),
+      std::nullopt);
+  const std::string jpeg{"\xFF\xD8\xFF\xE0"};
+  EXPECT_EQ(get_png_input_format(jpeg, std::nullopt), std::nullopt);
+}
+
+// A file that is removed with the object.
+class TempFile {
+  std::filesystem::path path_;
+
+ public:
+  TempFile(const std::string& name, const Bytes& data)
+      : path_(
+            std::filesystem::temp_directory_path() /
+            ("spdl_" + std::to_string(std::random_device{}()) + "_" + name)) {
+    std::ofstream out{path_, std::ios::binary};
+    out.write(reinterpret_cast<const char*>(data.data()), data.size());
+  }
+  TempFile(const TempFile&) = delete;
+  TempFile& operator=(const TempFile&) = delete;
+  TempFile(TempFile&&) = delete;
+  TempFile& operator=(TempFile&&) = delete;
+  ~TempFile() {
+    std::error_code ec;
+    std::filesystem::remove(path_, ec);
+  }
+  std::string str() const {
+    return path_.string();
+  }
+};
+
+TEST(PlainPngTest, OpensPngPaths) {
+  const auto png = encode_png(AV_PIX_FMT_RGB24, 32, 16, {1, 1});
+  const std::vector<std::pair<std::string, Bytes>> pngs{
+      {"single.png", png},
+      {"single.PNG", png},
+      {"trailing.png", concat({png, Bytes{0}})},
+      {"two.png", concat({png, png})},
+  };
+  for (const auto& [name, data] : pngs) {
+    TempFile file{name, data};
+    auto fmt_ctx = open_png_path(file.str(), std::nullopt);
+    ASSERT_TRUE(fmt_ctx) << name;
+    EXPECT_STREQ(fmt_ctx->iformat->name, "png_pipe");
+    EXPECT_EQ(avio_tell(fmt_ctx->pb), 0);
+    // With FFmpeg 6, the stream-info probe runs (see `fill_png_stream_info`).
+    EXPECT_EQ(
+        fill_png_stream_info(fmt_ctx.get()),
+        LIBAVCODEC_VERSION_MAJOR == 60 ? -1 : 0);
+  }
+  const Bytes jpeg{0xFF, 0xD8, 0xFF, 0xE0, 0, 16};
+  const auto ihdr = make_ihdr(16, 8, 8, 2);
+  const auto animated = make_png(
+      {ihdr,
+       make_chunk("acTL", {0, 0, 0, 2, 0, 0, 0, 0}),
+       make_chunk("IDAT", Bytes(20, 0)),
+       kIend});
+  const std::vector<std::pair<std::string, Bytes>> others{
+      {"single.jpg", png},
+      {"jpeg.png", jpeg},
+      {"animated.png", animated},
+      {"frame%03d.png", png},
+      {"frame*.png", png},
+  };
+  for (const auto& [name, data] : others) {
+    TempFile file{name, data};
+    EXPECT_FALSE(open_png_path(file.str(), std::nullopt)) << name;
+  }
+  EXPECT_FALSE(open_png_path("/nonexistent/single.png", std::nullopt));
+  TempFile file{"options.png", png};
+  EXPECT_FALSE(open_png_path(file.str(), OptionDict{{"probesize", "32"}}));
 }
 
 } // namespace

@@ -8,14 +8,20 @@
 
 #include "libspdl/ffmpeg/detail/png_stream_info.h"
 
+#include "libspdl/core/detail/env.h"
+#include "libspdl/ffmpeg/detail/ctx_utils.h"
+
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <cstring>
 #include <optional>
 #include <string_view>
 #include <vector>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
 #include <libavutil/imgutils.h>
 }
 
@@ -213,6 +219,119 @@ int fill_png_stream_info(AVFormatContext* fmt_ctx) {
   par->color_range = AVCOL_RANGE_JPEG;
   par->color_space = *kProbedColorSpace;
   return 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Input format
+////////////////////////////////////////////////////////////////////////////////
+namespace {
+constexpr const char* kPngPipe = "png_pipe";
+
+// `SPDL_SKIP_PNG_FORMAT_PROBE=0` turns off `get_png_input_format` and
+// `open_png_path`. The value is read once.
+bool png_format_probe_skip_enabled() {
+  static const bool enabled =
+      !is_turned_off_by_env("SPDL_SKIP_PNG_FORMAT_PROBE") &&
+      av_find_input_format(kPngPipe) != nullptr;
+  return enabled;
+}
+
+bool has_no_options(const std::optional<OptionDict>& format_options) {
+  return !format_options || format_options->empty();
+}
+
+// The rule of `is_plain_png`. `read(pos, dst, n)` reads `n` bytes at `pos`
+// into `dst`, and returns whether it read them all. Only the chunk headers
+// before the first image data are read.
+template <typename Read>
+bool check_png_head(int64_t size, const Read& read) {
+  std::array<uint8_t, 8> buf{};
+  if (size < 8 || !read(0, buf.data(), buf.size()) || buf != kPngSignature) {
+    return false;
+  }
+  for (int64_t pos = 8;;) {
+    if (pos + 8 > size || !read(pos, buf.data(), buf.size())) {
+      return false;
+    }
+    const uint32_t length = read_u32(buf, 0);
+    const std::string_view type{reinterpret_cast<const char*>(&buf[4]), 4};
+    if (length > 0x7FFFFFFF || (pos == 8 && (type != "IHDR" || length != 13)) ||
+        type == "acTL") {
+      return false;
+    }
+    if (type == "IDAT") {
+      return true;
+    }
+    pos += 12 + static_cast<int64_t>(length);
+  }
+}
+
+bool is_plain_png(AVIOContext* pb) {
+  const int64_t size = avio_size(pb);
+  const int64_t saved = avio_tell(pb);
+  if (size < 0 || saved < 0) {
+    return false;
+  }
+  const bool ret =
+      check_png_head(size, [&](int64_t pos, uint8_t* dst, size_t n) {
+        return avio_seek(pb, pos, SEEK_SET) == pos &&
+            avio_read(pb, dst, static_cast<int>(n)) == static_cast<int>(n);
+      });
+  return avio_seek(pb, saved, SEEK_SET) == saved && ret;
+}
+
+bool has_png_extension(std::string_view path) {
+  if (path.size() < 4) {
+    return false;
+  }
+  const auto ext = path.substr(path.size() - 4);
+  return std::equal(ext.begin(), ext.end(), ".png", [](char a, char b) {
+    return std::tolower(static_cast<unsigned char>(a)) == b;
+  });
+}
+} // namespace
+
+bool is_plain_png(std::span<const uint8_t> data) {
+  return check_png_head(
+      static_cast<int64_t>(data.size()),
+      [&](int64_t pos, uint8_t* dst, size_t n) {
+        std::memcpy(dst, data.data() + pos, n);
+        return true;
+      });
+}
+
+std::optional<std::string> get_png_input_format(
+    std::string_view data,
+    const std::optional<OptionDict>& format_options) {
+  if (png_format_probe_skip_enabled() && has_no_options(format_options) &&
+      is_plain_png(
+          std::span{
+              reinterpret_cast<const uint8_t*>(data.data()), data.size()})) {
+    return kPngPipe;
+  }
+  return std::nullopt;
+}
+
+AVFormatInputContextPtr open_png_path(
+    const std::string& url,
+    const std::optional<OptionDict>& format_options) {
+  // The probe opens these paths as an image sequence (`image2`).
+  if (!png_format_probe_skip_enabled() || !has_no_options(format_options) ||
+      !has_png_extension(url) || av_filename_number_test(url.c_str()) ||
+      url.find_first_of("*?{") != std::string::npos) {
+    return nullptr;
+  }
+  AVFormatInputContextPtr ret;
+  try {
+    ret = get_input_format_ctx(url, kPngPipe, std::nullopt);
+  } catch (const std::runtime_error&) {
+    return nullptr;
+  }
+  if (!ret->pb || !(ret->pb->seekable & AVIO_SEEKABLE_NORMAL) ||
+      !is_plain_png(ret->pb)) {
+    return nullptr;
+  }
+  return ret;
 }
 
 } // namespace spdl::core::detail
