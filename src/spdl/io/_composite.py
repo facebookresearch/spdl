@@ -61,7 +61,7 @@ def _load_packets(
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig | None" = None,
 ) -> "CPUBuffer | CUDABuffer":
-    if isinstance(packets, _libspdl.VideoPackets):
+    if isinstance(packets, (_libspdl.AudioPackets, _libspdl.VideoPackets)):
         cpu_buffer = _core._decode_packets_to_buffer(
             packets, decode_config, filter_desc
         )

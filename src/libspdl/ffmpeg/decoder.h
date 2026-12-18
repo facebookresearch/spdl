@@ -115,7 +115,7 @@ class Decoder {
       const std::function<void(const AVFrame*)>& sink)
     requires VideoMedia<media>;
 
-  /// Decode video packets into one buffer.
+  /// Decode video or audio packets into one buffer.
   ///
   /// The same as `convert_frames(decode_packets(packets, num_frames).get())`,
   /// but each frame is copied into the buffer as it is decoded, and is not
@@ -127,7 +127,7 @@ class Decoder {
   CPUBufferPtr decode_packets_to_buffer(
       PacketsPtr<media> packets,
       int num_frames = -1)
-    requires VideoMedia<media>;
+    requires TemporalMedia<media>;
 
   ////////////////////////////////////////////////////////////////////////////
   // Streaming decoding

@@ -274,6 +274,29 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
   return writer.finish(get_output_time_base());
 }
 
+template <MediaType media>
+CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
+    PacketsPtr<media> packets,
+    int num_frames)
+  requires AudioMedia<media>
+{
+  const auto& pkts = detail::get_packets(packets->pkts);
+  int64_t duration = 0;
+  for (const auto* packet : pkts) {
+    duration += (std::max)(packet->duration, int64_t{0});
+  }
+  AudioBufferWriter writer{duration, from_av(codec_ctx_->pkt_timebase)};
+  int num_written = 0;
+  for (auto&& frame :
+       detail::decode_packets(codec_ctx_, pkts, filter_graph_, true)) {
+    writer.write(frame.get());
+    if (num_frames > 0 && ++num_written >= num_frames) {
+      break;
+    }
+  }
+  return writer.finish(get_output_time_base());
+}
+
 namespace {
 // The pts of the frames that `frame_indices` selects among the frames of the
 // time window, in display order.

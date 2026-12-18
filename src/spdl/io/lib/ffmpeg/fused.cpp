@@ -371,16 +371,22 @@ FramesPtr<media> decode(
 
 void execute(Registers& regs, const DecodeOp& op) {
   if (op.to_buffer) {
-    auto packets = take<VideoPacketsPtr>(regs, op.src);
-    if (!packets->codec) {
-      throw std::runtime_error("Packets does not have codec info.");
-    }
-    Decoder<MediaType::Video> decoder{
-        *packets->codec,
-        op.decode_config,
-        get_filter_graph(*packets->codec, op.filter_desc)};
-    regs.at(op.out) =
-        decoder.decode_packets_to_buffer(std::move(packets), op.num_frames);
+    regs.at(op.out) = dispatch(op.media, [&](auto media) -> Value {
+      if constexpr (media.value == MediaType::Image) {
+        throw std::invalid_argument("Images cannot be decoded to a buffer.");
+      } else {
+        auto packets = take<PacketsPtr<media.value>>(regs, op.src);
+        if (!packets->codec) {
+          throw std::runtime_error("Packets does not have codec info.");
+        }
+        Decoder<media.value> decoder{
+            *packets->codec,
+            op.decode_config,
+            get_filter_graph(*packets->codec, op.filter_desc)};
+        return decoder.decode_packets_to_buffer(
+            std::move(packets), op.num_frames);
+      }
+    });
     return;
   }
   regs.at(op.out) = dispatch(op.media, [&](auto media) -> Value {
@@ -1099,8 +1105,9 @@ class FusedPlan {
       bool to_buffer) {
     check({src, out});
     const auto m = parse_media(media);
-    if (to_buffer && m != MediaType::Video) {
-      throw std::invalid_argument("Only video can be decoded to a buffer.");
+    if (to_buffer && m == MediaType::Image) {
+      throw std::invalid_argument(
+          "Only audio and video can be decoded to a buffer.");
     }
     ops_.emplace_back(
         DecodeOp{

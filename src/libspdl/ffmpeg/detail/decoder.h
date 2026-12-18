@@ -83,6 +83,10 @@ class DecoderImpl {
       PacketsPtr<media> packets,
       int num_frames)
     requires VideoMedia<media>;
+  CPUBufferPtr decode_packets_to_buffer(
+      PacketsPtr<media> packets,
+      int num_frames)
+    requires AudioMedia<media>;
 
   void set_buffer_size(size_t num_frames)
     requires VideoMedia<media>;
