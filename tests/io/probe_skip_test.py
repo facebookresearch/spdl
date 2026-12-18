@@ -4,15 +4,18 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Skipping the stream-info probe for H.264 in MP4 and MOV does not change the output.
+"""Skipping the stream-info probe for H.264 in MP4 and MOV, and for JPEG
+images, does not change the output.
 
-The library reads ``SPDL_SKIP_H264_PROBE`` once per process, so the reference
-run with the probe (``SPDL_SKIP_H264_PROBE=0``) is in a subprocess.
+The library reads ``SPDL_SKIP_H264_PROBE`` and ``SPDL_SKIP_JPEG_PROBE`` once
+per process, so the reference run with the probe (the variable set to ``0``)
+is in a subprocess.
 """
 
 import multiprocessing
 import os
 import unittest
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -143,3 +146,81 @@ class ProbeSkipTest(unittest.TestCase):
                     np.testing.assert_array_equal(h, r, strict=True)
             else:
                 self.assertEqual(hyp[key], value, key)
+
+
+_JPEG_ENV = "SPDL_SKIP_JPEG_PROBE"
+_IMAGE_SRC = "-f lavfi -i testsrc2=size=96x64 -frames:v 1"
+
+
+def _decode_image(src: str | bytes) -> dict[str, Any]:
+    packets = spdl.io.demux_image(src)
+    codec = packets.codec
+    assert codec is not None
+    frames = spdl.io.decode_packets(packets, filter_desc=None)
+    rgb = spdl.io.load_image(src)
+    return {
+        "codec": _props(codec),
+        "pts": list(frames.metadata.pts),
+        "time_base": frames.metadata.time_base,
+        "native": spdl.io.to_numpy(spdl.io.convert_frames(frames)),
+        "rgb": spdl.io.to_numpy(rgb),
+        "rgb_pts": list(rgb.metadata.pts),  # pyrefly: ignore[missing-attribute]
+    }
+
+
+def _decode_images(path: str) -> dict[str, Any]:
+    return {
+        "path": _decode_image(path),
+        "bytes": _decode_image(Path(path).read_bytes()),
+    }
+
+
+def _decode_images_with_probe(
+    path: str, queue: "multiprocessing.Queue[dict[str, Any]]"
+) -> None:
+    os.environ[_JPEG_ENV] = "0"
+    queue.put(_decode_images(path))
+
+
+class JpegProbeSkipTest(unittest.TestCase):
+    @parameterized.expand(
+        [
+            ("yuvj420p", f"{_IMAGE_SRC} -pix_fmt yuvj420p sample.jpeg"),
+            ("yuvj422p", f"{_IMAGE_SRC} -pix_fmt yuvj422p sample.jpeg"),
+            ("yuvj444p", f"{_IMAGE_SRC} -pix_fmt yuvj444p sample.jpeg"),
+            (
+                "odd_size",
+                "-f lavfi -i testsrc2=size=97x65 -frames:v 1 -pix_fmt yuvj420p "
+                "sample.jpeg",
+            ),
+            ("sar", f"{_IMAGE_SRC} -vf setsar=4/3 -pix_fmt yuvj420p sample.jpeg"),
+            # A "CS=ITU601" comment: limited range (the probe runs).
+            ("itu601", f"{_IMAGE_SRC} -pix_fmt yuv420p -strict -1 sample.jpeg"),
+            # Gray: not filled (the probe runs).
+            ("gray", f"{_IMAGE_SRC} -pix_fmt gray sample.jpeg"),
+            ("png", f"{_IMAGE_SRC} sample.png"),
+        ]
+    )
+    def test_same_output(self, _: str, args: str) -> None:
+        """Codec properties, timestamps and frames of JPEG images (from a path
+        and from bytes) are the same as with the probe."""
+        if os.environ.get(_JPEG_ENV):
+            self.skipTest(f"{_JPEG_ENV} is set in the test process.")
+        sample = get_sample(f"{FFMPEG_CLI} -hide_banner -y {args}")
+
+        ctx = multiprocessing.get_context("spawn")
+        queue: multiprocessing.Queue[dict[str, Any]] = ctx.Queue()
+        proc = ctx.Process(target=_decode_images_with_probe, args=(sample.path, queue))
+        proc.start()
+        ref = queue.get(timeout=60)
+        proc.join(timeout=60)
+        hyp = _decode_images(sample.path)
+
+        self.assertEqual(proc.exitcode, 0)
+        for src in ("path", "bytes"):
+            for key, value in ref[src].items():
+                with self.subTest(src=src, key=key):
+                    if key in ("native", "rgb"):
+                        np.testing.assert_array_equal(hyp[src][key], value, strict=True)
+                    else:
+                        self.assertEqual(hyp[src][key], value)
