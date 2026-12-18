@@ -17,6 +17,10 @@
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/nvjpeg/detail/utils.h"
 
+#include <array>
+#include <map>
+#include <memory>
+
 #ifdef SPDL_USE_NPPI
 #include "libspdl/cuda/npp/detail/resize.h"
 #include "libspdl/cuda/npp/detail/utils.h"
@@ -28,6 +32,85 @@ namespace {
 cudaStream_t as_cuda_stream(uintptr_t stream) {
   // NOLINTNEXTLINE(performance-no-int-to-ptr)
   return reinterpret_cast<cudaStream_t>(stream);
+}
+
+// The JPEG states of a thread on a device, used in turn.
+//
+// `nvjpegDecode` can return before the device work completes, and the next
+// call with the same state overwrites the state while the device still uses
+// it. So each state has an event, recorded after its decoding. Before a state
+// is used again, the thread waits for the event. The event is created with
+// `cudaEventBlockingSync`, so the thread sleeps instead of spinning. With two
+// states, the host can prepare the next image while the device decodes the
+// previous one.
+class JpegStatePool {
+ public:
+  explicit JpegStatePool(nvjpegHandle_t handle) {
+    for (auto& slot : slots_) {
+      slot.state = detail::get_nvjpeg_jpeg_state(handle);
+      CHECK_CUDA(
+          cudaEventCreateWithFlags(
+              &slot.event, cudaEventBlockingSync | cudaEventDisableTiming),
+          "Failed to create a CUDA event.");
+    }
+  }
+
+  ~JpegStatePool() {
+    for (auto& slot : slots_) {
+      if (slot.event) {
+        cudaEventDestroy(slot.event);
+      }
+    }
+  }
+
+  JpegStatePool(const JpegStatePool&) = delete;
+  JpegStatePool& operator=(const JpegStatePool&) = delete;
+  JpegStatePool(JpegStatePool&&) = delete;
+  JpegStatePool& operator=(JpegStatePool&&) = delete;
+
+  // Return the next state, after its previous decoding completes.
+  nvjpegJpegState_t acquire() {
+    auto& slot = slots_[next_];
+    if (slot.pending) {
+      TRACE_EVENT("decoding", "cudaEventSynchronize");
+      CHECK_CUDA(
+          cudaEventSynchronize(slot.event),
+          "Failed to wait for the previous NVJPEG decoding.");
+      slot.pending = false;
+    }
+    return slot.state.get();
+  }
+
+  // Mark the end of the decoding with the state returned by `acquire`.
+  void release(cudaStream_t stream) {
+    auto& slot = slots_[next_];
+    CHECK_CUDA(
+        cudaEventRecord(slot.event, stream), "Failed to record a CUDA event.");
+    slot.pending = true;
+    next_ = (next_ + 1) % slots_.size();
+  }
+
+ private:
+  struct Slot {
+    detail::nvjpegStatePtr state;
+    cudaEvent_t event = nullptr;
+    bool pending = false;
+  };
+  std::array<Slot, 2> slots_;
+  size_t next_ = 0;
+};
+
+JpegStatePool& get_jpeg_state_pool(nvjpegHandle_t handle, int device_index) {
+  // Note: Creation/destruction of nvjpegJpegState_t is thread-safe, however,
+  // looking at the trace, it appears that they have internal locking mechanism
+  // which make these operations as slow as several hudreds milliseconds in
+  // multithread situation. So we use thread local.
+  thread_local std::map<int, std::unique_ptr<JpegStatePool>> pools;
+  auto& pool = pools[device_index];
+  if (!pool) {
+    pool = std::make_unique<JpegStatePool>(handle);
+  }
+  return *pool;
 }
 
 std::tuple<size_t, bool> get_shape(nvjpegOutputFormat_t out_fmt) {
@@ -91,12 +174,7 @@ std::tuple<CUDABufferPtr, detail::NVJPEGImageLayout, nvjpegImage_t> decode(
     nvjpegOutputFormat_t fmt,
     const CUDAConfig& cuda_config) {
   auto nvjpeg = detail::get_nvjpeg();
-
-  // Note: Creation/destruction of nvjpegJpegState_t is thread-safe, however,
-  // looking at the trace, it appears that they have internal locking mechanism
-  // which make these operations as slow as several hudreds milliseconds in
-  // multithread situation. So we use thread local.
-  thread_local auto jpeg_state = detail::get_nvjpeg_jpeg_state(nvjpeg);
+  auto& states = get_jpeg_state_pool(nvjpeg, cuda_config.device_index);
 
   int num_components;
   nvjpegChromaSubsampling_t subsampling;
@@ -129,17 +207,20 @@ std::tuple<CUDABufferPtr, detail::NVJPEGImageLayout, nvjpegImage_t> decode(
   // >> This is a new API added in CUDA 11 which allows user to control the
   // >> back-end.
   {
+    const auto stream = as_cuda_stream(cuda_config.stream);
+    auto* state = states.acquire();
     TRACE_EVENT("decoding", "nvjpegDecode");
     CHECK_NVJPEG(
         nvjpegDecode(
             nvjpeg,
-            jpeg_state.get(),
+            state,
             reinterpret_cast<const unsigned char*>(data.data()),
             data.size(),
             fmt,
             &image,
-            as_cuda_stream(cuda_config.stream)),
+            stream),
         "Failed to decode an image.");
+    states.release(stream);
   }
   return {std::move(buffer), meta, image};
 }
