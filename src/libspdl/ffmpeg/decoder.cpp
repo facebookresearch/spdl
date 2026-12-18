@@ -112,7 +112,7 @@ template <MediaType media>
 CPUBufferPtr Decoder<media>::decode_packets_to_buffer(
     PacketsPtr<media> packets,
     int num_frames)
-  requires VideoMedia<media>
+  requires VisualMedia<media>
 {
   check_payloads(packets);
   return pImpl_->decode_packets_to_buffer(std::move(packets), num_frames);

@@ -141,7 +141,7 @@ struct DecodeOp {
   std::optional<std::string> filter_desc;
   std::optional<DecodeConfig> decode_config;
   int num_frames;
-  // Output the buffer of the frames, as `ConvertOp` does (video only).
+  // Output the buffer of the frames, as `ConvertOp` does (video and image).
   bool to_buffer = false;
 };
 
@@ -369,18 +369,24 @@ FramesPtr<media> decode(
   return decoder.decode_packets(std::move(packets), num_frames);
 }
 
+template <MediaType media>
+CPUBufferPtr decode_to_buffer(Registers& regs, const DecodeOp& op) {
+  auto packets = take<PacketsPtr<media>>(regs, op.src);
+  if (!packets->codec) {
+    throw std::runtime_error("Packets does not have codec info.");
+  }
+  Decoder<media> decoder{
+      *packets->codec,
+      op.decode_config,
+      get_filter_graph(*packets->codec, op.filter_desc)};
+  return decoder.decode_packets_to_buffer(std::move(packets), op.num_frames);
+}
+
 void execute(Registers& regs, const DecodeOp& op) {
   if (op.to_buffer) {
-    auto packets = take<VideoPacketsPtr>(regs, op.src);
-    if (!packets->codec) {
-      throw std::runtime_error("Packets does not have codec info.");
-    }
-    Decoder<MediaType::Video> decoder{
-        *packets->codec,
-        op.decode_config,
-        get_filter_graph(*packets->codec, op.filter_desc)};
-    regs.at(op.out) =
-        decoder.decode_packets_to_buffer(std::move(packets), op.num_frames);
+    regs.at(op.out) = op.media == MediaType::Image
+        ? decode_to_buffer<MediaType::Image>(regs, op)
+        : decode_to_buffer<MediaType::Video>(regs, op);
     return;
   }
   regs.at(op.out) = dispatch(op.media, [&](auto media) -> Value {
@@ -1099,8 +1105,9 @@ class FusedPlan {
       bool to_buffer) {
     check({src, out});
     const auto m = parse_media(media);
-    if (to_buffer && m != MediaType::Video) {
-      throw std::invalid_argument("Only video can be decoded to a buffer.");
+    if (to_buffer && m == MediaType::Audio) {
+      throw std::invalid_argument(
+          "Only video and images can be decoded to a buffer.");
     }
     ops_.emplace_back(
         DecodeOp{

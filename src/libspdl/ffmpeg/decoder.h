@@ -115,11 +115,12 @@ class Decoder {
       const std::function<void(const AVFrame*)>& sink)
     requires VideoMedia<media>;
 
-  /// Decode video packets into one buffer.
+  /// Decode video or image packets into one buffer.
   ///
   /// The same as `convert_frames(decode_packets(packets, num_frames).get())`,
   /// but each frame is copied into the buffer as it is decoded, and is not
-  /// kept.
+  /// kept. When the filter graph only converts the pixel format to RGB24, the
+  /// frames are converted straight into the buffer.
   ///
   /// @param packets Packets to decode.
   /// @param num_frames Maximum number of frames to decode. -1 for all.
@@ -127,7 +128,7 @@ class Decoder {
   CPUBufferPtr decode_packets_to_buffer(
       PacketsPtr<media> packets,
       int num_frames = -1)
-    requires VideoMedia<media>;
+    requires VisualMedia<media>;
 
   ////////////////////////////////////////////////////////////////////////////
   // Streaming decoding

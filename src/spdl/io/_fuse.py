@@ -1542,8 +1542,9 @@ _Op = tuple[str, dict[str, Any], list[int], list[int]]
 
 
 def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
-    """Merge the decoding of video (all frames, or the selected ones) and the
-    conversion of its frames, when nothing else uses the frames: the frames
+    """Merge the decoding of video (all frames, or the selected ones) or of an
+    image and the conversion of its frames, when nothing else uses the frames:
+    the frames
     are then written into the buffer as they are decoded
     (`decode_packets_to_buffer`, `decode_frames_at_to_buffer`), which saves
     keeping them and copying them afterwards. The frames of sample decoding
@@ -1559,8 +1560,8 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
     # them: (batch, media, per-frame metadata).
     decoded: dict[tuple[int, ...], tuple[bool, str, bool]] = {}
     for op, kwargs, _, _ in ops:
-        if op == "decode" and kwargs["media"] == "video":
-            decoded[(kwargs["out"],)] = (False, "video", False)
+        if op == "decode" and kwargs["media"] in ("video", "image"):
+            decoded[(kwargs["out"],)] = (False, kwargs["media"], False)
         elif op == "sample_decode":
             decoded[tuple(kwargs["outs"])] = (
                 (False, "video", True)
