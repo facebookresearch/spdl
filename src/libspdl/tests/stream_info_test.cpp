@@ -16,8 +16,10 @@
 
 #include <bit>
 #include <cstring>
+#include <fstream>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -1085,6 +1087,101 @@ TEST(JpegParserTest, ReportsTruncatedData) {
         parse(Bytes(data.begin(), data.begin() + size), p),
         JpegHeaderStatus::Truncated);
   }
+}
+
+// A complete image: the header, a scan with stuffed bytes and a restart
+// marker in its entropy-coded data, and the EOI.
+Bytes complete_image() {
+  auto ret = image(
+      {jfif(1, 1),
+       segment(0xDB, Bytes(65, 1)),
+       sof(),
+       segment(0xDA, {1, 1, 0, 0, 63, 0})});
+  const Bytes entropy{0x12, 0xFF, 0x00, 0x34, 0xFF, 0xD0, 0x56, 0xFF, 0xD9};
+  ret.insert(ret.end(), entropy.begin(), entropy.end());
+  return ret;
+}
+
+TEST(SingleJpegTest, AcceptsOneCompleteImage) {
+  EXPECT_TRUE(is_single_jpeg(complete_image()));
+  // A progressive image: several scans, with tables between them.
+  auto progressive = complete_image();
+  progressive.resize(progressive.size() - 2);
+  for (const auto& s :
+       {segment(0xC4, Bytes(29, 0)), segment(0xDA, {1, 1, 0, 0, 63, 0})}) {
+    progressive.insert(progressive.end(), s.begin(), s.end());
+  }
+  const Bytes tail{0x78, 0xFF, 0x00, 0xFF, 0xD9};
+  progressive.insert(progressive.end(), tail.begin(), tail.end());
+  EXPECT_TRUE(is_single_jpeg(progressive));
+}
+
+TEST(SingleJpegTest, RejectsOtherData) {
+  const auto one = complete_image();
+  auto two = one;
+  two.insert(two.end(), one.begin(), one.end());
+  auto trailing = one;
+  trailing.push_back(0);
+  const Bytes truncated(one.begin(), one.end() - 2);
+  // An EOI inside the entropy-coded data, before the end.
+  auto early_eoi = one;
+  early_eoi.insert(early_eoi.end() - 2, {0xFF, 0xD9, 0x00, 0xFF});
+  // Another SOI inside the entropy-coded data.
+  auto inner_soi = one;
+  inner_soi.insert(inner_soi.end() - 2, {0xFF, 0xD8});
+  const std::vector<std::pair<std::string, Bytes>> cases = {
+      {"two images", two},
+      {"data after the EOI", trailing},
+      {"no EOI", truncated},
+      {"early EOI", early_eoi},
+      {"inner SOI", inner_soi},
+      {"PNG", Bytes{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}},
+      {"empty", Bytes{}},
+  };
+  for (const auto& [name, data] : cases) {
+    SCOPED_TRACE(name);
+    EXPECT_FALSE(is_single_jpeg(data));
+  }
+}
+
+TEST(SingleJpegTest, ChoosesTheInputFormatOfFFmpeg) {
+  const auto data = complete_image();
+  EXPECT_EQ(get_jpeg_input_format(data), "jpeg_pipe");
+  auto two = data;
+  two.insert(two.end(), data.begin(), data.end());
+  EXPECT_EQ(get_jpeg_input_format(two), std::nullopt);
+
+  const auto write = [](const std::string& name, const Bytes& content) {
+    const auto path = ::testing::TempDir() + name;
+    std::ofstream{path, std::ios::binary}.write(
+        reinterpret_cast<const char*>(content.data()),
+        static_cast<std::streamsize>(content.size()));
+    return path;
+  };
+  // A `.jpg` or `.jpeg` file that starts with an SOI opens with `image2`, as
+  // with the probe (also for several images), with the I/O context of the
+  // file. The stream information then comes from the header.
+  for (const auto& [name, content] : std::vector<std::pair<std::string, Bytes>>{
+           {"a.JPG", data}, {"b.jpeg", two}}) {
+    SCOPED_TRACE(name);
+    auto fmt_ctx = open_jpeg_path(write(name, content));
+    ASSERT_NE(fmt_ctx, nullptr);
+    EXPECT_STREQ(fmt_ctx->iformat->name, "image2");
+    ASSERT_NE(fmt_ctx->pb, nullptr);
+    EXPECT_EQ(fmt_ctx->flags & AVFMT_FLAG_CUSTOM_IO, 0);
+    EXPECT_EQ(fill_jpeg_stream_info(fmt_ctx.get()), 0);
+    EXPECT_EQ(fmt_ctx->streams[0]->codecpar->width, 96);
+    EXPECT_EQ(fmt_ctx->streams[0]->codecpar->height, 64);
+  }
+  // Other extensions, other content and missing files take the probe.
+  EXPECT_EQ(open_jpeg_path(write("c.png", data)), nullptr);
+  EXPECT_EQ(open_jpeg_path(write("d.jfif", data)), nullptr);
+  EXPECT_EQ(
+      open_jpeg_path(write("e.jpg", Bytes{0x89, 'P', 'N', 'G'})), nullptr);
+  EXPECT_EQ(
+      open_jpeg_path(write("f.jpg", Bytes{0xFF, 0xD8, 0xFF, 0xF7})), nullptr);
+  EXPECT_EQ(open_jpeg_path("missing.jpg"), nullptr);
+  EXPECT_EQ(open_jpeg_path(write("g%03d.jpg", data)), nullptr);
 }
 
 } // namespace
