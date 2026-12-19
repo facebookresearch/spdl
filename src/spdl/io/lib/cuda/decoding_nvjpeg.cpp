@@ -11,6 +11,7 @@
 #include <libspdl/cuda/nvjpeg/decoding.h>
 
 #include <nanobind/nanobind.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
@@ -69,6 +70,7 @@ void register_decoding_nvjpeg(nb::module_& m) {
          int _(scale_width),
          int _(scale_height),
          const std::string& _(pix_fmt),
+         const std::optional<std::string>& _(backend),
          bool _(sync)) -> CUDABufferPtr {
 #ifndef SPDL_USE_NVJPEG
         NOT_SUPPORTED_NVJPEG;
@@ -80,15 +82,22 @@ void register_decoding_nvjpeg(nb::module_& m) {
         }
         nb::gil_scoped_release _;
         return decode_image_nvjpeg(
-            dataset, cuda_config, scale_width, scale_height, pix_fmt, sync);
+            dataset,
+            cuda_config,
+            scale_width,
+            scale_height,
+            pix_fmt,
+            sync,
+            backend);
 #endif
       },
       nb::arg("data"),
       nb::kw_only(),
       nb::arg("device_config"),
-      nb::arg("scale_width"),
-      nb::arg("scale_height"),
+      nb::arg("scale_width") = -1,
+      nb::arg("scale_height") = -1,
       nb::arg("pix_fmt") = "rgb",
+      nb::arg("backend") = nb::none(),
       nb::arg("sync") = true);
 }
 } // namespace spdl::cuda

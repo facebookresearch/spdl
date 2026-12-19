@@ -549,38 +549,43 @@ def load_image_batch_nvjpeg(
     srcs: Sequence[str | bytes | memoryview],
     *,
     device_config: "CUDAConfig",
-    width: int,
-    height: int,
+    width: int | None = None,
+    height: int | None = None,
     pix_fmt: str = "rgb",
 ) -> "CUDABuffer":
     """**[Experimental]** Batch load images with nvJPEG.
 
     This function decodes images using nvJPEG and resize them with NPP.
-    The input images are processed in sequential manner.
+    If the GPU has hardware JPEG decoders, the images are decoded with them.
+
+    .. versionchanged:: 0.10.0
+       ``width`` and ``height`` are optional (were required).
 
     Args:
         srcs: Input images.
         device_config: The CUDA device to use for decoding images.
-        width: *Optional:* Resize the frame.
-
-        height: *Optional:* Resize the frame.
+        width, height: *Optional:* Resize the images to this size.
+            Give both or neither. If not given, all the images must have
+            the same size.
 
         pix_fmt:
             *Optional:* Change the format of the pixel.
 
-        strict:
-            *Optional:* If True, raise an error if any of the images failed to load.
-
     Returns:
-        A buffer object.
+        A buffer object. Shape is ``[N, C, H, W]``
+        (``[N, H, W, C]`` for ``"rgb24"`` and ``"bgr24"``).
+
+    Raises:
+        RuntimeError: If ``width`` and ``height`` are not given and
+            the images do not have the same size.
     """
     _core.log_api_usage_once("spdl.io.load_image_batch_nvjpeg")
 
     srcs_ = _get_bytes(srcs)
     return _core.decode_image_nvjpeg(
         srcs_,
-        scale_width=width,
-        scale_height=height,
+        scale_width=-1 if width is None else width,
+        scale_height=-1 if height is None else height,
         device_config=device_config,
         pix_fmt=pix_fmt,
     )
