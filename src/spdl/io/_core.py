@@ -832,13 +832,13 @@ def decode_packets(
 
 
 def _decode_packets_to_buffer(
-    packets: "AudioPackets | VideoPackets",
+    packets: "AudioPackets | VideoPackets | ImagePackets",
     decode_config: "DecodeConfig | None",
     filter_desc: str | None,
 ) -> "CPUBuffer":
-    """``convert_frames(decode_packets(packets, ...))`` for audio and video,
-    copying each frame into the buffer as it is decoded instead of keeping the
-    frames."""
+    """``convert_frames(decode_packets(packets, ...))`` for audio, video and
+    images, copying each frame into the buffer as it is decoded instead of
+    keeping the frames."""
     if filter_desc is not None:
         assert (codec := packets.codec) is not None
         filter_desc = _resolve_filter_graph(

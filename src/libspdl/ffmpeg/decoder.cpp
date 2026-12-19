@@ -111,9 +111,7 @@ void Decoder<media>::decode_packets(
 template <MediaType media>
 CPUBufferPtr Decoder<media>::decode_packets_to_buffer(
     PacketsPtr<media> packets,
-    int num_frames)
-  requires TemporalMedia<media>
-{
+    int num_frames) {
   check_payloads(packets);
   return pImpl_->decode_packets_to_buffer(std::move(packets), num_frames);
 }

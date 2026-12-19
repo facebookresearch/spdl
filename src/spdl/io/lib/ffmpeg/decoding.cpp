@@ -226,10 +226,18 @@ void register_decoding(nb::module_& m) {
       nb::arg("decode_config") = nb::none(),
       nb::arg("filter_desc") = nb::none(),
       nb::arg("num_frames") = -1);
-
   m.def(
       "_decode_packets_to_buffer",
       &decode_packets_to_buffer<MediaType::Video>,
+      nb::call_guard<nb::gil_scoped_release>(),
+      nb::arg("packets"),
+      nb::kw_only(),
+      nb::arg("decode_config") = nb::none(),
+      nb::arg("filter_desc") = nb::none(),
+      nb::arg("num_frames") = -1);
+  m.def(
+      "_decode_packets_to_buffer",
+      &decode_packets_to_buffer<MediaType::Image>,
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("packets"),
       nb::kw_only(),
