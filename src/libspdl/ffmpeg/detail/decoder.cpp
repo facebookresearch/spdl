@@ -24,6 +24,8 @@
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
 #include <algorithm>
+#include <charconv>
+#include <string_view>
 
 namespace spdl::core::detail {
 namespace {
@@ -125,6 +127,59 @@ Generator<AVFramePtr> decode_packets(
 // DecoderImpl
 ////////////////////////////////////////////////////////////////////////////////
 
+namespace {
+// Whether the buffer source of `filter_desc` (`buffer=...,...`) has the time
+// base `time_base`, written as `time_base=N/D`.
+bool has_source_time_base(
+    const std::string& filter_desc,
+    AVRational time_base) {
+  constexpr std::string_view key = "time_base=";
+  const auto args = std::string_view{filter_desc}.substr(
+      0, (std::min)(filter_desc.find(','), filter_desc.size()));
+  for (size_t pos = args.find(key); pos != std::string_view::npos;
+       pos = args.find(key, pos + 1)) {
+    if (pos == 0 || (args[pos - 1] != '=' && args[pos - 1] != ':')) {
+      continue;
+    }
+    const auto value = args.substr(pos + key.size());
+    const auto end = (std::min)(value.find(':'), value.size());
+    int num = 0, den = 0;
+    const auto slash = value.find('/');
+    if (slash == std::string_view::npos || slash > end) {
+      return false;
+    }
+    const auto* first = value.data();
+    const auto [p1, e1] = std::from_chars(first, first + slash, num);
+    const auto [p2, e2] = std::from_chars(first + slash + 1, first + end, den);
+    return e1 == std::errc{} && e2 == std::errc{} && p1 == first + slash &&
+        p2 == first + end && num == time_base.num && den == time_base.den;
+  }
+  return false;
+}
+
+// The filter graph of an image decoder is built on first use when it only
+// converts the pixel format to RGB24, and its output time base is that of
+// the decoded frames, so that the decoder outputs the same time base without
+// it.
+template <MediaType media>
+bool is_lazy_filter_graph(
+    const std::optional<std::string>& filter_desc,
+    AVRational time_base) {
+  return media == MediaType::Image && filter_desc &&
+      is_rgb24_conversion(*filter_desc) &&
+      has_source_time_base(*filter_desc, time_base);
+}
+
+std::optional<FilterGraphImpl> make_filter_graph(
+    const std::optional<std::string>& filter_desc,
+    bool lazy) {
+  if (!filter_desc || lazy) {
+    return std::nullopt;
+  }
+  return std::optional<FilterGraphImpl>{std::in_place, *filter_desc};
+}
+} // namespace
+
 template <MediaType media>
 DecoderImpl<media>::DecoderImpl(
     const Codec<media>& codec,
@@ -141,7 +196,9 @@ DecoderImpl<media>::DecoderImpl(
       }()),
       skip_frame_(codec_ctx_->skip_frame),
       filter_desc_(filter_desc),
-      filter_graph_(filter_desc) {}
+      lazy_filter_graph_(
+          is_lazy_filter_graph<media>(filter_desc, codec_ctx_->pkt_timebase)),
+      filter_graph_(make_filter_graph(filter_desc, lazy_filter_graph_)) {}
 
 template <MediaType media>
 DecoderImpl<media>::~DecoderImpl() {
@@ -152,9 +209,7 @@ template <MediaType media>
 void DecoderImpl<media>::reset() {
   avcodec_flush_buffers(codec_ctx_.get());
   codec_ctx_->skip_frame = static_cast<AVDiscard>(skip_frame_);
-  filter_graph_ = filter_desc_
-      ? std::optional<FilterGraphImpl>{std::in_place, *filter_desc_}
-      : std::nullopt;
+  filter_graph_ = make_filter_graph(filter_desc_, lazy_filter_graph_);
 }
 
 template <MediaType media>
@@ -163,7 +218,8 @@ Rational DecoderImpl<media>::get_output_time_base() const {
     return filter_graph_->get_sink_time_base();
   }
   // Decoded frames keep the packets' timestamps. A decoder does not set
-  // `time_base`.
+  // `time_base`. (A filter graph that is not built yet outputs this time
+  // base.)
   return from_av(codec_ctx_->pkt_timebase);
 }
 
@@ -211,6 +267,7 @@ template <typename Convert, typename Sink>
 void decode_image(
     AVCodecContextPtr& codec_ctx,
     const std::vector<AVPacket*>& packets,
+    const std::optional<std::string>& filter_desc,
     std::optional<FilterGraphImpl>& filter,
     bool direct,
     int num_frames,
@@ -236,6 +293,9 @@ void decode_image(
         return;
       }
       continue;
+    }
+    if (!filter) {
+      filter.emplace(*filter_desc);
     }
     filtered = true;
     for (auto&& out : filter->filter(frame.get())) {
@@ -265,6 +325,7 @@ ImageFramesPtr DecoderImpl<MediaType::Image>::decode_packets(
   decode_image(
       codec_ctx_,
       detail::get_packets(packets->pkts),
+      filter_desc_,
       filter_graph_,
       filter_desc_ && is_rgb24_conversion(*filter_desc_),
       num_frames,
@@ -342,6 +403,7 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     decode_image(
         codec_ctx_,
         detail::get_packets(packets->pkts),
+        filter_desc_,
         filter_graph_,
         filter_desc_ && is_rgb24_conversion(*filter_desc_),
         num_frames,
