@@ -65,7 +65,7 @@ void validate_wav_header_for_loading(const WAVHeader& header) {
   switch (header.audio_format) {
     case 1: // PCM
       if (header.bits_per_sample != 8 && header.bits_per_sample != 16 &&
-          header.bits_per_sample != 32) {
+          header.bits_per_sample != 24 && header.bits_per_sample != 32) {
         throw std::domain_error(
             "Unsupported PCM bits per sample: " +
             std::to_string(header.bits_per_sample));
