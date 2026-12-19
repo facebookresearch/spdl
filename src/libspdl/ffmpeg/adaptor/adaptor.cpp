@@ -9,6 +9,7 @@
 #include <libspdl/ffmpeg/adaptor.h>
 
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
+#include "libspdl/ffmpeg/detail/stream_info.h"
 
 #include <memory>
 
@@ -20,6 +21,21 @@ using namespace spdl::core::detail;
 
 namespace spdl::core {
 namespace {
+// A JPEG file opens without the format probe (see `open_jpeg_path`), unless
+// the format or format options are given. Other paths open with the format
+// probe.
+AVFormatInputContextPtr open_input(
+    const std::string& url,
+    const DemuxConfig& dmx_cfg) {
+  if (!dmx_cfg.format &&
+      (!dmx_cfg.format_options || dmx_cfg.format_options->empty())) {
+    if (auto ret = open_jpeg_path(url)) {
+      return ret;
+    }
+  }
+  return get_input_format_ctx(url, dmx_cfg.format, dmx_cfg.format_options);
+}
+
 class BasicInterface : public DataInterface {
   detail::AVFormatInputContextPtr fmt_ctx;
 
@@ -28,10 +44,7 @@ class BasicInterface : public DataInterface {
       const std::string& url,
       const DemuxConfig& dmx_cfg,
       const std::optional<std::string>& name)
-      : fmt_ctx(get_input_format_ctx(
-            url.c_str(),
-            dmx_cfg.format,
-            dmx_cfg.format_options)) {
+      : fmt_ctx(open_input(url, dmx_cfg)) {
     if (name) {
       const std::string& nm = *name;
       // Free existing URL if present before overwriting

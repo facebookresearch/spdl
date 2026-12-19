@@ -29,8 +29,9 @@ class DemuxerImpl {
   DataInterfacePtr di_;
   AVFormatContext* fmt_ctx_ = nullptr;
   // The stream whose codec parameters were filled without the stream-info
-  // probe (see `fill_stream_info_without_decoding` and
-  // `fill_vorbis_stream_info`). -1 when the probe ran.
+  // probe (see `fill_stream_info_without_decoding`, `fill_jpeg_stream_info`,
+  // `fill_png_stream_info` and `fill_vorbis_stream_info`). -1 when the probe
+  // ran.
   mutable int filled_stream_ = -1;
   // Whether packets were read (or a seek was made).
   bool packets_read_ = false;

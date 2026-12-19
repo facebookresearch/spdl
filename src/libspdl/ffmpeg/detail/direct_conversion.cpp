@@ -199,6 +199,17 @@ std::optional<Kernel> make_kernel(const AVFrame* frame, bool ten_bit) {
           bits)};
 }
 
+YuvPlanes get_planes(const Kernel* k, const AVFrame* in) {
+  return {
+      .data = {in->data[0], in->data[1], in->data[2]},
+      .linesize = {in->linesize[0], in->linesize[1], in->linesize[2]},
+      .width = in->width,
+      .height = in->height,
+      .subsampling = k->subsampling,
+      .bits = k->bits,
+      .chroma = k->chroma};
+}
+
 void convert(
     const Kernel* k,
     const AVFrame* in,
@@ -212,18 +223,65 @@ void convert(
   CHECK_AVERROR(
       av_image_fill_arrays(data, linesize, dst, format, width, height, align),
       "Failed to set up the output frame.")
-  const YuvPlanes planes{
-      .data = {in->data[0], in->data[1], in->data[2]},
-      .linesize = {in->linesize[0], in->linesize[1], in->linesize[2]},
-      .width = width,
-      .height = height,
-      .subsampling = k->subsampling,
-      .bits = k->bits,
-      .chroma = k->chroma};
   yuv_to_rgb(
-      planes, k->coefficients, RgbOrder::RGB, data[0], linesize[0], 0, height);
+      get_planes(k, in),
+      k->coefficients,
+      RgbOrder::RGB,
+      data[0],
+      linesize[0],
+      0,
+      height);
 }
 } // namespace
+
+namespace {
+// The kernel of `convert_to_rgb24`, if any.
+std::optional<Kernel> make_rgb24_kernel(const AVFrame* frame) {
+  auto kernel = make_kernel(frame, is_10bit_conversion_enabled());
+  if (kernel && has_odd_chroma_size(kernel->subsampling, frame)) {
+    return std::nullopt;
+  }
+  return kernel;
+}
+} // namespace
+
+bool can_convert_to_rgb24(const AVFrame* frame) {
+  return make_rgb24_kernel(frame).has_value();
+}
+
+void convert_to_rgb24(const AVFrame* frame, uint8_t* dst, ptrdiff_t linesize) {
+  const auto kernel = make_rgb24_kernel(frame);
+  if (!kernel) {
+    SPDL_FAIL_INTERNAL("The frame cannot be converted to RGB24 directly.");
+  }
+  yuv_to_rgb(
+      get_planes(&*kernel, frame),
+      kernel->coefficients,
+      RgbOrder::RGB,
+      dst,
+      linesize,
+      0,
+      frame->height);
+}
+
+AVFramePtr convert_to_rgb24(const AVFrame* frame) {
+  if (!can_convert_to_rgb24(frame)) {
+    return nullptr;
+  }
+  AVFramePtr out{CHECK_AVALLOCATE(av_frame_alloc())};
+  out->format = AV_PIX_FMT_RGB24;
+  out->width = frame->width;
+  out->height = frame->height;
+  CHECK_AVERROR(
+      av_frame_get_buffer(out.get(), 0), "Failed to allocate the RGB frame.")
+  CHECK_AVERROR(
+      av_frame_copy_props(out.get(), frame),
+      "Failed to copy the frame properties.")
+  out->colorspace = AVCOL_SPC_RGB;
+  out->color_range = AVCOL_RANGE_JPEG;
+  convert_to_rgb24(frame, out->data[0], out->linesize[0]);
+  return out;
+}
 
 namespace {
 // Runs conversions on worker threads. It starts with one thread, and adds one
