@@ -118,7 +118,7 @@ class WAVUtilsTest(unittest.TestCase):
         wav_data, _ = create_wav_data(num_samples=100)
         cases = [
             ("unsupported_format", 20, 6, "Unsupported WAV audio format"),
-            ("unsupported_pcm_depth", 34, 24, "Unsupported PCM bits"),
+            ("unsupported_pcm_depth", 34, 12, "Unsupported PCM bits"),
             ("invalid_block_align", 32, 1, "Invalid block align"),
         ]
 

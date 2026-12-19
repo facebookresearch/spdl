@@ -19,7 +19,11 @@ class WAVHeader:
 
     @property
     def audio_format(self) -> int:
-        """Audio format code (1=PCM, 3=IEEE float, etc.)"""
+        """
+        Audio format code (1=PCM, 3=IEEE float, etc.). For
+        WAVE_FORMAT_EXTENSIBLE (65534) with a PCM or IEEE float
+        sub-format, the code of the sub-format.
+        """
 
     @property
     def num_channels(self) -> int:
@@ -45,7 +49,7 @@ class WAVHeader:
     def data_size(self) -> int:
         """Size of audio data in bytes"""
 
-def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, duration_seconds: float | None = None) -> dict:
+def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, duration_seconds: float | None = None, sample_fmt: str | None = None, storage: memoryview | None = None) -> dict:
     """
     Extract audio samples from WAV data.
 
@@ -53,14 +57,21 @@ def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, dura
         data: Buffer containing binary WAV data
         time_offset_seconds: Optional starting time in seconds (default: 0.0)
         duration_seconds: Optional duration in seconds (default: until end)
+        sample_fmt: None for a view of the samples in their native dtype,
+            "flt" for float32 samples of shape (num_samples, num_channels),
+            or "fltp" for float32 samples of shape (num_channels, num_samples)
+        storage: Optional writable, C-contiguous memoryview to write the
+            float32 samples to, from its first byte. Needs sample_fmt.
 
     Returns:
         dict: Dictionary compliant with Array Interface Protocol containing:
             - version: Protocol version (3)
-            - shape: Tuple of (num_samples, num_channels)
+            - shape: Tuple of (num_samples, num_channels), or
+              (num_channels, num_samples) for "fltp"
             - typestr: Data type string
             - data: Tuple of (data_pointer, read_only_flag)
-            - owner: Object owning the data buffer
+            - owner: Object owning the data buffer: the input for a view,
+              or storage, or a new bytearray for float32 samples
 
     Raises:
         WAVParseError: If the WAV data is invalid or time range is out of bounds
@@ -75,7 +86,9 @@ def parse_wav(data: memoryview) -> WAVHeader:
 
     Returns:
         WAVHeader: Object containing WAV header information with attributes:
-            - audio_format: Audio format code (1=PCM, 3=IEEE float, etc.)
+            - audio_format: Audio format code (1=PCM, 3=IEEE float, etc.),
+              or the code of the PCM or IEEE float sub-format of
+              WAVE_FORMAT_EXTENSIBLE
             - num_channels: Number of audio channels
             - sample_rate: Sample rate in Hz
             - byte_rate: Byte rate (sample_rate * num_channels * bits_per_sample / 8)

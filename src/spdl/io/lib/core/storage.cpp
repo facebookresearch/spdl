@@ -11,6 +11,7 @@
 #include <libspdl/core/storage.h>
 
 #include <nanobind/nanobind.h>
+#include <nanobind/ndarray.h>
 #include <nanobind/stl/shared_ptr.h>
 
 namespace nb = nanobind;
@@ -29,6 +30,17 @@ void register_storage(nb::module_& m) {
       [](size_t size) { return std::make_shared<CPUStorage>(size); },
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("size"));
+
+  m.def(
+      "_cpu_storage_memoryview",
+      [](nb::handle_t<CPUStorage> storage) {
+        auto& s = nb::cast<CPUStorage&>(storage);
+        return nb::ndarray<nb::memview, uint8_t, nb::ndim<1>>(
+            s.data(), {s.size}, storage);
+      },
+      nb::arg("storage"),
+      "Get a writable memoryview of the memory of a storage.\n\n"
+      "The memoryview keeps the storage alive.");
 }
 
 } // namespace ext
