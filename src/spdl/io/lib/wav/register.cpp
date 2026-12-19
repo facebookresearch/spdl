@@ -179,7 +179,9 @@ NB_MODULE(_wav, m) {
       .def_ro(
           "audio_format",
           &WAVHeader::audio_format,
-          "Audio format code (1=PCM, 3=IEEE float, etc.)")
+          "Audio format code (1=PCM, 3=IEEE float, etc.). For\n"
+          "WAVE_FORMAT_EXTENSIBLE (65534) with a PCM or IEEE float\n"
+          "sub-format, the code of the sub-format.")
       .def_ro(
           "num_channels", &WAVHeader::num_channels, "Number of audio channels")
       .def_ro("sample_rate", &WAVHeader::sample_rate, "Sample rate in Hz")
@@ -248,7 +250,9 @@ NB_MODULE(_wav, m) {
       "    data: Buffer containing binary WAV data\n\n"
       "Returns:\n"
       "    WAVHeader: Object containing WAV header information with attributes:\n"
-      "        - audio_format: Audio format code (1=PCM, 3=IEEE float, etc.)\n"
+      "        - audio_format: Audio format code (1=PCM, 3=IEEE float, etc.),\n"
+      "          or the code of the PCM or IEEE float sub-format of\n"
+      "          WAVE_FORMAT_EXTENSIBLE\n"
       "        - num_channels: Number of audio channels\n"
       "        - sample_rate: Sample rate in Hz\n"
       "        - byte_rate: Byte rate (sample_rate * num_channels * bits_per_sample / 8)\n"
