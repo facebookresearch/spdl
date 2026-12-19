@@ -12,9 +12,13 @@
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/ffmpeg/detail/bytes.h"
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
+#include "libspdl/ffmpeg/detail/png_stream_info.h"
+#include "libspdl/ffmpeg/detail/stream_info.h"
 
 #include <cerrno>
+#include <cstdint>
 #include <limits>
+#include <span>
 
 extern "C" {
 #include <libavformat/avio.h>
@@ -67,6 +71,19 @@ int64_t seek_bytes(size_t size, size_t& position, int64_t offset, int whence) {
 }
 
 namespace {
+// The format that the format probe chooses for bytes of one JPEG or PNG image,
+// or `std::nullopt` for other bytes.
+std::optional<std::string> get_image_input_format(
+    std::string_view data,
+    const std::optional<OptionDict>& format_options) {
+  if (auto ret = get_jpeg_input_format(
+          std::span{
+              reinterpret_cast<const uint8_t*>(data.data()), data.size()})) {
+    return ret;
+  }
+  return get_png_input_format(data, format_options);
+}
+
 class Bytes {
   std::string_view buffer;
   size_t pos = 0;
@@ -127,7 +144,9 @@ class BytesInterface : public DataInterface {
             Bytes::seek)),
         fmt_ctx(get_input_format_ctx(
             io_ctx.get(),
-            dmx_cfg.format,
+            dmx_cfg.format
+                ? dmx_cfg.format
+                : get_image_input_format(data, dmx_cfg.format_options),
             dmx_cfg.format_options)) {
     // Set URL for error messages
     if (name) {

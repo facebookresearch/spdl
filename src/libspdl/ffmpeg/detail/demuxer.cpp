@@ -18,6 +18,7 @@
 #include "libspdl/ffmpeg/detail/containers.h"
 #include "libspdl/ffmpeg/detail/logging.h"
 #include "libspdl/ffmpeg/detail/payload_source.h"
+#include "libspdl/ffmpeg/detail/png_stream_info.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 #include "libspdl/ffmpeg/detail/stream_info.h"
 #include "libspdl/ffmpeg/detail/vorbis_stream_info.h"
@@ -47,6 +48,20 @@ int seek_backward(AVFormatContext* fmt_ctx, int stream_index, int64_t ts) {
 // so every input takes the stream-info probe. The value is read once.
 bool probe_skip_enabled() {
   static const bool enabled = !is_turned_off_by_env("SPDL_SKIP_H264_PROBE");
+  return enabled;
+}
+
+// `SPDL_SKIP_JPEG_PROBE=0` turns off `fill_jpeg_stream_info`. The value is
+// read once.
+bool jpeg_probe_skip_enabled() {
+  static const bool enabled = !is_turned_off_by_env("SPDL_SKIP_JPEG_PROBE");
+  return enabled;
+}
+
+// `SPDL_SKIP_PNG_PROBE=0` turns off `fill_png_stream_info`. The value is read
+// once.
+bool png_probe_skip_enabled() {
+  static const bool enabled = !is_turned_off_by_env("SPDL_SKIP_PNG_PROBE");
   return enabled;
 }
 
@@ -85,6 +100,14 @@ int init_fmt_ctx(AVFormatContext* fmt_ctx, const StreamInfoProbe& probe) {
   if (probe_skip_enabled()) {
     TRACE_EVENT("demuxing", "fill_stream_info_without_decoding");
     filled_stream = fill_stream_info_without_decoding(fmt_ctx);
+  }
+  if (filled_stream < 0 && jpeg_probe_skip_enabled()) {
+    TRACE_EVENT("demuxing", "fill_jpeg_stream_info");
+    filled_stream = fill_jpeg_stream_info(fmt_ctx);
+  }
+  if (filled_stream < 0 && png_probe_skip_enabled()) {
+    TRACE_EVENT("demuxing", "fill_png_stream_info");
+    filled_stream = fill_png_stream_info(fmt_ctx);
   }
   if (filled_stream < 0 && vorbis_probe_skip_enabled()) {
     TRACE_EVENT("demuxing", "fill_vorbis_stream_info");
