@@ -45,7 +45,7 @@ class WAVHeader:
     def data_size(self) -> int:
         """Size of audio data in bytes"""
 
-def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, duration_seconds: float | None = None) -> dict:
+def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, duration_seconds: float | None = None, sample_fmt: str | None = None) -> dict:
     """
     Extract audio samples from WAV data.
 
@@ -53,14 +53,19 @@ def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, dura
         data: Buffer containing binary WAV data
         time_offset_seconds: Optional starting time in seconds (default: 0.0)
         duration_seconds: Optional duration in seconds (default: until end)
+        sample_fmt: None for a view of the samples in their native dtype,
+            "flt" for float32 samples of shape (num_samples, num_channels),
+            or "fltp" for float32 samples of shape (num_channels, num_samples)
 
     Returns:
         dict: Dictionary compliant with Array Interface Protocol containing:
             - version: Protocol version (3)
-            - shape: Tuple of (num_samples, num_channels)
+            - shape: Tuple of (num_samples, num_channels), or
+              (num_channels, num_samples) for "fltp"
             - typestr: Data type string
             - data: Tuple of (data_pointer, read_only_flag)
-            - owner: Object owning the data buffer
+            - owner: Object owning the data buffer: the input for a view,
+              or a new bytearray for float32 samples
 
     Raises:
         WAVParseError: If the WAV data is invalid or time range is out of bounds
