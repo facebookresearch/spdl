@@ -44,6 +44,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import (
     Any,
+    cast,
     Generic,
     overload,
     Protocol,
@@ -69,7 +70,7 @@ except ImportError:
 
 
 from . import _cuda_decoders, _fuse, _nvdec_decoder, _preprocessing
-from ._common import _resolve_src
+from ._common import _as_storage, _resolve_src
 from .lib import _libspdl, _libspdl_cuda
 
 # The rollback switch of the sample decoding optimizations (IDR-only grouping
@@ -1190,38 +1191,18 @@ def nvdec_decoder(
 
 
 def _resolve_storage(storage: "CPUStorage | memoryview | None") -> "CPUStorage | None":
-    """The ``CPUStorage`` of a ``storage`` argument.
-
-    A ``memoryview`` becomes a storage on its memory. The storage does not own
-    the memory, and keeps the ``memoryview`` exported while it exists, so the
-    memory stays valid while a buffer on it exists."""
-    if storage is None:
-        return None
-    if not isinstance(storage, memoryview):
-        if not isinstance(storage, _libspdl.CPUStorage):
-            raise TypeError(
-                "`storage` must be a `CPUStorage` or a `memoryview`. "
-                f"Found: {type(storage).__name__}. "
-                "To write into the memory of an array, pass `memoryview(array)`."
-            )
-        return storage
-    try:
-        readonly = storage.readonly
-    except ValueError:
-        raise ValueError("`storage` is a released `memoryview`.") from None
-    if readonly:
-        raise ValueError("`storage` is a read-only `memoryview`.")
-    if not storage.c_contiguous:
-        raise ValueError(
-            "`storage` must be a C-contiguous `memoryview`. "
-            f"Found: shape={storage.shape}, strides={storage.strides}."
-        )
-    return _libspdl._memoryview_storage(storage)
+    """The ``CPUStorage`` of a ``storage`` argument (see ``_as_storage``). A
+    traced value (the argument of a fused function) is returned as is."""
+    if _fuse._is_symbol(storage):
+        # The traced value stands for the storage that the fused program
+        # receives at run time.
+        return cast("CPUStorage", storage)
+    return _as_storage(storage)
 
 
 def _check_storage_size(storage: "CPUStorage | None", needed: int) -> None:
     """Raise the error of a too small storage, before decoding."""
-    if storage is not None and storage.size < needed:
+    if storage is not None and not _fuse._is_symbol(storage) and storage.size < needed:
         raise ValueError(
             f"storage is too small: the output needs {needed} bytes, "
             f"but storage has {storage.size} bytes"
@@ -1273,9 +1254,9 @@ def convert_frames(
        ``storage`` also takes a writable ``memoryview``.
     """
     frames_ = _fuse._unwrap_frames(frames)
-    storage_ = _resolve_storage(storage)
     if _fuse._is_traced(frames_):
-        return _fuse._record_convert(frames_, storage_)
+        return _fuse._record_convert(frames_, storage)
+    storage_ = _resolve_storage(storage)
     return _libspdl.convert_frames(frames_, storage=storage_)  # type: ignore[arg-type]
 
 

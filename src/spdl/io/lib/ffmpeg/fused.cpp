@@ -84,6 +84,8 @@ using Value = std::variant<
     VideoCodec,
     ImageCodec,
     CPUBufferPtr,
+    // A destination input: the storage of a conversion, passed on each call.
+    std::shared_ptr<CPUStorage>,
     fused::ExternalValuePtr,
     Meta>;
 
@@ -143,8 +145,10 @@ struct DecodeOp {
   int num_frames;
   // Output the buffer of the frames, as `ConvertOp` does (video only).
   bool to_buffer = false;
-  // The storage of the buffer (`to_buffer`).
+  // The storage of the buffer (`to_buffer`), or the register of a
+  // destination input that holds it.
   std::shared_ptr<CPUStorage> storage;
+  std::optional<int> dest;
 };
 
 // `sample_decode_video`: one output per selected frame. The selection is
@@ -160,8 +164,10 @@ struct SampleDecodeOp {
   // conversion): `outs` is the buffer, of `num_frames` frames.
   bool to_buffer = false;
   size_t num_frames = 0;
-  // The storage of the buffer (`to_buffer`).
+  // The storage of the buffer (`to_buffer`), or the register of a
+  // destination input that holds it.
   std::shared_ptr<CPUStorage> storage;
+  std::optional<int> dest;
   // Output all the selected frames as one `VideoFrames` in `outs`, or with
   // `to_buffer`, one buffer of any number of frames. For a selection whose
   // number of frames is known only from the packets (`AllFrames`).
@@ -173,7 +179,10 @@ struct ConvertOp {
   std::vector<int> srcs;
   int out;
   bool batch;
+  // The storage of the buffer, or the register of a destination input that
+  // holds it.
   std::shared_ptr<CPUStorage> storage;
+  std::optional<int> dest;
   // One metadata entry per frame, as the conversion of a list of images
   // gives (`SampleDecodeOp::as_video`).
   bool per_frame_metadata = false;
@@ -261,6 +270,14 @@ T take(Registers& regs, int i) {
   T ret = std::move(get<T>(regs, i));
   regs.at(i) = std::monostate{};
   return ret;
+}
+
+// The storage of an operation: its own, or the one of its destination input.
+std::shared_ptr<CPUStorage> get_storage(
+    Registers& regs,
+    const std::shared_ptr<CPUStorage>& storage,
+    const std::optional<int>& dest) {
+  return dest ? get<std::shared_ptr<CPUStorage>>(regs, *dest) : storage;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -388,7 +405,9 @@ void execute(Registers& regs, const DecodeOp& op) {
             op.decode_config,
             get_filter_graph(*packets->codec, op.filter_desc)};
         return decoder.decode_packets_to_buffer(
-            std::move(packets), op.num_frames, op.storage);
+            std::move(packets),
+            op.num_frames,
+            get_storage(regs, op.storage, op.dest));
       }
     });
     return;
@@ -439,7 +458,7 @@ void execute(Registers& regs, const SampleDecodeOp& op) {
         get_filter_graph(*packets->codec, op.filter_desc),
         op.optimized,
         op.optimized,
-        op.storage);
+        get_storage(regs, op.storage, op.dest));
     if (!op.as_video) {
       check_num_frames(op.num_frames, buffer->shape.at(0));
     }
@@ -474,10 +493,11 @@ CPUBufferPtr convert(Registers& regs, const ConvertOp& op) {
   for (const int src : op.srcs) {
     refs.push_back(get<FramesPtr<media>>(regs, src).get());
   }
+  auto storage = get_storage(regs, op.storage, op.dest);
   if (!op.batch) {
-    return convert_frames<media>(refs.at(0), op.storage);
+    return convert_frames<media>(refs.at(0), std::move(storage));
   }
-  return convert_frames<media>(refs, op.storage);
+  return convert_frames<media>(refs, std::move(storage));
 }
 
 void execute(Registers& regs, const ConvertOp& op) {
@@ -886,7 +906,11 @@ Value to_source(nb::handle obj) {
   if (PyMemoryView_Check(obj.ptr())) {
     return ::spdl::detail::memoryview_to_sv(nb::borrow<nb::memoryview>(obj));
   }
-  throw nb::type_error("Fused function sources must be `str` or `memoryview`.");
+  if (nb::isinstance<CPUStorage>(obj)) {
+    return nb::cast<std::shared_ptr<CPUStorage>>(obj);
+  }
+  throw nb::type_error(
+      "Fused function inputs must be `str`, `memoryview` or `CPUStorage`.");
 }
 
 nb::object to_python(Meta&& meta) {
@@ -1020,12 +1044,20 @@ class FusedPlan {
     }
   }
 
-  static void check_storage(
+  void check_storage(
       bool to_buffer,
-      const std::shared_ptr<CPUStorage>& storage) {
-    if (storage && !to_buffer) {
+      const std::shared_ptr<CPUStorage>& storage,
+      const std::optional<int>& dest) const {
+    if (dest) {
+      check(*dest);
+    }
+    if ((storage || dest) && !to_buffer) {
       throw std::invalid_argument(
           "A storage is only for decoding to a buffer.");
+    }
+    if (storage && dest) {
+      throw std::invalid_argument(
+          "A storage and a destination input are exclusive.");
     }
   }
 
@@ -1117,14 +1149,15 @@ class FusedPlan {
       const std::optional<DecodeConfig>& decode_config,
       int num_frames,
       bool to_buffer,
-      std::shared_ptr<CPUStorage> storage) {
+      std::shared_ptr<CPUStorage> storage,
+      std::optional<int> dest) {
     check({src, out});
     const auto m = parse_media(media);
     if (to_buffer && m == MediaType::Image) {
       throw std::invalid_argument(
           "Only audio and video can be decoded to a buffer.");
     }
-    check_storage(to_buffer, storage);
+    check_storage(to_buffer, storage, dest);
     ops_.emplace_back(
         DecodeOp{
             .media = m,
@@ -1134,7 +1167,8 @@ class FusedPlan {
             .decode_config = decode_config,
             .num_frames = num_frames,
             .to_buffer = to_buffer,
-            .storage = std::move(storage)});
+            .storage = std::move(storage),
+            .dest = dest});
   }
 
   void add_sample_decode(
@@ -1156,14 +1190,15 @@ class FusedPlan {
       bool to_buffer,
       size_t num_frames,
       bool as_video,
-      std::shared_ptr<CPUStorage> storage) {
+      std::shared_ptr<CPUStorage> storage,
+      std::optional<int> dest) {
     check(src);
     check(outs);
     if (outs.empty() || ((to_buffer || as_video) && outs.size() != 1) ||
         (to_buffer && !as_video && !num_frames)) {
       throw std::invalid_argument("Invalid outputs for sample decoding.");
     }
-    check_storage(to_buffer, storage);
+    check_storage(to_buffer, storage, dest);
     ops_.emplace_back(
         SampleDecodeOp{
             .src = src,
@@ -1183,6 +1218,7 @@ class FusedPlan {
             .to_buffer = to_buffer,
             .num_frames = num_frames,
             .storage = std::move(storage),
+            .dest = dest,
             .as_video = as_video});
   }
 
@@ -1192,6 +1228,7 @@ class FusedPlan {
       int out,
       bool batch,
       std::shared_ptr<CPUStorage> storage,
+      std::optional<int> dest,
       bool per_frame_metadata) {
     if (srcs.empty() || (!batch && srcs.size() != 1)) {
       throw std::invalid_argument("Invalid number of inputs for conversion.");
@@ -1203,6 +1240,7 @@ class FusedPlan {
     }
     check(srcs);
     check(out);
+    check_storage(true, storage, dest);
     ops_.emplace_back(
         ConvertOp{
             .media = parse_media(media),
@@ -1210,6 +1248,7 @@ class FusedPlan {
             .out = out,
             .batch = batch,
             .storage = std::move(storage),
+            .dest = dest,
             .per_frame_metadata = per_frame_metadata});
   }
 
@@ -1561,7 +1600,8 @@ void register_fused(nb::module_& m) {
           nb::arg("decode_config") = nb::none(),
           nb::arg("num_frames") = -1,
           nb::arg("to_buffer") = false,
-          nb::arg("storage") = nullptr)
+          nb::arg("storage") = nullptr,
+          nb::arg("dest") = nb::none())
       .def(
           "add_sample_decode",
           &FusedPlan::add_sample_decode,
@@ -1582,7 +1622,8 @@ void register_fused(nb::module_& m) {
           nb::arg("to_buffer") = false,
           nb::arg("num_frames") = 0,
           nb::arg("as_video") = false,
-          nb::arg("storage") = nullptr)
+          nb::arg("storage") = nullptr,
+          nb::arg("dest") = nb::none())
       .def(
           "add_convert",
           &FusedPlan::add_convert,
@@ -1592,6 +1633,7 @@ void register_fused(nb::module_& m) {
           nb::kw_only(),
           nb::arg("batch"),
           nb::arg("storage") = nullptr,
+          nb::arg("dest") = nb::none(),
           nb::arg("per_frame_metadata") = false)
       .def(
           "add_external",
