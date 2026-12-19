@@ -77,4 +77,50 @@ bool is_first_sample_consistent(
 // parameters do not change when the function returns -1.
 int fill_stream_info_without_decoding(AVFormatContext* fmt_ctx);
 
+// The codec parameters that the stream-info probe sets for a JPEG image. The
+// decoder gets them from the frame header (SOF) and the JFIF segment. The
+// other values that the probe sets are the same for every such image: 8-bit
+// samples, full range, the BT.601 matrix and centered chroma.
+struct JpegStreamParameters {
+  AVPixelFormat format = AV_PIX_FMT_NONE;
+  int width = 0;
+  int height = 0;
+  // The profile of FFmpeg's decoder, which is the code of the SOF marker.
+  int profile = 0;
+  AVRational sample_aspect_ratio = {0, 1};
+};
+
+// The result of `parse_jpeg_stream_parameters`.
+enum class JpegHeaderStatus {
+  Found, ///< The parameters are known.
+  Truncated, ///< `data` ends before the frame header.
+  Ineligible, ///< The probe is necessary (see `parse_jpeg_stream_parameters`).
+};
+
+// Parses the segments of a JPEG image from its start (`data`) to its frame
+// header.
+//
+// The parameters are found only for baseline, extended or progressive
+// Huffman-coded images of 8-bit YCbCr samples, whose chroma is 4:2:0, 4:2:2
+// or 4:4:4 (luma sampling factors 2x2, 2x1 or 1x1, and 1x1 for chroma), and
+// whose segments before the frame header are only JFIF, Exif, XMP or ICC
+// profile segments, comments, quantization and Huffman tables, and restart
+// intervals. Other images are ineligible: other sample formats, RGB component
+// IDs, other application segments (for example Adobe), comments that the
+// decoder interprets, and malformed segments.
+JpegHeaderStatus parse_jpeg_stream_parameters(
+    std::span<const uint8_t> data,
+    JpegStreamParameters& params);
+
+// Fills the codec parameters of a JPEG image input (`jpeg_pipe`, or `image2`
+// with one MJPEG stream) without decoding, so that `avformat_find_stream_info`
+// is not necessary for it. The image must be eligible (see
+// `parse_jpeg_stream_parameters`), and the input seekable, so that the header
+// can be read and the position restored.
+//
+// Returns the index of the stream (0), or -1 when the input is not eligible.
+// Then the caller must call `avformat_find_stream_info`. The codec
+// parameters do not change when the function returns -1.
+int fill_jpeg_stream_info(AVFormatContext* fmt_ctx);
+
 } // namespace spdl::core::detail

@@ -50,6 +50,13 @@ bool probe_skip_enabled() {
   return enabled;
 }
 
+// `SPDL_SKIP_JPEG_PROBE=0` turns off `fill_jpeg_stream_info`. The value is
+// read once.
+bool jpeg_probe_skip_enabled() {
+  static const bool enabled = !is_turned_off_by_env("SPDL_SKIP_JPEG_PROBE");
+  return enabled;
+}
+
 // `SPDL_SKIP_VORBIS_PROBE=0` turns off `fill_vorbis_stream_info`. The value
 // is read once.
 bool vorbis_probe_skip_enabled() {
@@ -85,6 +92,10 @@ int init_fmt_ctx(AVFormatContext* fmt_ctx, const StreamInfoProbe& probe) {
   if (probe_skip_enabled()) {
     TRACE_EVENT("demuxing", "fill_stream_info_without_decoding");
     filled_stream = fill_stream_info_without_decoding(fmt_ctx);
+  }
+  if (filled_stream < 0 && jpeg_probe_skip_enabled()) {
+    TRACE_EVENT("demuxing", "fill_jpeg_stream_info");
+    filled_stream = fill_jpeg_stream_info(fmt_ctx);
   }
   if (filled_stream < 0 && vorbis_probe_skip_enabled()) {
     TRACE_EVENT("demuxing", "fill_vorbis_stream_info");
