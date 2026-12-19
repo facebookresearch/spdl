@@ -245,7 +245,8 @@ VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
 template <MediaType media>
 CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     PacketsPtr<media> packets,
-    int num_frames)
+    int num_frames,
+    std::shared_ptr<CPUStorage> storage)
   requires VideoMedia<media>
 {
   // Each packet of the window carries one frame.
@@ -253,7 +254,7 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
   if (num_frames > 0) {
     capacity = (std::min)(capacity, static_cast<size_t>(num_frames));
   }
-  VideoBufferWriter writer{capacity};
+  VideoBufferWriter writer{capacity, std::move(storage)};
   // With decoder threads, the conversions run on a thread of their own, so
   // that converting a frame does not delay feeding the decoder.
   if (auto converter = filter_desc_
@@ -277,7 +278,8 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
 template <MediaType media>
 CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     PacketsPtr<media> packets,
-    int num_frames)
+    int num_frames,
+    std::shared_ptr<CPUStorage> storage)
   requires AudioMedia<media>
 {
   const auto& pkts = detail::get_packets(packets->pkts);
@@ -285,7 +287,8 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
   for (const auto* packet : pkts) {
     duration += (std::max)(packet->duration, int64_t{0});
   }
-  AudioBufferWriter writer{duration, from_av(codec_ctx_->pkt_timebase)};
+  AudioBufferWriter writer{
+      duration, from_av(codec_ctx_->pkt_timebase), std::move(storage)};
   int num_written = 0;
   for (auto&& frame :
        detail::decode_packets(codec_ctx_, pkts, filter_graph_, true)) {

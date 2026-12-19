@@ -12,8 +12,25 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 
 namespace spdl::core {
+/// The error of a storage that is smaller than the buffer written into it.
+///
+/// It is a `std::invalid_argument`, so the Python binding raises it as
+/// `ValueError`.
+class StorageTooSmallError : public std::invalid_argument {
+ public:
+  /// @param needed The bytes of the buffer.
+  /// @param available The bytes of the storage.
+  StorageTooSmallError(size_t needed, size_t available);
+
+  /// The bytes of the buffer.
+  size_t needed;
+  /// The bytes of the storage.
+  size_t available;
+};
+
 /// Abstract base class for memory storage.
 struct Storage {
   /// Get pointer to the stored data.
@@ -90,6 +107,14 @@ class CPUStorage : public Storage {
 
   /// Destructor.
   ~CPUStorage() override;
+
+ protected:
+  /// Construct CPU storage on memory that it does not own and does not free.
+  /// The subclass keeps the memory valid while the storage exists.
+  ///
+  /// @param data Pointer to the memory.
+  /// @param size Size of the memory in bytes.
+  CPUStorage(void* data, size_t size) noexcept;
 };
 
 } // namespace spdl::core
