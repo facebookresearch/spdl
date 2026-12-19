@@ -18,6 +18,7 @@
 #include <cassert>
 #include <cstring>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace spdl::core::detail {
@@ -109,6 +110,24 @@ AVIOContextPtr get_io_ctx(
 // AVFormatContext (decode)
 ////////////////////////////////////////////////////////////////////////////////
 namespace {
+// `av_find_input_format` compares the name with the names of all the
+// demuxers. A thread usually opens the same format again, so the last
+// result of each thread is kept. The demuxers do not change while the
+// process runs.
+AVFORMAT_CONST AVInputFormat* find_input_format(const std::string& name) {
+  thread_local std::string last_name;
+  thread_local AVFORMAT_CONST AVInputFormat* last = nullptr;
+  if (last && name == last_name) {
+    return last;
+  }
+  auto* fmt = av_find_input_format(name.c_str());
+  if (fmt) {
+    last_name = name;
+    last = fmt;
+  }
+  return fmt;
+}
+
 AVFormatInputContextPtr get_input_format_ctx(
     const char* src,
     const std::optional<std::string>& format,
@@ -119,7 +138,7 @@ AVFormatInputContextPtr get_input_format_ctx(
   auto in_fmt = [&format]() {
     AVFORMAT_CONST AVInputFormat* fmt = nullptr;
     if (format) {
-      fmt = av_find_input_format(format->c_str());
+      fmt = find_input_format(*format);
       if (!fmt) [[unlikely]] {
         SPDL_FAIL(
             detail::format("Unsupported device/format: {}", format.value()));
@@ -175,6 +194,22 @@ AVFormatInputContextPtr get_input_format_ctx(
 // AVCodecContext
 //////////////////////////////////////////////////////////////////////////////
 namespace {
+// `avcodec_find_decoder` looks at all the codecs. The last result of each
+// thread is kept, as for `find_input_format`.
+const AVCodec* find_decoder(enum AVCodecID codec_id) {
+  thread_local enum AVCodecID last_id = AV_CODEC_ID_NONE;
+  thread_local const AVCodec* last = nullptr;
+  if (last && codec_id == last_id) {
+    return last;
+  }
+  const AVCodec* codec = avcodec_find_decoder(codec_id);
+  if (codec) {
+    last_id = codec_id;
+    last = codec;
+  }
+  return codec;
+}
+
 AVCodecContextPtr alloc_codec_context(
     enum AVCodecID codec_id,
     const std::optional<std::string>& decoder_name) {
@@ -189,7 +224,7 @@ AVCodecContextPtr alloc_codec_context(
       return c;
     } else {
       TRACE_EVENT("decoding", "avcodec_parameters_to_context");
-      auto c = avcodec_find_decoder(codec_id);
+      auto c = find_decoder(codec_id);
       if (!c) {
         SPDL_FAIL(
             detail::format(
