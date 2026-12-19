@@ -53,10 +53,17 @@ class TestPinMemory(unittest.TestCase):
         sample = get_sample(cmd)
 
         packets = spdl.io.demux_image(sample.path)
-        frames = spdl.io.decode_packets(packets)
+        frames = spdl.io.decode_packets(packets.clone())
         storage = spdl.io.cpu_storage(1, pin_memory=False)
+        # The conversion consumes the frames, so convert a second decoding.
+        ref = spdl.io.convert_frames(spdl.io.decode_packets(packets.clone()))
+        needed = spdl.io.to_numpy(ref).nbytes
 
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(
+            ValueError,
+            f"^storage is too small: the output needs {needed} bytes, "
+            "but storage has 1 bytes$",
+        ):
             spdl.io.convert_frames(frames, storage=storage)
 
     @parameterized.expand(
@@ -93,5 +100,9 @@ class TestPinMemory(unittest.TestCase):
         """convert_array fails if storage is small."""
         vals = np.arange(0, 10, dtype=np.int64)
         storage = spdl.io.cpu_storage(vals.nbytes // 2, pin_memory=True)
-        with self.assertRaises(RuntimeError):
+        with self.assertRaisesRegex(
+            ValueError,
+            "^storage is too small: the output needs 80 bytes, "
+            "but storage has 40 bytes$",
+        ):
             spdl.io.convert_array(vals, storage=storage)

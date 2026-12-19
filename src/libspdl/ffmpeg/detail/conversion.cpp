@@ -434,8 +434,13 @@ std::vector<std::pair<std::string, std::string>> get_tags(
 }
 } // namespace
 
-VideoBufferWriter::VideoBufferWriter(size_t capacity)
-    : capacity_((std::max)(capacity, size_t{1})) {}
+VideoBufferWriter::VideoBufferWriter(
+    size_t capacity,
+    std::shared_ptr<CPUStorage> storage,
+    bool grow)
+    : capacity_((std::max)(capacity, size_t{1})),
+      storage_(std::move(storage)),
+      grow_(grow) {}
 
 void VideoBufferWriter::init(
     int format,
@@ -449,15 +454,22 @@ void VideoBufferWriter::init(
       static_cast<AVPixelFormat>(format),
       static_cast<size_t>(width),
       static_cast<size_t>(height));
+  frame_bytes_ = layout.bytes();
+  pts_.reserve(capacity_);
+  // The frames that the storage holds. Without `grow_`, the frames after them
+  // are only counted (see `next`), even with a storage smaller than one frame.
+  const size_t in_storage = storage_ ? storage_->size / frame_bytes_ : 0;
+  if (in_storage || (storage_ && !grow_)) {
+    capacity_ = in_storage;
+  }
   std::vector<size_t> shape{1, capacity_};
   shape.insert(shape.end(), layout.shape.begin(), layout.shape.end());
-  buf_ = cpu_buffer(shape, ElemClass::UInt, layout.depth);
-  frame_bytes_ = layout.bytes();
+  buf_ = cpu_buffer(
+      shape, ElemClass::UInt, layout.depth, in_storage ? storage_ : nullptr);
   align_ = layout.depth;
   format_ = format;
   width_ = width;
   height_ = height;
-  pts_.reserve(capacity_);
   tags_ = get_tags(metadata);
 }
 
@@ -479,11 +491,14 @@ void VideoBufferWriter::check(int format, int width, int height) const {
   }
 }
 
-void VideoBufferWriter::resize(size_t capacity) {
+void VideoBufferWriter::resize(
+    size_t capacity,
+    std::shared_ptr<CPUStorage> storage) {
   capacity_ = capacity;
   auto shape = buf_->shape;
   shape[1] = capacity_;
-  auto buf = cpu_buffer(shape, buf_->elem_class, buf_->depth);
+  auto buf =
+      cpu_buffer(shape, buf_->elem_class, buf_->depth, std::move(storage));
   std::memcpy(buf->data(), buf_->data(), num_frames_ * frame_bytes_);
   buf_ = std::move(buf);
 }
@@ -501,6 +516,12 @@ uint8_t* VideoBufferWriter::next(
     check(format, width, height);
   }
   if (num_frames_ == capacity_) {
+    if (storage_ && !grow_) {
+      // The frame does not fit in the storage: count it, so that `finish`
+      // reports the size of the whole output, and write nothing.
+      ++num_overflow_;
+      return nullptr;
+    }
     resize(2 * capacity_);
   }
   pts_.push_back(pts);
@@ -517,7 +538,9 @@ void VideoBufferWriter::write(const AVFrame* frame) {
       frame->pts,
       frame->metadata,
       align);
-  copy_frame(frame, dst, get_frame_layout(frame));
+  if (dst) {
+    copy_frame(frame, dst, get_frame_layout(frame));
+  }
 }
 
 size_t VideoBufferWriter::num_frames() const {
@@ -532,6 +555,9 @@ void VideoBufferWriter::move_tail(size_t n, VideoBufferWriter& other) {
   for (size_t k = n; k < num_frames_; ++k) {
     int align = 1;
     auto* dst = other.next(format_, width_, height_, pts_[k], nullptr, align);
+    if (!dst) {
+      continue;
+    }
     std::memcpy(
         dst,
         static_cast<const uint8_t*>(buf_->data()) + k * frame_bytes_,
@@ -543,12 +569,22 @@ void VideoBufferWriter::move_tail(size_t n, VideoBufferWriter& other) {
 }
 
 CPUBufferPtr VideoBufferWriter::finish(Rational time_base) {
+  if (num_overflow_) {
+    throw StorageTooSmallError(
+        (num_frames_ + num_overflow_) * frame_bytes_, storage_->size);
+  }
   if (!num_frames_) {
     SPDL_FAIL("No frame to convert to buffer.");
   }
-  // Fewer frames than expected (e.g. a filter that drops frames): do not keep
-  // the unused memory.
-  if (2 * num_frames_ <= capacity_) {
+  if (storage_) {
+    // With `grow_`, the frames did not fit in the storage while they were
+    // written (e.g. a chunk with extra frames, which `move_tail` moved out).
+    if (buf_->storage != storage_) {
+      resize(num_frames_, storage_);
+    }
+  } else if (2 * num_frames_ <= capacity_) {
+    // Fewer frames than expected (e.g. a filter that drops frames): do not
+    // keep the unused memory.
     resize(num_frames_);
   }
   auto ret = std::move(buf_);
@@ -585,8 +621,13 @@ ElemClass get_elem_class(AVSampleFormat format) {
 }
 } // namespace
 
-AudioBufferWriter::AudioBufferWriter(int64_t duration, Rational time_base)
-    : duration_(duration), time_base_(time_base) {}
+AudioBufferWriter::AudioBufferWriter(
+    int64_t duration,
+    Rational time_base,
+    std::shared_ptr<CPUStorage> storage)
+    : duration_(duration),
+      time_base_(time_base),
+      storage_(std::move(storage)) {}
 
 void AudioBufferWriter::init(const AVFrame* frame) {
   const auto format = static_cast<AVSampleFormat>(frame->format);
@@ -633,10 +674,13 @@ void AudioBufferWriter::check(const AVFrame* frame) const {
   }
 }
 
-void AudioBufferWriter::resize(size_t capacity) {
+void AudioBufferWriter::resize(
+    size_t capacity,
+    std::shared_ptr<CPUStorage> storage) {
   auto shape = buf_->shape;
   shape[planar_ ? 2 : 1] = capacity;
-  auto buf = cpu_buffer(shape, buf_->elem_class, buf_->depth);
+  auto buf =
+      cpu_buffer(shape, buf_->elem_class, buf_->depth, std::move(storage));
   const auto* src = static_cast<const uint8_t*>(buf_->data());
   auto* dst = static_cast<uint8_t*>(buf->data());
   if (planar_) {
@@ -686,10 +730,12 @@ CPUBufferPtr AudioBufferWriter::finish(Rational time_base) {
   if (!num_samples_) {
     SPDL_FAIL("No frame to convert to buffer.");
   }
-  // Fewer samples than expected (e.g. a filter that trims them): do not keep
-  // much unused memory. Otherwise, move the channels of a planar buffer next
-  // to each other.
-  if (2 * num_samples_ <= capacity_) {
+  // With a storage, copy the samples into it, packed. Fewer samples than
+  // expected (e.g. a filter that trims them): do not keep much unused memory.
+  // Otherwise, move the channels of a planar buffer next to each other.
+  if (storage_) {
+    resize(num_samples_, storage_);
+  } else if (2 * num_samples_ <= capacity_) {
     resize(num_samples_);
   } else if (planar_ && num_samples_ < capacity_) {
     auto* data = static_cast<uint8_t*>(buf_->data());
@@ -749,8 +795,13 @@ AVBufferRef* create_reference_buffer(uint8_t* data, int size) {
 ////////////////////////////////////////////////////////////////////////////////
 // VideoSlotWriter
 ////////////////////////////////////////////////////////////////////////////////
-VideoSlotWriter::VideoSlotWriter(size_t num_frames)
-    : num_frames_(num_frames), pts_(num_frames), written_(num_frames) {
+VideoSlotWriter::VideoSlotWriter(
+    size_t num_frames,
+    std::shared_ptr<CPUStorage> storage)
+    : num_frames_(num_frames),
+      storage_(std::move(storage)),
+      pts_(num_frames),
+      written_(num_frames) {
   if (!num_frames) {
     SPDL_FAIL("No frame to convert to buffer.");
   }
@@ -778,7 +829,7 @@ uint8_t* VideoSlotWriter::slot(
         static_cast<size_t>(height));
     std::vector<size_t> shape{num_frames_};
     shape.insert(shape.end(), layout.shape.begin(), layout.shape.end());
-    buf_ = cpu_buffer(shape, ElemClass::UInt, layout.depth);
+    buf_ = cpu_buffer(shape, ElemClass::UInt, layout.depth, storage_);
     frame_bytes_ = layout.bytes();
     align_ = layout.depth;
     format_ = format;

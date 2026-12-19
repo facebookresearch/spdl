@@ -123,10 +123,14 @@ class Decoder {
   ///
   /// @param packets Packets to decode.
   /// @param num_frames Maximum number of frames to decode. -1 for all.
+  /// @param storage Optional storage of the buffer, as `convert_frames`
+  /// takes. The frames are written into it, and a frame that does not fit
+  /// raises an error.
   /// @return The buffer of the frames, with their metadata.
   CPUBufferPtr decode_packets_to_buffer(
       PacketsPtr<media> packets,
-      int num_frames = -1)
+      int num_frames = -1,
+      std::shared_ptr<CPUStorage> storage = nullptr)
     requires TemporalMedia<media>;
 
   ////////////////////////////////////////////////////////////////////////////
@@ -204,13 +208,15 @@ VideoFramesPtr decode_frames_at(
 /// (or no filter), each selected frame is written into its place in the
 /// buffer as it is decoded (with swscale straight into the buffer, see
 /// `DirectConverter`), and a repeated frame is copied there; the frames are
-/// not kept. Other filters take `decode_frames_at`.
+/// not kept. Other filters take `decode_frames_at`. `storage` is the optional
+/// storage of the buffer, as `convert_frames` takes.
 CPUBufferPtr decode_frames_at_to_buffer(
     const VideoPacketsPtr& packets,
     const std::vector<size_t>& indices,
     const std::optional<DecodeConfig>& cfg,
     const std::optional<std::string>& filter_desc,
     bool h264_idr_split,
-    bool selected);
+    bool selected,
+    std::shared_ptr<CPUStorage> storage = nullptr);
 
 } // namespace spdl::core

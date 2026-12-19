@@ -60,10 +60,12 @@ def _load_packets(
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig | None" = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CPUBuffer | CUDABuffer":
+    storage_ = _core._resolve_storage(storage)
     if isinstance(packets, (_libspdl.AudioPackets, _libspdl.VideoPackets)):
         cpu_buffer = _core._decode_packets_to_buffer(
-            packets, decode_config, filter_desc
+            packets, decode_config, filter_desc, storage_
         )
     else:
         frames = _core.decode_packets(
@@ -71,7 +73,7 @@ def _load_packets(
             decode_config=decode_config,
             filter_desc=filter_desc,
         )
-        cpu_buffer = _core.convert_frames(frames)
+        cpu_buffer = _core.convert_frames(frames, storage=storage_)
     if device_config is not None:
         return _core.transfer_buffer(cpu_buffer, device_config=device_config)
     return cpu_buffer
@@ -79,7 +81,7 @@ def _load_packets(
 
 @overload
 def load_audio(
-    src: str | bytes,
+    src: "SourceType",
     timestamp: TimeWindow | None = None,
     *,
     demux_config: "DemuxConfig | None" = None,
@@ -87,12 +89,13 @@ def load_audio(
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: None = None,
     name: str | None = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CPUBuffer": ...
 
 
 @overload
 def load_audio(
-    src: str | bytes,
+    src: "SourceType",
     timestamp: TimeWindow | None = None,
     *,
     demux_config: "DemuxConfig | None" = None,
@@ -100,12 +103,13 @@ def load_audio(
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig",
     name: str | None = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CUDABuffer": ...
 
 
-@_fuse.fuse(cache=True, sources=("src",))
+@_fuse.fuse(cache=True, sources=("src", "storage"))
 def load_audio(
-    src: str | bytes,
+    src: "SourceType",
     timestamp: TimeWindow | None = None,
     *,
     demux_config: "DemuxConfig | None" = None,
@@ -113,6 +117,7 @@ def load_audio(
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig | None" = None,
     name: str | None = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CPUBuffer | CUDABuffer":
     """Load audio from source into buffer.
 
@@ -131,6 +136,9 @@ def load_audio(
        the function runs again without fusion to raise the error, so the
        source is decoded twice.
 
+    .. versionadded:: 0.10.0
+       The ``storage`` argument.
+
     Args:
         src, timestamp, demux_config: See :py:func:`~spdl.io.demux_audio`.
         decode_config, filter_desc: See :py:func:`~spdl.io.decode_packets`.
@@ -138,6 +146,15 @@ def load_audio(
             Providing this argument will move the buffer to CUDA device.
         name: Optional custom name for the source. Used in error messages to
             provide better context when demuxing fails.
+        storage: *Optional:* The memory of the buffer: a storage object or a
+            writable, C-contiguous ``memoryview``, as
+            :py:func:`~spdl.io.convert_frames` takes. The buffer starts at
+            the first byte of the storage. If the storage is larger than the
+            buffer, the buffer views only the bytes that it uses, and the
+            other bytes of the storage do not change. A storage that is
+            smaller than the buffer raises ``ValueError``. With
+            ``device_config``, the buffer is written into the storage, then
+            transferred.
 
     Returns:
         Buffer object.
@@ -157,12 +174,13 @@ def load_audio(
         decode_config=decode_config,
         filter_desc=filter_desc,
         device_config=device_config,
+        storage=storage,
     )
 
 
 @overload
 def load_video(
-    src: str | bytes,
+    src: "SourceType",
     timestamp: TimeWindow | None = None,
     *,
     demux_config: "DemuxConfig | None" = None,
@@ -170,12 +188,13 @@ def load_video(
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: None = None,
     name: str | None = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CPUBuffer": ...
 
 
 @overload
 def load_video(
-    src: str | bytes,
+    src: "SourceType",
     timestamp: TimeWindow | None = None,
     *,
     demux_config: "DemuxConfig | None" = None,
@@ -183,12 +202,13 @@ def load_video(
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig",
     name: str | None = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CUDABuffer": ...
 
 
-@_fuse.fuse(cache=True, sources=("src",))
+@_fuse.fuse(cache=True, sources=("src", "storage"))
 def load_video(
-    src: str | bytes,
+    src: "SourceType",
     timestamp: TimeWindow | None = None,
     *,
     demux_config: "DemuxConfig | None" = None,
@@ -196,6 +216,7 @@ def load_video(
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig | None" = None,
     name: str | None = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CPUBuffer | CUDABuffer":
     """Load video from source into buffer.
 
@@ -220,6 +241,9 @@ def load_video(
        the function runs again without fusion to raise the error, so the
        source is decoded twice.
 
+    .. versionadded:: 0.10.0
+       The ``storage`` argument.
+
     Args:
         src, timestamp, demux_config: See :py:func:`~spdl.io.demux_video`.
         decode_config, filter_desc: See :py:func:`~spdl.io.decode_packets`.
@@ -227,6 +251,15 @@ def load_video(
             Providing this argument will move the buffer to CUDA device.
         name: Optional custom name for the source. Used in error messages to
             provide better context when demuxing fails.
+        storage: *Optional:* The memory of the buffer: a storage object or a
+            writable, C-contiguous ``memoryview``, as
+            :py:func:`~spdl.io.convert_frames` takes. The buffer starts at
+            the first byte of the storage. If the storage is larger than the
+            buffer, the buffer views only the bytes that it uses, and the
+            other bytes of the storage do not change. A storage that is
+            smaller than the buffer raises ``ValueError``. With
+            ``device_config``, the buffer is written into the storage, then
+            transferred.
 
     Returns:
         Buffer object.
@@ -258,42 +291,46 @@ def load_video(
         decode_config=decode_config,
         filter_desc=filter_desc,
         device_config=device_config,
+        storage=storage,
     )
 
 
 @overload
 def load_image(
-    src: str | bytes,
+    src: "SourceType",
     *,
     demux_config: "DemuxConfig | None" = None,
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: None = None,
     name: str | None = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CPUBuffer": ...
 
 
 @overload
 def load_image(
-    src: str | bytes,
+    src: "SourceType",
     *,
     demux_config: "DemuxConfig | None" = None,
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig",
     name: str | None = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CUDABuffer": ...
 
 
-@_fuse.fuse(cache=True, sources=("src",))
+@_fuse.fuse(cache=True, sources=("src", "storage"))
 def load_image(
-    src: str | bytes,
+    src: "SourceType",
     *,
     demux_config: "DemuxConfig | None" = None,
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig | None" = None,
     name: str | None = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CPUBuffer | CUDABuffer":
     """Load image from source into buffer.
 
@@ -312,6 +349,9 @@ def load_image(
        the function runs again without fusion to raise the error, so the
        source is decoded twice.
 
+    .. versionadded:: 0.10.0
+       The ``storage`` argument.
+
     Args:
         src, demux_config: See :py:func:`~spdl.io.demux_video`.
         decode_config, filter_desc: See :py:func:`~spdl.io.decode_packets`.
@@ -319,6 +359,15 @@ def load_image(
             Providing this argument will move the buffer to CUDA device.
         name: Optional custom name for the source. Used in error messages to
             provide better context when demuxing fails.
+        storage: *Optional:* The memory of the buffer: a storage object or a
+            writable, C-contiguous ``memoryview``, as
+            :py:func:`~spdl.io.convert_frames` takes. The buffer starts at
+            the first byte of the storage. If the storage is larger than the
+            buffer, the buffer views only the bytes that it uses, and the
+            other bytes of the storage do not change. A storage that is
+            smaller than the buffer raises ``ValueError``. With
+            ``device_config``, the buffer is written into the storage, then
+            transferred.
 
     Returns:
         Buffer object.
@@ -336,6 +385,7 @@ def load_image(
         decode_config=decode_config,
         filter_desc=filter_desc,
         device_config=device_config,
+        storage=storage,
     )
 
 
@@ -344,7 +394,30 @@ def load_image(
 ################################################################################
 
 
-def _get_err_msg(src: str | Path | bytes, err: Exception) -> str:
+# The bytes per pixel of the buffer of each pixel format (see `convert_frames`).
+_BYTES_PER_PIXEL: dict[str, float] = {
+    "rgb24": 3,
+    "rgba": 4,
+    "gray": 1,
+    "gray16le": 2,
+    "gray16be": 2,
+    "yuv444p": 3,
+    "yuv420p": 1.5,
+    "nv12": 1.5,
+    "yuv422p": 2,
+}
+
+
+def _frame_bytes(
+    width: int | None, height: int | None, pix_fmt: str | None
+) -> int | None:
+    """The bytes of a frame of the buffer, if the arguments give them."""
+    if width is None or height is None or pix_fmt not in _BYTES_PER_PIXEL:
+        return None
+    return int(width * height * _BYTES_PER_PIXEL[pix_fmt])
+
+
+def _get_err_msg(src: "SourceType", err: Exception) -> str:
     match type(src):
         case builtins.bytes:
             src_ = f"bytes object at {id(src)}"
@@ -354,7 +427,7 @@ def _get_err_msg(src: str | Path | bytes, err: Exception) -> str:
 
 
 def _decode(
-    src: str | Path | bytes,
+    src: "SourceType",
     demux_config: "DemuxConfig | None",
     decode_config: "DecodeConfig | None",
     filter_desc: str | None,
@@ -367,7 +440,7 @@ def _decode(
 
 @overload
 def load_image_batch(
-    srcs: Sequence[str | Path | bytes],
+    srcs: Sequence["SourceType"],
     *,
     width: int | None,
     height: int | None,
@@ -376,14 +449,14 @@ def load_image_batch(
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: None = None,
-    storage: "CPUStorage | None" = None,
+    storage: "CPUStorage | memoryview | None" = None,
     strict: bool = True,
 ) -> "CPUBuffer": ...
 
 
 @overload
 def load_image_batch(
-    srcs: Sequence[str | Path | bytes],
+    srcs: Sequence["SourceType"],
     *,
     width: int | None,
     height: int | None,
@@ -392,14 +465,14 @@ def load_image_batch(
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig",
-    storage: "CPUStorage | None" = None,
+    storage: "CPUStorage | memoryview | None" = None,
     strict: bool = True,
 ) -> "CUDABuffer": ...
 
 
-@_fuse.fuse(cache=True, sources=("srcs",))
+@_fuse.fuse(cache=True, sources=("srcs", "storage"))
 def load_image_batch(
-    srcs: Sequence[str | Path | bytes],
+    srcs: Sequence["SourceType"],
     *,
     width: int | None,
     height: int | None,
@@ -408,7 +481,7 @@ def load_image_batch(
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
     device_config: "CUDAConfig | None" = None,
-    storage: "CPUStorage | None" = None,
+    storage: "CPUStorage | memoryview | None" = None,
     strict: bool = True,
 ) -> "CPUBuffer | CUDABuffer":
     """Batch load images.
@@ -429,6 +502,11 @@ def load_image_batch(
        source is decoded twice.
        With ``strict=False``, the images are decoded without fusion, so that
        the images that fail to decode can be skipped.
+
+       A ``storage`` that is too small raises ``ValueError`` (was
+       ``RuntimeError``).
+
+       ``storage`` also takes a writable ``memoryview``.
 
     Args:
         srcs: List of source identifiers.
@@ -459,8 +537,13 @@ def load_image_batch(
             the CUDA device.
 
         storage:
-            *Optional:* The storage object passed to
-            :py:func:`~spdl.io.convert_frames`.
+            *Optional:* The memory of the buffer: a storage object or a
+            writable, C-contiguous ``memoryview``, as
+            :py:func:`~spdl.io.convert_frames` takes. The buffer starts at
+            the first byte of the storage. If the storage is larger than the
+            buffer, the buffer views only the bytes that it uses, and the
+            other bytes of the storage do not change. A storage that is
+            smaller than the buffer raises ``ValueError``.
 
         strict:
             *Optional:* If True, raise an error if any of the images failed to load.
@@ -489,12 +572,18 @@ def load_image_batch(
     if not srcs:
         raise ValueError("`srcs` must not be empty.")
 
-    if filter_desc == _FILTER_DESC_DEFAULT:
+    sized = filter_desc == _FILTER_DESC_DEFAULT
+    if sized:
         filter_desc = _preprocessing.get_video_filter_desc(
             scale_width=width,
             scale_height=height,
             pix_fmt=pix_fmt,
         )
+
+    storage = _core._resolve_storage(storage)
+    # The default filter gives the size of the buffer.
+    if sized and (frame_bytes := _frame_bytes(width, height, pix_fmt)) is not None:
+        _core._check_storage_size(storage, len(srcs) * frame_bytes)
 
     traced = _fuse._is_traced(srcs)
     if traced and not strict:
@@ -687,7 +776,7 @@ def _streaming_load(
     demux_config: "DemuxConfig | None",
     decode_config: "DecodeConfig | None",
     filter_desc: str | None,
-    storage: "CPUStorage | None",
+    storage: "CPUStorage | memoryview | None",
     name: str | None,
 ) -> "Iterator[CPUBuffer]":
     return loader(
@@ -700,7 +789,7 @@ def _streaming_load(
             if filter_desc is None
             else _core._resolve_filter_body(filter_desc, media)
         ),
-        storage=storage,
+        storage=_core._resolve_storage(storage),
         name=name,
     )
 
@@ -712,7 +801,7 @@ def streaming_load_video(
     demux_config: "DemuxConfig | None" = None,
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
-    storage: "CPUStorage | None" = None,
+    storage: "CPUStorage | memoryview | None" = None,
     name: str | None = None,
 ) -> "Iterator[CPUBuffer]":
     """Load video chunk by chunk.
@@ -740,8 +829,13 @@ def streaming_load_video(
             :py:class:`Decoder`.
         filter_desc: *Optional:* Filter description passed to
             :py:class:`Decoder`. See :py:func:`load_video`.
-        storage: *Optional:* Storage for the buffers, passed to
-            :py:func:`convert_frames`.
+        storage: *Optional:* The memory of the buffers (a storage object or
+            a writable ``memoryview``), as :py:func:`convert_frames` takes.
+            Every buffer starts at the first byte of the storage, and is valid
+            until the next chunk. If the storage is larger than a buffer, the
+            buffer views only the bytes that it uses, and the other bytes of
+            the storage do not change. A storage that is smaller than a chunk
+            raises ``ValueError``.
         name: *Optional:* Override the source name used in error messages.
 
     Returns:
@@ -776,7 +870,7 @@ def streaming_load_audio(
     demux_config: "DemuxConfig | None" = None,
     decode_config: "DecodeConfig | None" = None,
     filter_desc: str | None = _FILTER_DESC_DEFAULT,
-    storage: "CPUStorage | None" = None,
+    storage: "CPUStorage | memoryview | None" = None,
     name: str | None = None,
 ) -> "Iterator[CPUBuffer]":
     """Load audio chunk by chunk.
@@ -799,8 +893,13 @@ def streaming_load_audio(
             :py:class:`Decoder`.
         filter_desc: *Optional:* Filter description passed to
             :py:class:`Decoder`. See :py:func:`load_audio`.
-        storage: *Optional:* Storage for the buffers, passed to
-            :py:func:`convert_frames`.
+        storage: *Optional:* The memory of the buffers (a storage object or
+            a writable ``memoryview``), as :py:func:`convert_frames` takes.
+            Every buffer starts at the first byte of the storage, and is valid
+            until the next chunk. If the storage is larger than a buffer, the
+            buffer views only the bytes that it uses, and the other bytes of
+            the storage do not change. A storage that is smaller than a chunk
+            raises ``ValueError``.
         name: *Optional:* Override the source name used in error messages.
 
     Returns:

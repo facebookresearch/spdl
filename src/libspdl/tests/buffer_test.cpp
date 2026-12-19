@@ -81,12 +81,16 @@ TEST(CPUBufferTest, ProvidedStorageOfExactSizeIsAccepted) {
 TEST(CPUBufferTest, ProvidedStorageSmallerThanRequestedThrows) {
   auto storage = std::make_shared<CPUStorage>(15);
 
-  EXPECT_THROW(
-      {
-        auto buffer =
-            cpu_buffer({4, 4}, ElemClass::UInt, sizeof(uint8_t), storage);
-      },
-      std::runtime_error);
+  try {
+    auto buffer = cpu_buffer({4, 4}, ElemClass::UInt, sizeof(uint8_t), storage);
+    FAIL() << "Expected StorageTooSmallError.";
+  } catch (const StorageTooSmallError& e) {
+    EXPECT_EQ(e.needed, size_t{16});
+    EXPECT_EQ(e.available, size_t{15});
+    EXPECT_STREQ(
+        e.what(),
+        "storage is too small: the output needs 16 bytes, but storage has 15 bytes");
+  }
 }
 
 TEST(CPUBufferTest, ProvidedStorageTooSmallForDepthThrows) {
@@ -97,7 +101,7 @@ TEST(CPUBufferTest, ProvidedStorageTooSmallForDepthThrows) {
         auto buffer =
             cpu_buffer({4, 4}, ElemClass::Float, sizeof(float), storage);
       },
-      std::runtime_error);
+      StorageTooSmallError);
 }
 
 } // namespace
