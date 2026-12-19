@@ -4,9 +4,13 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
+import importlib
+import io
 import unittest
 from random import randbytes
+from typing import Any
 
+import numpy as np
 import spdl.io
 import spdl.io.utils
 import torch
@@ -18,6 +22,23 @@ DEFAULT_CUDA = 0
 
 if not spdl.io.utils.built_with_nvjpeg():
     raise unittest.SkipTest("SPDL is not compiled with NVJPEG support")
+
+
+def _import_pil_image() -> Any:
+    """Import `PIL.Image`. Skip the test if Pillow is not installed, because
+    Pillow is an optional test dependency."""
+    try:
+        return importlib.import_module("PIL.Image")
+    except ImportError:
+        raise unittest.SkipTest("Pillow is not installed.") from None
+
+
+def _encode_progressive_jpeg(array: np.ndarray) -> bytes:
+    """Encode the image as a progressive JPEG."""
+    pil_image = _import_pil_image()
+    buffer = io.BytesIO()
+    pil_image.fromarray(array).save(buffer, format="JPEG", progressive=True)
+    return buffer.getvalue()
 
 
 class TestNvjpegDecode(unittest.TestCase):
@@ -212,3 +233,45 @@ class TestNvjpegDecode(unittest.TestCase):
                 [b"invalid JPEG data"],
                 device_config=spdl.io.cuda_config(device_index=DEFAULT_CUDA),
             )
+
+    def test_batch_is_correct_when_stream_is_busy(self) -> None:
+        """When the stream has pending work, `nvjpegDecode` returns before the
+        image is decoded. The batch must still give the same images as
+        single-image decoding."""
+        data = [
+            _encode_progressive_jpeg(
+                np.random.default_rng(seed)
+                .integers(0, 256, (150, 200, 3))
+                .astype(np.uint8)
+            )
+            for seed in range(8)
+        ]
+        reference = torch.stack(
+            [
+                spdl.io.to_torch(
+                    spdl.io.decode_image_nvjpeg(
+                        d,
+                        device_config=spdl.io.cuda_config(device_index=DEFAULT_CUDA),
+                        scale_width=100,
+                        scale_height=75,
+                    )
+                )
+                for d in data
+            ]
+        )
+        stream = torch.cuda.Stream(device=DEFAULT_CUDA)
+        device_config = spdl.io.cuda_config(
+            device_index=DEFAULT_CUDA, stream=stream.cuda_stream
+        )
+
+        for _ in range(5):
+            with torch.cuda.stream(stream):
+                # Keep the stream busy, so that the decoding work waits.
+                torch.cuda._sleep(20_000_000)
+            batch = spdl.io.decode_image_nvjpeg(
+                data,
+                device_config=device_config,
+                scale_width=100,
+                scale_height=75,
+            )
+            torch.testing.assert_close(spdl.io.to_torch(batch), reference)
