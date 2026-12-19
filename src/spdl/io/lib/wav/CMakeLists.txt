@@ -11,7 +11,7 @@ message(STATUS "########################################")
 set(name _wav)
 message(STATUS "Building ${name}")
 
-set(srcs register.cpp wav_utils.cpp)
+set(srcs register.cpp sample_conversion.cpp wav_utils.cpp)
 set(nb_options
   STABLE_ABI
   NB_STATIC
