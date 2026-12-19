@@ -43,6 +43,27 @@ def _is_tpad_available() -> bool:
     return "tpad" in get_ffmpeg_filters()
 
 
+def _get_channel_layout(num_channels: int) -> str:
+    match num_channels:
+        case 1:
+            return "mono"
+        case 2:
+            return "stereo"
+        case _:
+            return f"{num_channels}c"
+
+
+def _get_channel_filter(num_channels: int, sample_fmt: str | None) -> str:
+    layout = _get_channel_layout(num_channels)
+    if sample_fmt is None:
+        return f"aformat=channel_layouts={layout}"
+    if sample_fmt in ("flt", "fltp", "dbl", "dblp"):
+        return f"aformat=sample_fmts={sample_fmt}:channel_layouts={layout}"
+    # Normalize the downmix gain for integer output, as ``ffmpeg -ac`` does.
+    fmt = f"aformat=sample_fmts=fltp:channel_layouts={layout}"
+    return f"aresample=rematrix_maxval=1,{fmt}"
+
+
 def get_audio_filter_desc(
     *,
     sample_rate: int | None = None,
@@ -60,6 +81,8 @@ def get_audio_filter_desc(
 
         num_channels (int):
             *Optional:* Change the number of channels.
+            ``1`` and ``2`` use the standard ``mono`` and ``stereo`` layouts.
+            The conversion uses the same downmix and upmix as ``ffmpeg -ac``.
 
         sample_fmt (str):
             *Optional:* Change the format of sample.
@@ -89,10 +112,22 @@ def get_audio_filter_desc(
     See Also:
         - :doc:`../io/filtering` - Complete guide to FFmpeg filters
         - :doc:`../io/basic` - Using filters with high-level loading functions
+
+    .. versionchanged:: 0.10.0
+       With a floating-point ``sample_fmt``, the channel conversion uses the
+       standard FFmpeg gain, the same as ``ffmpeg -ac 1 -f f32le``
+       (``0.7071`` per channel for stereo to mono). With an integer
+       ``sample_fmt``, it uses the normalized gain, the same as
+       ``ffmpeg -ac 1 -sample_fmt s16`` (``0.5`` per channel for stereo to
+       mono), to prevent clipping. Before, the gain depended on the sample
+       format of the source. The resampling and the other filters run in
+       floating point, and the output is converted to ``sample_fmt`` once,
+       at the end. The output layout of 1 and 2 channels is now ``mono``
+       and ``stereo``.
     """
     parts = []
     if num_channels is not None:
-        parts.append(f"aformat=channel_layouts={num_channels}c")
+        parts.append(_get_channel_filter(num_channels, sample_fmt))
     if sample_rate is not None:
         parts.append(f"aresample={sample_rate}")
 
