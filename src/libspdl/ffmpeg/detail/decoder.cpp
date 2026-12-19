@@ -260,9 +260,10 @@ FramesPtr<media> DecoderImpl<media>::decode_packets(
 namespace {
 // Decode the frames of an image. When the filter graph only converts the
 // pixel format to RGB24 (`direct`), the frames that `convert_to_rgb24`
-// converts go to `convert`, and only the others take the filter graph.
-// `sink` takes the frames of the filter graph (or the decoded frames,
-// without a filter graph).
+// converts go to `convert`, RGB24 frames (which the filter graph outputs as
+// they are) go to `sink`, and only the others take the filter graph. `sink`
+// takes the frames of the filter graph (or the decoded frames, without a
+// filter graph).
 template <typename Convert, typename Sink>
 void decode_image(
     AVCodecContextPtr& codec_ctx,
@@ -289,6 +290,13 @@ void decode_image(
   for (auto&& frame : decode_packets(codec_ctx, packets, no_filter, true)) {
     if (can_convert_to_rgb24(frame.get())) {
       convert(frame.get());
+      if (done()) {
+        return;
+      }
+      continue;
+    }
+    if (frame->format == AV_PIX_FMT_RGB24 && !filtered) {
+      sink(std::move(frame));
       if (done()) {
         return;
       }
