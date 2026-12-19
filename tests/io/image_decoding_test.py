@@ -7,6 +7,7 @@
 
 import operator
 import unittest
+from typing import Any
 
 import numpy as np
 import spdl.io
@@ -168,6 +169,28 @@ class TestDecodeImage(unittest.TestCase):
                 if same_as_cli:
                     ref = load_ref_image(sample.path, (h, w, 3))
                     np.testing.assert_array_equal(hyp, ref, strict=True)
+
+    def test_decode_image_metadata_without_filter_graph(self) -> None:
+        """JPEG images that do not need the filter graph (it is not built) and
+        those that need it (odd chroma size) have the time base and the
+        timestamps of a filter graph that is always built."""
+        for size in ("32x16", "33x17"):
+            with self.subTest(size=size):
+                cmd = (
+                    f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size={size} "
+                    "-frames:v 1 -pix_fmt yuvj420p sample.jpeg"
+                )
+                sample = get_sample(cmd)
+                hyp: Any = spdl.io.load_image(sample.path)
+                # The `null` filter keeps the filter graph.
+                ref: Any = spdl.io.load_image(
+                    sample.path, filter_desc="format=pix_fmts=rgb24,null"
+                )
+                assert_rgb_close(spdl.io.to_numpy(hyp), spdl.io.to_numpy(ref))
+                self.assertEqual(hyp.metadata.time_base, ref.metadata.time_base)
+                self.assertEqual(hyp.metadata.pts, ref.metadata.pts)
+                frames = spdl.io.decode_packets(spdl.io.demux_image(sample.path))
+                self.assertEqual(frames.metadata.time_base, ref.metadata.time_base)
 
     def test_decode_image_yuvj420p_as_rgb24_edge_values(self) -> None:
         """Can decode yuvj420p JPEG image as rgb24 at edge values"""
