@@ -14,10 +14,18 @@
 #include <array>
 #include <deque>
 #include <mutex>
+#include <string>
 #include <unordered_map>
 #include <utility>
 
 namespace spdl::core {
+
+StorageTooSmallError::StorageTooSmallError(size_t needed_, size_t available_)
+    : std::invalid_argument(
+          "storage is too small: the output needs " + std::to_string(needed_) +
+          " bytes, but storage has " + std::to_string(available_) + " bytes"),
+      needed(needed_),
+      available(available_) {}
 
 ////////////////////////////////////////////////////////////////////////////////
 // Cache of freed large buffers

@@ -13,6 +13,7 @@
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/unique_ptr.h>
@@ -48,12 +49,14 @@ CPUBufferPtr decode_packets_to_buffer(
     PacketsPtr<media> packets,
     const std::optional<DecodeConfig>& cfg,
     const std::optional<std::string>& filter_desc,
-    int num_frames) {
+    int num_frames,
+    std::shared_ptr<CPUStorage> storage) {
   if (!packets->codec) {
     throw std::runtime_error("Packets does not have codec info.");
   }
   Decoder<media> decoder{*packets->codec, cfg, filter_desc};
-  return decoder.decode_packets_to_buffer(std::move(packets), num_frames);
+  return decoder.decode_packets_to_buffer(
+      std::move(packets), num_frames, std::move(storage));
 }
 
 VideoFramesPtr decode_selected_frames(
@@ -225,7 +228,8 @@ void register_decoding(nb::module_& m) {
       nb::kw_only(),
       nb::arg("decode_config") = nb::none(),
       nb::arg("filter_desc") = nb::none(),
-      nb::arg("num_frames") = -1);
+      nb::arg("num_frames") = -1,
+      nb::arg("storage") = nb::none());
 
   m.def(
       "_decode_packets_to_buffer",
@@ -235,7 +239,8 @@ void register_decoding(nb::module_& m) {
       nb::kw_only(),
       nb::arg("decode_config") = nb::none(),
       nb::arg("filter_desc") = nb::none(),
-      nb::arg("num_frames") = -1);
+      nb::arg("num_frames") = -1,
+      nb::arg("storage") = nb::none());
 
   m.def(
       "_decode_frames_at",
@@ -259,7 +264,8 @@ void register_decoding(nb::module_& m) {
       nb::arg("decode_config") = nb::none(),
       nb::arg("filter_desc") = nb::none(),
       nb::arg("h264_idr_split") = true,
-      nb::arg("selected") = true);
+      nb::arg("selected") = true,
+      nb::arg("storage") = nb::none());
 
   m.def(
       "_decode_selected_frames",

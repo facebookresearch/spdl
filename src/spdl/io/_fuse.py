@@ -1566,7 +1566,8 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
     (`decode_packets_to_buffer`, `decode_frames_at_to_buffer`), which saves
     keeping them and copying them afterwards. The frames of sample decoding
     merge when one batch conversion converts all of them, in order (or the
-    conversion of the list of all of them, `_FramesListSymbol`).
+    conversion of the list of all of them, `_FramesListSymbol`). The buffer is
+    in the storage of the conversion, if any.
 
     ``dead``: the registers that no operation after ``ops`` uses."""
     uses: dict[int, int] = {}
@@ -1585,8 +1586,8 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
                 if kwargs.get("as_video")
                 else (True, "image", False)
             )
-    # The frames registers to the buffer register.
-    merged: dict[tuple[int, ...], int] = {}
+    # The frames registers to the buffer register and the storage.
+    merged: dict[tuple[int, ...], tuple[int, object]] = {}
     for op, kwargs, _, _ in ops:
         srcs = tuple(kwargs.get("srcs", ()))
         if (
@@ -1597,18 +1598,24 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
                 kwargs["media"],
                 kwargs.get("per_frame_metadata", False),
             )
-            and kwargs["storage"] is None
             and all(src in dead and uses.get(src) == 1 for src in srcs)
         ):
-            merged[srcs] = kwargs["out"]
+            merged[srcs] = (kwargs["out"], kwargs["storage"])
     ret: list[_Op] = []
     for op, kwargs, u, d in ops:
         if op == "decode" and (kwargs["out"],) in merged:
-            out = merged[(kwargs["out"],)]
-            ret.append((op, {**kwargs, "out": out, "to_buffer": True}, u, [out]))
+            out, storage = merged[(kwargs["out"],)]
+            ret.append(
+                (
+                    op,
+                    {**kwargs, "out": out, "to_buffer": True, "storage": storage},
+                    u,
+                    [out],
+                )
+            )
         elif op == "sample_decode" and tuple(kwargs["outs"]) in merged:
             outs = kwargs["outs"]
-            out = merged[tuple(outs)]
+            out, storage = merged[tuple(outs)]
             ret.append(
                 (
                     op,
@@ -1617,6 +1624,7 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
                         "outs": [out],
                         "to_buffer": True,
                         "num_frames": 0 if kwargs.get("as_video") else len(outs),
+                        "storage": storage,
                     },
                     u,
                     [out],

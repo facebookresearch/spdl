@@ -81,11 +81,13 @@ class DecoderImpl {
     requires VideoMedia<media>;
   CPUBufferPtr decode_packets_to_buffer(
       PacketsPtr<media> packets,
-      int num_frames)
+      int num_frames,
+      std::shared_ptr<CPUStorage> storage)
     requires VideoMedia<media>;
   CPUBufferPtr decode_packets_to_buffer(
       PacketsPtr<media> packets,
-      int num_frames)
+      int num_frames,
+      std::shared_ptr<CPUStorage> storage)
     requires AudioMedia<media>;
 
   void set_buffer_size(size_t num_frames)
