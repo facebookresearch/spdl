@@ -107,6 +107,14 @@ class CPUStorage : public Storage {
 
   /// Destructor.
   ~CPUStorage() override;
+
+ protected:
+  /// Construct CPU storage on memory that it does not own and does not free.
+  /// The subclass keeps the memory valid while the storage exists.
+  ///
+  /// @param data Pointer to the memory.
+  /// @param size Size of the memory in bytes.
+  CPUStorage(void* data, size_t size) noexcept;
 };
 
 } // namespace spdl::core

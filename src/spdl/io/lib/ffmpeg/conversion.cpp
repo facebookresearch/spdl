@@ -18,6 +18,8 @@
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <memory>
+
 namespace nb = nanobind;
 
 using int_array = nb::ndarray<nb::device::cpu, nb::c_contig, int64_t>;
@@ -65,6 +67,42 @@ CPUBufferPtr batch_convert(
     std::shared_ptr<CPUStorage> storage) {
   nb::gil_scoped_release __g;
   return convert_frames(_ref(frames), storage);
+}
+
+// A storage on the memory of a writable, C-contiguous buffer (for example, a
+// `memoryview`), which it does not own. It holds the buffer export, which keeps
+// the exporter alive and prevents resizing and releasing the memory. It
+// releases the export with the GIL.
+class BufferStorage : public CPUStorage {
+  Py_buffer view_;
+
+ public:
+  explicit BufferStorage(const Py_buffer& view)
+      : CPUStorage{view.buf, static_cast<size_t>(view.len)}, view_{view} {}
+  BufferStorage(const BufferStorage&) = delete;
+  BufferStorage& operator=(const BufferStorage&) = delete;
+  BufferStorage(BufferStorage&&) = delete;
+  BufferStorage& operator=(BufferStorage&&) = delete;
+  ~BufferStorage() override {
+    if (Py_IsInitialized()) {
+      nb::gil_scoped_acquire __g;
+      PyBuffer_Release(&view_);
+    }
+  }
+};
+
+std::shared_ptr<CPUStorage> memoryview_storage(const nb::memoryview& view) {
+  Py_buffer buffer;
+  if (PyObject_GetBuffer(
+          view.ptr(), &buffer, PyBUF_WRITABLE | PyBUF_C_CONTIGUOUS) != 0) {
+    throw nb::python_error();
+  }
+  try {
+    return std::make_shared<BufferStorage>(buffer);
+  } catch (...) {
+    PyBuffer_Release(&buffer);
+    throw;
+  }
 }
 
 CPUBufferPtr convert_array(
@@ -137,6 +175,17 @@ void register_conversion(nb::module_& m) {
       &convert_array,
       nb::arg("vals"),
       nb::arg("storage") = nullptr);
+
+  ////////////////////////////////////////////////////////////////////////////////
+  // Storage on the memory of a memoryview
+  ////////////////////////////////////////////////////////////////////////////////
+  m.def(
+      "_memoryview_storage",
+      &memoryview_storage,
+      nb::arg("view"),
+      "A storage on the memory of a writable, C-contiguous ``memoryview``. "
+      "It does not own the memory, and keeps the ``memoryview`` exported "
+      "while it exists.");
 
   ////////////////////////////////////////////////////////////////////////////////
   // Conversion from tensor to AVFrames

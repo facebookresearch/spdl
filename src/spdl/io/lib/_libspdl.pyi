@@ -799,6 +799,11 @@ def _decode_frames_at_to_buffer(packets: spdl.io.lib._spdl_core.VideoPackets, in
 
 def _decode_selected_frames(packets: spdl.io.lib._spdl_core.VideoPackets, frame_indices: Sequence[int], *, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, filter_desc: str | None = None) -> VideoFrames: ...
 
+def _memoryview_storage(view: memoryview) -> spdl.io.lib._spdl_core.CPUStorage:
+    """
+    A storage on the memory of a writable, C-contiguous ``memoryview``. It does not own the memory, and keeps the ``memoryview`` exported while it exists.
+    """
+
 @overload
 def _get_buffer_color_options(codec: spdl.io.lib._spdl_core.VideoCodec) -> str: ...
 
