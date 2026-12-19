@@ -22,7 +22,12 @@ void register_storage(nb::module_& m) {
       m,
       "CPUStorage",
       "Allocate a block of CPU memory.\n\n"
-      "See the factory function :py:func:`~spdl.io.cpu_storage`.");
+      "See the factory function :py:func:`~spdl.io.cpu_storage`.")
+      .def_ro(
+          "size",
+          &CPUStorage::size,
+          "The size of the storage in bytes.\n\n"
+          ".. versionadded:: 0.10.0");
 
   m.def(
       "cpu_storage",
