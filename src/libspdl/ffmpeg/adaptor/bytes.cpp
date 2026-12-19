@@ -12,9 +12,12 @@
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/ffmpeg/detail/bytes.h"
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
+#include "libspdl/ffmpeg/detail/stream_info.h"
 
 #include <cerrno>
+#include <cstdint>
 #include <limits>
+#include <span>
 
 extern "C" {
 #include <libavformat/avio.h>
@@ -127,7 +130,12 @@ class BytesInterface : public DataInterface {
             Bytes::seek)),
         fmt_ctx(get_input_format_ctx(
             io_ctx.get(),
-            dmx_cfg.format,
+            dmx_cfg.format
+                ? dmx_cfg.format
+                : get_jpeg_input_format(
+                      std::span{
+                          reinterpret_cast<const uint8_t*>(data.data()),
+                          data.size()}),
             dmx_cfg.format_options)) {
     // Set URL for error messages
     if (name) {

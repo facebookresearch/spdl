@@ -8,11 +8,14 @@
 
 #include "libspdl/ffmpeg/detail/stream_info.h"
 
+#include "libspdl/core/detail/env.h"
 #include "libspdl/ffmpeg/detail/compat.h"
 
 #include <algorithm>
 #include <bit>
+#include <cctype>
 #include <cmath>
+#include <cstring>
 #include <iterator>
 #include <string_view>
 #include <vector>
@@ -889,6 +892,391 @@ int fill_stream_info_without_decoding(AVFormatContext* fmt_ctx) {
   }
   apply(*p, st->codecpar);
   return index;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// JPEG
+////////////////////////////////////////////////////////////////////////////////
+namespace {
+// JPEG markers (ITU-T T.81, Table B.1).
+constexpr uint8_t kSoi = 0xD8;
+constexpr uint8_t kSof0 = 0xC0; // Baseline
+constexpr uint8_t kSof1 = 0xC1; // Extended sequential, Huffman
+constexpr uint8_t kSof2 = 0xC2; // Progressive, Huffman
+constexpr uint8_t kDht = 0xC4;
+constexpr uint8_t kDqt = 0xDB;
+constexpr uint8_t kDri = 0xDD;
+constexpr uint8_t kApp0 = 0xE0;
+constexpr uint8_t kApp1 = 0xE1;
+constexpr uint8_t kApp2 = 0xE2;
+constexpr uint8_t kCom = 0xFE;
+
+// The input is read in steps of this size, up to `kMaxJpegHeaderBytes`.
+constexpr size_t kJpegReadBytes = 4 * 1024;
+constexpr size_t kMaxJpegHeaderBytes = 256 * 1024;
+
+bool starts_with(std::span<const uint8_t> data, std::string_view prefix) {
+  return data.size() >= prefix.size() &&
+      std::equal(
+             prefix.begin(), prefix.end(), data.begin(), [](char a, uint8_t b) {
+               return static_cast<uint8_t>(a) == b;
+             });
+}
+
+int read_u16(std::span<const uint8_t> data, size_t pos) {
+  return (data[pos] << 8) | data[pos + 1];
+}
+
+// JFIF sets the sample aspect ratio (its pixel density); JFXX, Exif, XMP and
+// ICC profiles set no codec parameter.
+bool parse_app(
+    uint8_t marker,
+    std::span<const uint8_t> segment,
+    JpegStreamParameters& params) {
+  using namespace std::string_view_literals;
+  switch (marker) {
+    case kApp0:
+      if (starts_with(segment, "JFXX\0"sv)) {
+        return true;
+      }
+      if (!starts_with(segment, "JFIF\0"sv) || segment.size() < 14) {
+        return false;
+      }
+      {
+        const int x = read_u16(segment, 8);
+        const int y = read_u16(segment, 10);
+        params.sample_aspect_ratio =
+            x > 0 && y > 0 ? AVRational{x, y} : AVRational{0, 1};
+      }
+      return true;
+    case kApp1:
+      return starts_with(segment, "Exif\0"sv) ||
+          starts_with(segment, "http:"sv);
+    case kApp2:
+      return starts_with(segment, "ICC_PROFILE\0"sv);
+    default:
+      return false;
+  }
+}
+
+// The decoder interprets comments that start with these.
+bool is_interpreted_comment(std::span<const uint8_t> segment) {
+  for (const std::string_view prefix :
+       {"AVID", "CS=ITU601", "Intel(R) JPEG", "Metasoft", "MULTISCOPE"}) {
+    if (starts_with(segment, prefix)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool parse_sof(
+    uint8_t marker,
+    std::span<const uint8_t> segment,
+    JpegStreamParameters& params) {
+  if (segment.size() < 15 || segment[0] != 8 || segment[5] != 3) {
+    return false;
+  }
+  const int height = read_u16(segment, 1);
+  const int width = read_u16(segment, 3);
+  if (height <= 0 || width <= 0 ||
+      av_image_check_size(
+          static_cast<unsigned>(width),
+          static_cast<unsigned>(height),
+          0,
+          nullptr) < 0) {
+    return false;
+  }
+  // Each component: ID, sampling factors (horizontal << 4 | vertical) and
+  // quantization table.
+  const auto c = segment.subspan(6);
+  if (c[0] == 'R' && c[3] == 'G' && c[6] == 'B') {
+    return false;
+  }
+  if (c[4] != 0x11 || c[7] != 0x11) {
+    return false;
+  }
+  switch (c[1]) {
+    case 0x22:
+      params.format = AV_PIX_FMT_YUVJ420P;
+      break;
+    case 0x21:
+      params.format = AV_PIX_FMT_YUVJ422P;
+      break;
+    case 0x11:
+      params.format = AV_PIX_FMT_YUVJ444P;
+      break;
+    default:
+      return false;
+  }
+  params.width = width;
+  params.height = height;
+  params.profile = marker;
+  return true;
+}
+} // namespace
+
+JpegHeaderStatus parse_jpeg_stream_parameters(
+    std::span<const uint8_t> data,
+    JpegStreamParameters& params) {
+  if (data.size() < 2) {
+    return JpegHeaderStatus::Truncated;
+  }
+  if (data[0] != 0xFF || data[1] != kSoi) {
+    return JpegHeaderStatus::Ineligible;
+  }
+  JpegStreamParameters ret;
+  size_t pos = 2;
+  while (true) {
+    // A marker: 0xFF, optional fill bytes (0xFF), and its code.
+    if (pos < data.size() && data[pos] != 0xFF) {
+      return JpegHeaderStatus::Ineligible;
+    }
+    while (pos < data.size() && data[pos] == 0xFF) {
+      ++pos;
+    }
+    // The code and the segment length.
+    if (pos + 3 > data.size()) {
+      return JpegHeaderStatus::Truncated;
+    }
+    const uint8_t marker = data[pos];
+    const size_t length = static_cast<size_t>(read_u16(data, pos + 1));
+    if (length < 2) {
+      return JpegHeaderStatus::Ineligible;
+    }
+    if (pos + 1 + length > data.size()) {
+      return JpegHeaderStatus::Truncated;
+    }
+    const auto segment = data.subspan(pos + 3, length - 2);
+    bool ok = true;
+    switch (marker) {
+      case kSof0:
+      case kSof1:
+      case kSof2:
+        if (!parse_sof(marker, segment, ret)) {
+          return JpegHeaderStatus::Ineligible;
+        }
+        params = ret;
+        return JpegHeaderStatus::Found;
+      case kDht:
+      case kDqt:
+      case kDri:
+        break;
+      case kCom:
+        ok = !is_interpreted_comment(segment);
+        break;
+      default:
+        ok = parse_app(marker, segment, ret);
+    }
+    if (!ok) {
+      return JpegHeaderStatus::Ineligible;
+    }
+    pos += 1 + length;
+  }
+}
+
+namespace {
+// Read the start of the input, from the current position, until the frame
+// header of a JPEG image. The position does not change.
+std::optional<JpegStreamParameters> read_jpeg_stream_parameters(
+    AVIOContext* pb) {
+  if (!pb || !(pb->seekable & AVIO_SEEKABLE_NORMAL)) {
+    return std::nullopt;
+  }
+  const int64_t saved = avio_tell(pb);
+  if (saved < 0) {
+    return std::nullopt;
+  }
+  std::vector<uint8_t> data;
+  JpegStreamParameters params;
+  auto status = JpegHeaderStatus::Truncated;
+  while (status == JpegHeaderStatus::Truncated &&
+         data.size() < kMaxJpegHeaderBytes) {
+    const size_t size = data.size();
+    data.resize(size + kJpegReadBytes);
+    const int n =
+        avio_read(pb, data.data() + size, static_cast<int>(kJpegReadBytes));
+    data.resize(size + static_cast<size_t>((std::max)(n, 0)));
+    status = parse_jpeg_stream_parameters(data, params);
+    if (n < static_cast<int>(kJpegReadBytes)) {
+      break;
+    }
+  }
+  if (avio_seek(pb, saved, SEEK_SET) != saved ||
+      status != JpegHeaderStatus::Found) {
+    return std::nullopt;
+  }
+  return params;
+}
+} // namespace
+
+int fill_jpeg_stream_info(AVFormatContext* fmt_ctx) {
+  const std::string_view name{fmt_ctx->iformat->name};
+  if ((name != "jpeg_pipe" && name != "image2") || fmt_ctx->nb_streams != 1 ||
+      fmt_ctx->streams[0]->codecpar->codec_id != AV_CODEC_ID_MJPEG) {
+    return -1;
+  }
+  const auto p = read_jpeg_stream_parameters(fmt_ctx->pb);
+  if (!p) {
+    return -1;
+  }
+  AVCodecParameters* par = fmt_ctx->streams[0]->codecpar;
+  par->format = p->format;
+  par->width = p->width;
+  par->height = p->height;
+  par->profile = p->profile;
+  par->sample_aspect_ratio = p->sample_aspect_ratio;
+  par->bits_per_raw_sample = 8;
+  par->color_range = AVCOL_RANGE_JPEG;
+  par->color_space = AVCOL_SPC_BT470BG;
+  par->chroma_location = AVCHROMA_LOC_CENTER;
+  return 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// JPEG input format
+////////////////////////////////////////////////////////////////////////////////
+namespace {
+constexpr uint8_t kEoi = 0xD9;
+constexpr uint8_t kSos = 0xDA;
+constexpr uint8_t kJpegLs = 0xF7;
+
+bool is_restart(uint8_t marker) {
+  return marker >= 0xD0 && marker <= 0xD7;
+}
+
+// The position of the marker after the entropy-coded data that starts at
+// `pos`, or the size of `data`. In the entropy-coded data, 0xFF is followed
+// by a stuffed zero byte or a restart marker (RSTn).
+size_t skip_entropy_coded_data(std::span<const uint8_t> data, size_t pos) {
+  const size_t n = data.size();
+  while (pos < n) {
+    const auto* found = static_cast<const uint8_t*>(
+        std::memchr(data.data() + pos, 0xFF, n - pos));
+    if (!found) {
+      return n;
+    }
+    const auto i = static_cast<size_t>(found - data.data());
+    size_t next = i + 1;
+    while (next < n && data[next] == 0xFF) {
+      ++next;
+    }
+    if (next >= n) {
+      return n;
+    }
+    if (data[next] != 0x00 && !is_restart(data[next])) {
+      return i;
+    }
+    pos = next + 1;
+  }
+  return n;
+}
+
+bool jpeg_format_probe_skip_enabled() {
+  static const bool enabled =
+      !is_turned_off_by_env("SPDL_SKIP_JPEG_FORMAT_PROBE");
+  return enabled;
+}
+
+bool has_jpeg_extension(std::string_view path) {
+  const auto dot = path.rfind('.');
+  if (dot == std::string_view::npos) {
+    return false;
+  }
+  std::string ext{path.substr(dot + 1)};
+  std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) {
+    return static_cast<char>(std::tolower(c));
+  });
+  return ext == "jpg" || ext == "jpeg";
+}
+
+// Whether the I/O context starts with the JPEG start of image and a marker
+// other than JPEG-LS. The position returns to the start.
+bool starts_like_jpeg(AVIOContext* pb) {
+  unsigned char head[4] = {};
+  const bool ret = avio_read(pb, head, sizeof(head)) == sizeof(head) &&
+      head[0] == 0xFF && head[1] == kSoi && head[2] == 0xFF &&
+      head[3] != kJpegLs;
+  return avio_seek(pb, 0, SEEK_SET) == 0 && ret;
+}
+} // namespace
+
+bool is_single_jpeg(std::span<const uint8_t> data) {
+  const size_t n = data.size();
+  if (n < 4 || data[0] != 0xFF || data[1] != kSoi || data[n - 2] != 0xFF ||
+      data[n - 1] != kEoi) {
+    return false;
+  }
+  size_t pos = 2;
+  while (pos < n) {
+    // A marker: 0xFF, optional fill bytes (0xFF), and its code.
+    if (data[pos] != 0xFF) {
+      return false;
+    }
+    while (pos < n && data[pos] == 0xFF) {
+      ++pos;
+    }
+    if (pos >= n) {
+      return false;
+    }
+    const uint8_t marker = data[pos];
+    if (marker == kEoi) {
+      return pos == n - 1;
+    }
+    // Another image, or a marker without a segment where a segment must be.
+    if (marker == kSoi || marker == 0x00 || marker == 0x01 ||
+        is_restart(marker) || pos + 2 >= n) {
+      return false;
+    }
+    const size_t length = static_cast<size_t>(read_u16(data, pos + 1));
+    if (length < 2 || pos + 1 + length > n) {
+      return false;
+    }
+    pos += 1 + length;
+    if (marker == kSos) {
+      pos = skip_entropy_coded_data(data, pos);
+    }
+  }
+  return false;
+}
+
+std::optional<std::string> get_jpeg_input_format(
+    std::span<const uint8_t> data) {
+  if (!jpeg_format_probe_skip_enabled() || !is_single_jpeg(data)) {
+    return std::nullopt;
+  }
+  return "jpeg_pipe";
+}
+
+AVFormatInputContextPtr open_jpeg_path(const std::string& path) {
+  if (!jpeg_format_probe_skip_enabled() || !has_jpeg_extension(path) ||
+      path.find("://") != std::string::npos ||
+      path.find_first_of("*?{") != std::string::npos ||
+      av_filename_number_test(path.c_str())) {
+    return nullptr;
+  }
+  AVIOContext* pb = nullptr;
+  if (avio_open2(&pb, path.c_str(), AVIO_FLAG_READ, nullptr, nullptr) < 0) {
+    return nullptr;
+  }
+  AVFormatContext* fmt_ctx = nullptr;
+  if (!starts_like_jpeg(pb) || !(fmt_ctx = avformat_alloc_context())) {
+    avio_closep(&pb);
+    return nullptr;
+  }
+  fmt_ctx->pb = pb;
+  // On failure, `avformat_open_input` frees the format context, but not the
+  // I/O context of the caller.
+  if (avformat_open_input(
+          &fmt_ctx, path.c_str(), av_find_input_format("image2"), nullptr) <
+      0) {
+    avio_closep(&pb);
+    return nullptr;
+  }
+  // The format context now owns the I/O context, as when FFmpeg opens it:
+  // `avformat_close_input` closes the I/O context of `image2`.
+  fmt_ctx->flags &= ~AVFMT_FLAG_CUSTOM_IO;
+  return AVFormatInputContextPtr{fmt_ctx};
 }
 
 } // namespace spdl::core::detail
