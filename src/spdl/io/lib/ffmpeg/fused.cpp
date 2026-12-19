@@ -141,7 +141,7 @@ struct DecodeOp {
   std::optional<std::string> filter_desc;
   std::optional<DecodeConfig> decode_config;
   int num_frames;
-  // Output the buffer of the frames, as `ConvertOp` does (video only).
+  // Output the buffer of the frames, as `ConvertOp` does.
   bool to_buffer = false;
 };
 
@@ -369,23 +369,23 @@ FramesPtr<media> decode(
   return decoder.decode_packets(std::move(packets), num_frames);
 }
 
+template <MediaType media>
+CPUBufferPtr decode_to_buffer(Registers& regs, const DecodeOp& op) {
+  auto packets = take<PacketsPtr<media>>(regs, op.src);
+  if (!packets->codec) {
+    throw std::runtime_error("Packets does not have codec info.");
+  }
+  Decoder<media> decoder{
+      *packets->codec,
+      op.decode_config,
+      get_filter_graph(*packets->codec, op.filter_desc)};
+  return decoder.decode_packets_to_buffer(std::move(packets), op.num_frames);
+}
+
 void execute(Registers& regs, const DecodeOp& op) {
   if (op.to_buffer) {
     regs.at(op.out) = dispatch(op.media, [&](auto media) -> Value {
-      if constexpr (media.value == MediaType::Image) {
-        throw std::invalid_argument("Images cannot be decoded to a buffer.");
-      } else {
-        auto packets = take<PacketsPtr<media.value>>(regs, op.src);
-        if (!packets->codec) {
-          throw std::runtime_error("Packets does not have codec info.");
-        }
-        Decoder<media.value> decoder{
-            *packets->codec,
-            op.decode_config,
-            get_filter_graph(*packets->codec, op.filter_desc)};
-        return decoder.decode_packets_to_buffer(
-            std::move(packets), op.num_frames);
-      }
+      return decode_to_buffer<media.value>(regs, op);
     });
     return;
   }
@@ -1105,10 +1105,6 @@ class FusedPlan {
       bool to_buffer) {
     check({src, out});
     const auto m = parse_media(media);
-    if (to_buffer && m == MediaType::Image) {
-      throw std::invalid_argument(
-          "Only audio and video can be decoded to a buffer.");
-    }
     ops_.emplace_back(
         DecodeOp{
             .media = m,
