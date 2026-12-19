@@ -234,9 +234,38 @@ void convert(
 }
 } // namespace
 
+namespace {
+// The kernel of `convert_to_rgb24`, if any.
+std::optional<Kernel> make_rgb24_kernel(const AVFrame* frame) {
+  auto kernel = make_kernel(frame, is_10bit_conversion_enabled());
+  if (kernel && has_odd_chroma_size(kernel->subsampling, frame)) {
+    return std::nullopt;
+  }
+  return kernel;
+}
+} // namespace
+
+bool can_convert_to_rgb24(const AVFrame* frame) {
+  return make_rgb24_kernel(frame).has_value();
+}
+
+void convert_to_rgb24(const AVFrame* frame, uint8_t* dst, ptrdiff_t linesize) {
+  const auto kernel = make_rgb24_kernel(frame);
+  if (!kernel) {
+    SPDL_FAIL_INTERNAL("The frame cannot be converted to RGB24 directly.");
+  }
+  yuv_to_rgb(
+      get_planes(&*kernel, frame),
+      kernel->coefficients,
+      RgbOrder::RGB,
+      dst,
+      linesize,
+      0,
+      frame->height);
+}
+
 AVFramePtr convert_to_rgb24(const AVFrame* frame) {
-  const auto kernel = make_kernel(frame, is_10bit_conversion_enabled());
-  if (!kernel || has_odd_chroma_size(kernel->subsampling, frame)) {
+  if (!can_convert_to_rgb24(frame)) {
     return nullptr;
   }
   AVFramePtr out{CHECK_AVALLOCATE(av_frame_alloc())};
@@ -250,14 +279,7 @@ AVFramePtr convert_to_rgb24(const AVFrame* frame) {
       "Failed to copy the frame properties.")
   out->colorspace = AVCOL_SPC_RGB;
   out->color_range = AVCOL_RANGE_JPEG;
-  yuv_to_rgb(
-      get_planes(&*kernel, frame),
-      kernel->coefficients,
-      RgbOrder::RGB,
-      out->data[0],
-      out->linesize[0],
-      0,
-      frame->height);
+  convert_to_rgb24(frame, out->data[0], out->linesize[0]);
   return out;
 }
 
