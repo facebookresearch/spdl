@@ -70,6 +70,8 @@ def load_wav(
     data: _Buffer,
     time_offset_seconds: float | None = None,
     duration_seconds: float | None = None,
+    *,
+    sample_fmt: str | None = None,
 ) -> ArrayInterface:
     """Extract audio samples from WAV data.
 
@@ -79,24 +81,52 @@ def load_wav(
        argument now accepts mutable ``bytearray`` inputs, and zero-copy views
        inherit the source buffer's writability.
 
+    .. versionchanged:: 0.10.0
+       24-bit PCM is supported when ``sample_fmt`` is given.
+       ``WAVE_FORMAT_EXTENSIBLE`` data with a PCM or IEEE float sub-format is
+       supported.
+
     Args:
         data: Binary WAV data as bytes, bytearray, or memoryview
         time_offset_seconds: Optional starting time in seconds (default: 0.0)
         duration_seconds: Optional duration in seconds (default: until end)
+        sample_fmt: The sample format of the output.
+
+            - ``None`` (default): A view of the samples in the input, with
+              their native dtype (see below). No copy.
+            - ``"flt"``: float32 samples in a new buffer, with shape
+              ``(num_samples, num_channels)``.
+            - ``"fltp"``: float32 samples in a new buffer, with shape
+              ``(num_channels, num_samples)``.
+
+            The float32 values are the same as the values of
+            :py:func:`load_audio` with the same ``sample_fmt``. Integer
+            samples are scaled to ``[-1, 1)``: unsigned 8-bit samples as
+            ``(x - 128) / 2**7``, and signed 16-, 24- and 32-bit samples as
+            ``x / 2**15``, ``x / 2**23`` and ``x / 2**31``. A 32-bit sample
+            of ``2**31 - 64`` or more rounds to ``1.0``. Float samples keep their
+            values (64-bit samples are rounded to float32), and values out of
+            ``[-1, 1]`` are not clipped.
+
+            .. versionadded:: 0.10.0
 
     Returns:
         ArrayInterface: Object exposing audio samples through the Array Interface Protocol.
             The object can be consumed by NumPy (np.asarray) and other libraries supporting
-            the array interface. The underlying array has shape (num_samples, num_channels).
-            The dtype depends on bits_per_sample:
+            the array interface. Without ``sample_fmt``, the underlying array has shape
+            (num_samples, num_channels), and the dtype depends on bits_per_sample:
 
             - 8 bits: uint8
             - 16 bits: int16
             - 32 bits: int32 or float32
             - 64 bits: float64
 
+            24-bit PCM has no native dtype, so it needs ``sample_fmt``.
+
     Raises:
-        ValueError: If the WAV data is invalid or time range is out of bounds.
+        ValueError: If the WAV data is invalid or time range is out of bounds,
+            if ``sample_fmt`` is not one of the values above, or if the data
+            is 24-bit PCM and ``sample_fmt`` is ``None``.
 
     .. seealso::
 
@@ -109,6 +139,7 @@ def load_wav(
         mv,
         time_offset_seconds=time_offset_seconds,
         duration_seconds=duration_seconds,
+        sample_fmt=sample_fmt,
     )
     return _WAVArrayInterface(array_interface_dict)
 
@@ -119,6 +150,10 @@ def parse_wav(data: _Buffer) -> "WAVHeader":
     .. versionchanged:: 0.8.0
        The ``data`` argument now accepts mutable ``bytearray`` inputs without
        copying the input buffer.
+
+    .. versionchanged:: 0.10.0
+       For ``WAVE_FORMAT_EXTENSIBLE`` (65534) data with a PCM or IEEE float
+       sub-format, ``audio_format`` is the code of the sub-format (1 or 3).
 
     Args:
         data: Binary WAV data as bytes, bytearray, or memoryview

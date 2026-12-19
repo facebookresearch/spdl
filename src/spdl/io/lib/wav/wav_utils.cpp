@@ -28,6 +28,38 @@ T read_little_endian(const char* data) {
   return value;
 }
 
+// `WAVE_FORMAT_EXTENSIBLE` gives the format in a sub-format GUID. The GUID of
+// a format code is the code (2 bytes) followed by these 14 bytes.
+constexpr uint16_t kFormatExtensible = 0xFFFE;
+constexpr char kSubFormatGUIDSuffix[] =
+    "\x00\x00\x00\x00\x10\x00\x80\x00\x00\xAA\x00\x38\x9B\x71";
+
+// Get the code of the sub-format of `WAVE_FORMAT_EXTENSIBLE`, if it is PCM or
+// IEEE float and the valid bits (if given) fill the bytes of a sample, as the
+// samples are left-justified. Otherwise, the format stays
+// `WAVE_FORMAT_EXTENSIBLE`, which is not supported.
+uint16_t get_extensible_sub_format(
+    const char* fmt_data,
+    uint32_t fmt_size,
+    uint16_t bits_per_sample) {
+  // After the 16 bytes of the plain format: the size of the extension (2),
+  // the valid bits per sample (2), the channel mask (4) and the GUID (16).
+  if (fmt_size < 40 || read_little_endian<uint16_t>(fmt_data + 16) < 22) {
+    return kFormatExtensible;
+  }
+  const uint16_t valid_bits = read_little_endian<uint16_t>(fmt_data + 18);
+  if (valid_bits != 0 && (valid_bits + 7) / 8 != bits_per_sample / 8) {
+    return kFormatExtensible;
+  }
+  const char* guid = fmt_data + 24;
+  const uint16_t code = read_little_endian<uint16_t>(guid);
+  if ((code != 1 && code != 3) ||
+      std::memcmp(guid + 2, kSubFormatGUIDSuffix, 14) != 0) {
+    return kFormatExtensible;
+  }
+  return code;
+}
+
 size_t get_next_chunk_offset(
     std::string_view wav_data,
     size_t offset,
@@ -65,7 +97,7 @@ void validate_wav_header_for_loading(const WAVHeader& header) {
   switch (header.audio_format) {
     case 1: // PCM
       if (header.bits_per_sample != 8 && header.bits_per_sample != 16 &&
-          header.bits_per_sample != 32) {
+          header.bits_per_sample != 24 && header.bits_per_sample != 32) {
         throw std::domain_error(
             "Unsupported PCM bits per sample: " +
             std::to_string(header.bits_per_sample));
@@ -146,6 +178,10 @@ WAVHeader parse_wav_header(std::string_view wav_data) {
       header.byte_rate = read_little_endian<uint32_t>(fmt_data + 8);
       header.block_align = read_little_endian<uint16_t>(fmt_data + 12);
       header.bits_per_sample = read_little_endian<uint16_t>(fmt_data + 14);
+      if (header.audio_format == kFormatExtensible) {
+        header.audio_format = get_extensible_sub_format(
+            fmt_data, fmt_size, header.bits_per_sample);
+      }
 
       found_fmt = true;
       offset = next_offset;
