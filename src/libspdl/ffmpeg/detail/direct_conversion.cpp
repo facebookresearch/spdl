@@ -462,7 +462,9 @@ void DirectConverter::write(const AVFrame* frame, VideoBufferWriter& writer) {
         frame->pts,
         frame->metadata,
         align);
-    impl_->convert(kernel, frame, dst, align);
+    if (dst) {
+      impl_->convert(kernel, frame, dst, align);
+    }
   } else {
     impl_->filter(frame, writer);
   }

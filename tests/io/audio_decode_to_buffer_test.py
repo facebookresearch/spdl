@@ -161,3 +161,81 @@ class TestAudioDecodeToBuffer(unittest.TestCase):
         self.assertEqual([op for op, _ in ops], ["open", "demux", "decode"])
         self.assertTrue(ops[-1][1]["to_buffer"])
         self.assert_same(buffer, _reference(path, filter_desc, (0.5, 2.0)))
+
+
+class TestAudioDecodeToStorage(unittest.TestCase):
+    """With a storage, the decoded samples are copied into the storage, packed,
+    with the same result as without a storage."""
+
+    def _decode(self, path: str, filter_desc: str | None, storage: Any) -> Any:
+        packets = spdl.io.demux_audio(path)
+        assert packets.codec is not None
+        if filter_desc is not None:
+            filter_desc = _core._resolve_filter_graph(filter_desc, packets.codec)
+        return _libspdl._decode_packets_to_buffer(
+            packets, filter_desc=filter_desc, storage=storage
+        )
+
+    @parameterized.expand([(f,) for f in ("fltp", "s16", "resample_96k", "mono")])
+    def test_eager(self, filter_name: str) -> None:
+        """Planar and interleaved samples, and filters that change the number of
+        samples, into a storage of the exact size and a larger one."""
+        path = _sample("aac_stereo")
+        desc = _FILTERS[filter_name]
+        ref = self._decode(path, desc, None)
+        nbytes = spdl.io.to_numpy(ref).nbytes
+        for extra in (0, 1000):
+            with self.subTest(extra=extra):
+                storage = spdl.io.cpu_storage(nbytes + extra, pin_memory=False)
+                address = spdl.io.to_numpy(
+                    spdl.io.convert_array(np.zeros(1, np.int64), storage=storage)
+                ).__array_interface__["data"][0]
+                buffer = self._decode(path, desc, storage)
+                self.assertEqual(
+                    spdl.io.to_numpy(buffer).__array_interface__["data"][0], address
+                )
+                np.testing.assert_array_equal(
+                    spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), strict=True
+                )
+                self.assertEqual(buffer.metadata.pts, ref.metadata.pts)
+
+    def test_fused(self) -> None:
+        """A fused audio decoding and conversion with a storage decodes into the
+        buffer (no conversion operation), in the storage."""
+        path = _sample("flac_mono")
+
+        def run(src: str, storage: Any) -> Any:
+            frames = spdl.io.decode_packets(spdl.io.demux_audio(src))
+            return spdl.io.convert_frames(frames, storage=storage)
+
+        ref = run(path, None)
+        storage = spdl.io.cpu_storage(spdl.io.to_numpy(ref).nbytes, pin_memory=False)
+        ops: list[str] = []
+        original = _fuse._decode_to_buffer
+
+        def merge(*args: Any) -> Any:
+            ret = original(*args)
+            ops.extend(op for op, *_ in ret)
+            return ret
+
+        with mock.patch.object(_fuse, "_decode_to_buffer", merge):
+            buffer = fuse(run)(path, storage)
+        self.assertNotIn("convert", ops)
+        np.testing.assert_array_equal(
+            spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), strict=True
+        )
+
+    def test_too_small(self) -> None:
+        """A too small storage raises `ValueError` with the bytes of the output
+        and of the storage."""
+        path = _sample("aac_stereo")
+        nbytes = spdl.io.to_numpy(self._decode(path, _FILTERS["fltp"], None)).nbytes
+        storage = spdl.io.cpu_storage(nbytes - 1, pin_memory=False)
+        with self.assertRaises(ValueError) as cm:
+            self._decode(path, _FILTERS["fltp"], storage)
+        self.assertIs(type(cm.exception), ValueError)
+        self.assertEqual(
+            str(cm.exception),
+            f"storage is too small: the output needs {nbytes} bytes, "
+            f"but storage has {nbytes - 1} bytes",
+        )

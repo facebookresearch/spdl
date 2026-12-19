@@ -50,14 +50,8 @@ CPUBufferPtr cpu_buffer(
       detail::join(shape, ", "),
       depth);
 
-  if (storage) {
-    if (storage->size < size) [[unlikely]] {
-      SPDL_FAIL(
-          detail::format(
-              "The provided storage does not have enough capacity. ({} < {})",
-              storage->size,
-              size));
-    }
+  if (storage && storage->size < size) [[unlikely]] {
+    throw StorageTooSmallError(size, storage->size);
   }
 
   // The following does not compile on Apple clang 15

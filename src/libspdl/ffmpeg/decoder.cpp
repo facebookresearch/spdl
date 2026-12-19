@@ -111,11 +111,13 @@ void Decoder<media>::decode_packets(
 template <MediaType media>
 CPUBufferPtr Decoder<media>::decode_packets_to_buffer(
     PacketsPtr<media> packets,
-    int num_frames)
+    int num_frames,
+    std::shared_ptr<CPUStorage> storage)
   requires TemporalMedia<media>
 {
   check_payloads(packets);
-  return pImpl_->decode_packets_to_buffer(std::move(packets), num_frames);
+  return pImpl_->decode_packets_to_buffer(
+      std::move(packets), num_frames, std::move(storage));
 }
 
 template <MediaType media>
@@ -546,14 +548,15 @@ CPUBufferPtr decode_frames_at_to_buffer(
     const std::optional<DecodeConfig>& cfg,
     const std::optional<std::string>& filter_desc,
     bool h264_idr_split,
-    bool selected) {
+    bool selected,
+    std::shared_ptr<CPUStorage> storage) {
   if (!selected ||
       (filter_desc && !detail::is_rgb24_conversion(*filter_desc))) {
     // The filter can change the number of frames, or is not converted
     // directly: convert the frames.
     auto frames = decode_frames_at(
         packets, indices, cfg, filter_desc, h264_idr_split, selected);
-    return convert_frames<MediaType::Video>(frames.get());
+    return convert_frames<MediaType::Video>(frames.get(), std::move(storage));
   }
   auto [unique, groups] = plan_groups(packets, indices, cfg, h264_idr_split);
   // The output places of each unique frame.
@@ -571,7 +574,7 @@ CPUBufferPtr decode_frames_at_to_buffer(
   }
   const auto num_workers = get_num_workers(cfg, groups.size(), h264_idr_split);
   // Declared before the converters, whose pending conversions write into it.
-  detail::VideoSlotWriter writer{indices.size()};
+  detail::VideoSlotWriter writer{indices.size(), std::move(storage)};
   // One converter per worker. With one worker and decoder threads, the
   // conversions run on a thread of their own, so that converting a frame does
   // not delay feeding the decoder; with several workers, they run in parallel
