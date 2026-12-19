@@ -35,6 +35,7 @@ __all__ = [
     "_libspdl_cuda",
     "_libspdl_rocm",
     "_archive",
+    "_spdl_core",
     "_wav",
 ]
 
@@ -63,6 +64,9 @@ def __getattr__(name: str) -> ModuleType:
         import spdl.io.lib._archive
 
         return spdl.io.lib._archive
+
+    if name == "_spdl_core":
+        return importlib.import_module(f"{__package__}._spdl_core")
 
     if name == "_wav":
         import spdl.io.lib._wav

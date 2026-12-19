@@ -105,6 +105,12 @@ nb::dict view_samples(const WAVSamples& w, bool read_only, nb::handle owner) {
       owner);
 }
 
+nb::tuple get_float_shape(const WAVSamples& w, FloatLayout layout) {
+  return layout == FloatLayout::planar
+      ? nb::make_tuple(w.header.num_channels, w.num_frames)
+      : nb::make_tuple(w.num_frames, w.header.num_channels);
+}
+
 // A GIL hand-off between threads takes more time than the conversion of a
 // small output. Thus the conversion releases the GIL only for a large output.
 constexpr size_t kMinSizeToReleaseGIL = 256 * 1024;
@@ -131,10 +137,65 @@ nb::dict convert_samples(const WAVSamples& w, FloatLayout layout) {
   }
   char* dst = PyByteArray_AsString(out.ptr());
   convert(w, layout, dst, size);
-  auto shape = layout == FloatLayout::planar
-      ? nb::make_tuple(w.header.num_channels, w.num_frames)
-      : nb::make_tuple(w.num_frames, w.header.num_channels);
-  return make_array_interface(shape, "<f4", dst, false, out);
+  return make_array_interface(
+      get_float_shape(w, layout), "<f4", dst, false, out);
+}
+
+// A buffer export of a writable, C-contiguous memoryview. The export keeps the
+// memory valid (it cannot be released or resized) while the GIL is released.
+class WritableBuffer {
+  Py_buffer view_{};
+
+ public:
+  explicit WritableBuffer(nb::handle obj) {
+    if (PyObject_GetBuffer(
+            obj.ptr(), &view_, PyBUF_WRITABLE | PyBUF_C_CONTIGUOUS) != 0) {
+      PyErr_Clear();
+      throw std::domain_error(
+          "storage must be a writable, C-contiguous memoryview "
+          "that is not released.");
+    }
+  }
+  ~WritableBuffer() {
+    PyBuffer_Release(&view_);
+  }
+  WritableBuffer(const WritableBuffer&) = delete;
+  WritableBuffer& operator=(const WritableBuffer&) = delete;
+  WritableBuffer(WritableBuffer&&) = delete;
+  WritableBuffer& operator=(WritableBuffer&&) = delete;
+
+  char* data() const {
+    return static_cast<char*>(view_.buf);
+  }
+  size_t size() const {
+    return static_cast<size_t>(view_.len);
+  }
+};
+
+bool overlaps(const char* a, size_t a_size, const char* b, size_t b_size) {
+  const auto a_begin = reinterpret_cast<uintptr_t>(a);
+  const auto b_begin = reinterpret_cast<uintptr_t>(b);
+  return a_begin < b_begin + b_size && b_begin < a_begin + a_size;
+}
+
+nb::dict convert_samples_into(
+    const WAVSamples& w,
+    FloatLayout layout,
+    std::string_view input,
+    nb::handle storage) {
+  const size_t size = float_output_size(w.header, w.num_frames);
+  WritableBuffer out{storage};
+  if (out.size() < size) {
+    throw std::domain_error(
+        "storage is too small: the output needs " + std::to_string(size) +
+        " bytes, but storage has " + std::to_string(out.size()) + " bytes");
+  }
+  if (overlaps(out.data(), size, input.data(), input.size())) {
+    throw std::domain_error("storage must not overlap the input data.");
+  }
+  convert(w, layout, out.data(), size);
+  return make_array_interface(
+      get_float_shape(w, layout), "<f4", out.data(), false, storage);
 }
 
 nb::dict load_wav_impl(
@@ -144,8 +205,14 @@ nb::dict load_wav_impl(
     nb::handle owner,
     std::optional<double> time_offset_seconds,
     std::optional<double> duration_seconds,
-    const std::optional<std::string>& sample_fmt) {
+    const std::optional<std::string>& sample_fmt,
+    nb::handle storage) {
   const auto layout = parse_sample_fmt(sample_fmt);
+  if (!layout && storage.is_valid()) {
+    throw std::domain_error(
+        "storage needs sample_fmt. Without sample_fmt, the output is a view "
+        "of the input, and nothing is written to storage.");
+  }
   if (!layout) {
     WAVSamples w{};
     {
@@ -156,8 +223,11 @@ nb::dict load_wav_impl(
   }
   // The parse is short, so it holds the GIL. Then the conversion releases the
   // GIL at most once.
-  return convert_samples(
-      extract_samples(p, s, time_offset_seconds, duration_seconds), *layout);
+  const auto w = extract_samples(p, s, time_offset_seconds, duration_seconds);
+  if (storage.is_valid()) {
+    return convert_samples_into(w, *layout, {p, s}, storage);
+  }
+  return convert_samples(w, *layout);
 }
 
 WAVHeader parse_wav_impl(const char* p, size_t s) {
@@ -201,7 +271,8 @@ NB_MODULE(_wav, m) {
       [](const nb::memoryview& data,
          std::optional<double> time_offset_seconds = std::nullopt,
          std::optional<double> duration_seconds = std::nullopt,
-         const std::optional<std::string>& sample_fmt =
+         const std::optional<std::string>& sample_fmt = std::nullopt,
+         const std::optional<nb::memoryview>& storage =
              std::nullopt) -> nb::dict {
         auto sv = ::spdl::detail::memoryview_to_sv(data);
         return load_wav_impl(
@@ -211,13 +282,15 @@ NB_MODULE(_wav, m) {
             data,
             time_offset_seconds,
             duration_seconds,
-            sample_fmt);
+            sample_fmt,
+            storage ? nb::handle{*storage} : nb::handle{});
       },
       nb::arg("data"),
       nb::kw_only(),
       nb::arg("time_offset_seconds") = nb::none(),
       nb::arg("duration_seconds") = nb::none(),
       nb::arg("sample_fmt") = nb::none(),
+      nb::arg("storage") = nb::none(),
       "Extract audio samples from WAV data.\n\n"
       "Args:\n"
       "    data: Buffer containing binary WAV data\n"
@@ -225,7 +298,9 @@ NB_MODULE(_wav, m) {
       "    duration_seconds: Optional duration in seconds (default: until end)\n"
       "    sample_fmt: None for a view of the samples in their native dtype,\n"
       "        \"flt\" for float32 samples of shape (num_samples, num_channels),\n"
-      "        or \"fltp\" for float32 samples of shape (num_channels, num_samples)\n\n"
+      "        or \"fltp\" for float32 samples of shape (num_channels, num_samples)\n"
+      "    storage: Optional writable, C-contiguous memoryview to write the\n"
+      "        float32 samples to, from its first byte. Needs sample_fmt.\n\n"
       "Returns:\n"
       "    dict: Dictionary compliant with Array Interface Protocol containing:\n"
       "        - version: Protocol version (3)\n"
@@ -234,7 +309,7 @@ NB_MODULE(_wav, m) {
       "        - typestr: Data type string\n"
       "        - data: Tuple of (data_pointer, read_only_flag)\n"
       "        - owner: Object owning the data buffer: the input for a view,\n"
-      "          or a new bytearray for float32 samples\n\n"
+      "          or storage, or a new bytearray for float32 samples\n\n"
       "Raises:\n"
       "    WAVParseError: If the WAV data is invalid or time range is out of bounds");
 

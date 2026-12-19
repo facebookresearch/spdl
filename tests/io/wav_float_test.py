@@ -376,3 +376,108 @@ class LoadWAVExtensibleTest(unittest.TestCase):
         struct.pack_into("<H", wav, 20, 0xFFFE)
         with self.assertRaisesRegex(ValueError, "Unsupported WAV audio format: 65534"):
             spdl.io.load_wav(bytes(wav))
+
+
+class LoadWAVStorageTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.samples = _make_samples("s16", 2)
+        self.wav = make_wav("s16", 1, 16, self.samples)
+        self.size = NUM_FRAMES * 2 * 4
+
+    @parameterized.expand([("flt",), ("fltp",)])
+    def test_memoryview_exact_size(self, sample_fmt: str) -> None:
+        """The samples are written into a memoryview of the exact size."""
+        out = np.empty(self.size // 4, dtype=np.float32)
+        hyp = spdl.io.load_wav(self.wav, sample_fmt=sample_fmt, storage=memoryview(out))
+        arr = spdl.io.to_numpy(hyp)
+        self.assertEqual(
+            arr.__array_interface__["data"][0], out.__array_interface__["data"][0]
+        )
+        self.assertTrue(arr.flags.writeable)
+        np.testing.assert_array_equal(arr, _load(self.wav, sample_fmt=sample_fmt))
+        np.testing.assert_array_equal(out.reshape(arr.shape), arr)
+
+    def test_larger_memoryview(self) -> None:
+        """The samples are written from the first byte, and the other bytes do not change."""
+        buf = bytearray(b"\xab" * (self.size + 17))
+        arr = _load(self.wav, sample_fmt="fltp", storage=memoryview(buf)[1:])
+        np.testing.assert_array_equal(arr, _load(self.wav, sample_fmt="fltp"))
+        self.assertEqual(bytes(buf[1 : 1 + self.size]), arr.tobytes())
+        self.assertEqual(buf[0], 0xAB)
+        self.assertEqual(bytes(buf[1 + self.size :]), b"\xab" * 16)
+
+    def test_time_window(self) -> None:
+        """A time window writes only the samples of the window."""
+        window = {"time_offset_seconds": 0.0125, "duration_seconds": 0.05}
+        ref = _load(self.wav, sample_fmt="flt", **window)
+        out = np.zeros(self.size // 4, dtype=np.float32)
+        hyp = _load(self.wav, sample_fmt="flt", storage=memoryview(out), **window)
+        np.testing.assert_array_equal(hyp, ref)
+        np.testing.assert_array_equal(out[ref.size :], 0)
+
+    @parameterized.expand([("flt",), ("fltp",)])
+    def test_cpu_storage(self, sample_fmt: str) -> None:
+        """The samples are written into a ``CPUStorage``, which the result keeps alive."""
+        storage = spdl.io.cpu_storage(self.size, pin_memory=False)
+        hyp = spdl.io.load_wav(self.wav, sample_fmt=sample_fmt, storage=storage)
+        del storage
+        np.testing.assert_array_equal(
+            spdl.io.to_numpy(hyp), _load(self.wav, sample_fmt=sample_fmt)
+        )
+
+    def test_storage_stays_pinned(self) -> None:
+        """The memory of a memoryview storage stays valid while the result uses it."""
+        buf = bytearray(self.size)
+        mv = memoryview(buf)
+        arr = _load(self.wav, sample_fmt="flt", storage=mv)
+        mv.release()
+        with self.assertRaises(BufferError):
+            buf.extend(b"\0")
+        np.testing.assert_array_equal(arr, _load(self.wav, sample_fmt="flt"))
+
+    def test_too_small(self) -> None:
+        """A storage that is too small raises ``ValueError`` and is not written."""
+        msg = (
+            f"storage is too small: the output needs {self.size} bytes, "
+            f"but storage has {self.size - 1} bytes"
+        )
+        buf = bytearray(self.size - 1)
+        with self.assertRaisesRegex(ValueError, msg):
+            spdl.io.load_wav(self.wav, sample_fmt="flt", storage=memoryview(buf))
+        self.assertEqual(buf, bytearray(self.size - 1))
+        storage = spdl.io.cpu_storage(self.size - 1, pin_memory=False)
+        with self.assertRaisesRegex(ValueError, msg):
+            spdl.io.load_wav(self.wav, sample_fmt="flt", storage=storage)
+
+    def test_needs_sample_fmt(self) -> None:
+        """A storage without ``sample_fmt`` raises ``ValueError``."""
+        with self.assertRaisesRegex(ValueError, "storage needs sample_fmt"):
+            spdl.io.load_wav(self.wav, storage=memoryview(bytearray(self.size)))
+
+    def test_invalid_memoryview(self) -> None:
+        """A read-only, non-contiguous or released memoryview raises ``ValueError``."""
+        released = memoryview(bytearray(self.size))
+        released.release()
+        cases = [
+            ("read_only", memoryview(bytes(self.size))),
+            ("non_contiguous", memoryview(bytearray(2 * self.size))[::2]),
+            ("released", released),
+        ]
+        for name, mv in cases:
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, "storage must be a writable"):
+                    spdl.io.load_wav(self.wav, sample_fmt="flt", storage=mv)
+
+    def test_overlap_with_input(self) -> None:
+        """A storage in the memory of the input raises ``ValueError``."""
+        buf = bytearray(self.wav) + bytearray(self.size)
+        data = memoryview(buf)[: len(self.wav)]
+        storage = memoryview(buf)[len(self.wav) - 8 :]
+        with self.assertRaisesRegex(ValueError, "must not overlap"):
+            spdl.io.load_wav(data, sample_fmt="flt", storage=storage)
+
+    def test_invalid_type(self) -> None:
+        """A storage that is not a ``CPUStorage`` or a ``memoryview`` raises ``TypeError``."""
+        for storage in (bytearray(self.size), np.empty(self.size, np.uint8)):
+            with self.assertRaises(TypeError):
+                spdl.io.load_wav(self.wav, sample_fmt="flt", storage=storage)  # type: ignore[arg-type]
