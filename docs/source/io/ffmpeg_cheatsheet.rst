@@ -384,7 +384,14 @@ Audio filters — ``get_audio_filter_desc(...)``
 ``filter_desc=`` (≈ ``-af``). The filters are emitted in a fixed order —
 ``num_channels`` → ``sample_rate`` → ``timestamp`` → ``num_frames`` → your
 custom ``filter_desc`` → ``sample_fmt`` — so the sample-format conversion is
-always applied last.
+always applied last. The channel conversion converts the samples to floating
+point (``fltp``, or ``sample_fmt`` if it is a floating-point format). The
+resampling, the trimming and your filters also run in floating point, and the
+final ``sample_fmt`` conversion quantizes the samples once. The downmix gain is
+the same as ``ffmpeg -ac``: the standard gain for a floating-point
+``sample_fmt``, and the normalized gain for an integer ``sample_fmt``
+(``aresample=rematrix_maxval=1`` before the channel conversion), which
+prevents clipping.
 
 .. list-table::
    :header-rows: 1
@@ -398,7 +405,7 @@ always applied last.
      - ``aresample=16000``
    * - ``num_channels=1``
      - ``-ac 1``
-     - ``aformat=channel_layouts=1c``
+     - ``aformat=sample_fmts=fltp:channel_layouts=mono``
    * - ``sample_fmt="fltp"``
      - ``-sample_fmt fltp``
      - ``aformat=sample_fmts=fltp``
@@ -417,7 +424,7 @@ always applied last.
    .. code-block:: text
 
       ffmpeg -i in.wav \
-        -af "aformat=channel_layouts=1c,aresample=16000,atrim=start=0.0:end=10.0,volume=0.5,aformat=sample_fmts=fltp" \
+        -af "aformat=sample_fmts=fltp:channel_layouts=mono,aresample=16000,atrim=start=0.0:end=10.0,volume=0.5,aformat=sample_fmts=fltp" \
         out.wav
 
    .. code-block:: python
@@ -430,7 +437,7 @@ always applied last.
           filter_desc="volume=0.5",
       )
       # creates
-      # "aformat=channel_layouts=1c,aresample=16000,atrim=start=0.0:end=10.0,volume=0.5,aformat=sample_fmts=fltp"
+      # "aformat=sample_fmts=fltp:channel_layouts=mono,aresample=16000,atrim=start=0.0:end=10.0,volume=0.5,aformat=sample_fmts=fltp"
 
       # Use it when decoding. Providing timestamp to demuxer reduces the amount of processing:
       packets = spdl.io.demux_audio("in.wav", timestamp=(0.0, 10.0))
