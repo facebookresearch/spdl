@@ -558,6 +558,7 @@ TEST(ConvertToRgb24Test, JpegFormatsAreCloseToTheFilterGraph) {
                         format != AV_PIX_FMT_YUV444P && (width & 1)) ||
           ((format == AV_PIX_FMT_YUVJ420P || format == AV_PIX_FMT_YUV420P) &&
            (height & 1));
+      EXPECT_EQ(can_convert_to_rgb24(frame.get()), !odd);
       if (odd) {
         EXPECT_EQ(out, nullptr);
         continue;
@@ -566,6 +567,9 @@ TEST(ConvertToRgb24Test, JpegFormatsAreCloseToTheFilterGraph) {
       EXPECT_EQ(out->format, AV_PIX_FMT_RGB24);
       EXPECT_EQ(out->pts, frame->pts);
       const auto hyp = get_rgb24_bytes(out.get());
+      std::vector<uint8_t> packed(hyp.size());
+      convert_to_rgb24(frame.get(), packed.data(), ptrdiff_t{3} * width);
+      EXPECT_EQ(packed, hyp);
       std::vector<AVFramePtr> frames;
       frames.push_back(make_jpeg_frame(format, range, width, height));
       const auto ref =

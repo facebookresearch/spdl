@@ -10,6 +10,7 @@
 
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -32,13 +33,21 @@ bool is_pixel_format_conversion(const std::string& filter_desc);
 // handles.
 bool is_rgb24_conversion(const std::string& filter_desc);
 
-// Convert a decoded YUV frame to a new RGB24 frame with `yuv_to_rgb`, as
-// `DirectConverter` converts it (the same pixel formats, color matrices,
-// ranges and chroma upsampling). nullptr if `DirectConverter` passes such
-// frames to the filter graph, and for frames whose subsampled width or height
-// is odd (at any bit depth), whose chroma the filter graph's `swscale`
-// scales to the luma size. The new frame takes the properties of `frame`
-// (timestamp, metadata), tagged as full-range RGB.
+// Whether `convert_to_rgb24` converts `frame`: a decoded YUV frame that
+// `DirectConverter` converts directly (the same pixel formats, color
+// matrices and ranges), except a frame whose subsampled width or height is
+// odd (at any bit depth), whose chroma the filter graph's `swscale` scales to
+// the luma size.
+bool can_convert_to_rgb24(const AVFrame* frame);
+
+// Convert `frame` to RGB24 with `yuv_to_rgb`, as `DirectConverter` converts
+// it, into `dst` (rows `linesize` bytes apart).
+// Throws if `can_convert_to_rgb24` is false.
+void convert_to_rgb24(const AVFrame* frame, uint8_t* dst, ptrdiff_t linesize);
+
+// Convert `frame` to a new RGB24 frame, or return nullptr if
+// `can_convert_to_rgb24` is false. The new frame takes the properties of
+// `frame` (timestamp, metadata), tagged as full-range RGB.
 AVFramePtr convert_to_rgb24(const AVFrame* frame);
 
 // Converts decoded YUV video frames to RGB, for a filter graph that only

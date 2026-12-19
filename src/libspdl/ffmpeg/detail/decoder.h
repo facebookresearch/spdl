@@ -82,7 +82,7 @@ class DecoderImpl {
   CPUBufferPtr decode_packets_to_buffer(
       PacketsPtr<media> packets,
       int num_frames)
-    requires VideoMedia<media>;
+    requires VisualMedia<media>;
   CPUBufferPtr decode_packets_to_buffer(
       PacketsPtr<media> packets,
       int num_frames)
