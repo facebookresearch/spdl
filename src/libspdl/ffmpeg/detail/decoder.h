@@ -28,6 +28,10 @@ class DecoderImpl {
   // The configured `skip_frame`, restored by `reset`.
   int skip_frame_;
   std::optional<std::string> filter_desc_;
+  // Whether the filter graph is built on first use: for images whose filter
+  // graph only converts the pixel format to RGB24, which most images do not
+  // use (see `convert_to_rgb24`).
+  bool lazy_filter_graph_;
   std::optional<FilterGraphImpl> filter_graph_;
 
   // Used only for video streaming decoding.
@@ -82,7 +86,7 @@ class DecoderImpl {
   CPUBufferPtr decode_packets_to_buffer(
       PacketsPtr<media> packets,
       int num_frames)
-    requires VideoMedia<media>;
+    requires VisualMedia<media>;
   CPUBufferPtr decode_packets_to_buffer(
       PacketsPtr<media> packets,
       int num_frames)
