@@ -9,6 +9,7 @@
 #include <libspdl/ffmpeg/adaptor.h>
 
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
+#include "libspdl/ffmpeg/detail/png_stream_info.h"
 #include "libspdl/ffmpeg/detail/stream_info.h"
 
 #include <memory>
@@ -21,16 +22,22 @@ using namespace spdl::core::detail;
 
 namespace spdl::core {
 namespace {
-// A JPEG file opens without the format probe (see `open_jpeg_path`), unless
-// the format or format options are given. Other paths open with the format
+// A `.png` file of a PNG image that is not animated opens with `png_pipe`
+// (see `open_png_path`), and a JPEG file opens with `image2` (see
+// `open_jpeg_path`), without the format probe, unless the format is given
+// (and for JPEG files, the format options). Other paths open with the format
 // probe.
 AVFormatInputContextPtr open_input(
     const std::string& url,
     const DemuxConfig& dmx_cfg) {
-  if (!dmx_cfg.format &&
-      (!dmx_cfg.format_options || dmx_cfg.format_options->empty())) {
-    if (auto ret = open_jpeg_path(url)) {
+  if (!dmx_cfg.format) {
+    if (auto ret = open_png_path(url, dmx_cfg.format_options)) {
       return ret;
+    }
+    if (!dmx_cfg.format_options || dmx_cfg.format_options->empty()) {
+      if (auto ret = open_jpeg_path(url)) {
+        return ret;
+      }
     }
   }
   return get_input_format_ctx(url, dmx_cfg.format, dmx_cfg.format_options);
