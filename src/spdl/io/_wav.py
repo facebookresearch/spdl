@@ -83,6 +83,8 @@ def load_wav(
 
     .. versionchanged:: 0.10.0
        24-bit PCM is supported when ``sample_fmt`` is given.
+       ``WAVE_FORMAT_EXTENSIBLE`` data with a PCM or IEEE float sub-format is
+       supported.
 
     Args:
         data: Binary WAV data as bytes, bytearray, or memoryview
@@ -148,6 +150,10 @@ def parse_wav(data: _Buffer) -> "WAVHeader":
     .. versionchanged:: 0.8.0
        The ``data`` argument now accepts mutable ``bytearray`` inputs without
        copying the input buffer.
+
+    .. versionchanged:: 0.10.0
+       For ``WAVE_FORMAT_EXTENSIBLE`` (65534) data with a PCM or IEEE float
+       sub-format, ``audio_format`` is the code of the sub-format (1 or 3).
 
     Args:
         data: Binary WAV data as bytes, bytearray, or memoryview

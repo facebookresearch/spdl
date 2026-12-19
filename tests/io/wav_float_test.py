@@ -93,20 +93,45 @@ def _encode(name: str, samples: NDArray) -> bytes:
     return samples.astype(np.uint8).tobytes()
 
 
-def make_wav(name: str, audio_format: int, bits: int, samples: NDArray) -> bytes:
-    """Make a WAV file with a plain (16-byte) fmt chunk."""
+# The GUID of a sub-format of WAVE_FORMAT_EXTENSIBLE, after its format code.
+GUID_SUFFIX = bytes.fromhex("000000001000800000aa00389b71")
+CHANNEL_MASKS = {1: 0x4, 2: 0x3, 6: 0x3F}
+
+
+def make_wav(
+    name: str,
+    audio_format: int,
+    bits: int,
+    samples: NDArray,
+    *,
+    extensible: bool = False,
+    valid_bits: int | None = None,
+) -> bytes:
+    """Make a WAV file.
+
+    The fmt chunk is the plain one (16 bytes), or WAVE_FORMAT_EXTENSIBLE (40
+    bytes) with ``audio_format`` as the sub-format.
+    """
     num_channels = samples.shape[1]
     data = _encode(name, samples)
     block_align = num_channels * bits // 8
     fmt = struct.pack(
         "<HHIIHH",
-        audio_format,
+        0xFFFE if extensible else audio_format,
         num_channels,
         SAMPLE_RATE,
         SAMPLE_RATE * block_align,
         block_align,
         bits,
     )
+    if extensible:
+        fmt += struct.pack(
+            "<HHI",
+            22,
+            bits if valid_bits is None else valid_bits,
+            CHANNEL_MASKS[num_channels],
+        )
+        fmt += struct.pack("<H", audio_format) + GUID_SUFFIX
     chunks = (
         b"fmt "
         + struct.pack("<I", len(fmt))
@@ -269,3 +294,85 @@ class LoadWAVFloatTest(unittest.TestCase):
         wav = make_wav("s16", 1, 16, _make_samples("s16", 1))
         with self.assertRaisesRegex(ValueError, "sample_fmt must be None"):
             spdl.io.load_wav(wav, sample_fmt=sample_fmt)
+
+
+class LoadWAVExtensibleTest(unittest.TestCase):
+    @parameterized.expand(
+        [
+            (name, fmt, bits, num_channels)
+            for name, fmt, bits in FORMATS
+            for num_channels in (2, 6)
+        ]
+    )
+    def test_bit_exact_with_ffmpeg(
+        self, name: str, audio_format: int, bits: int, num_channels: int
+    ) -> None:
+        """WAVE_FORMAT_EXTENSIBLE data converts bit-exact with FFmpeg."""
+        samples = _make_samples(name, num_channels, seed=bits)
+        wav = make_wav(name, audio_format, bits, samples, extensible=True)
+        ref = _ffmpeg_flt(wav, num_channels)
+        np.testing.assert_array_equal(
+            _load(wav, sample_fmt="flt").view(np.uint32), ref.view(np.uint32)
+        )
+        np.testing.assert_array_equal(
+            _load(wav, sample_fmt="fltp").view(np.uint32), ref.T.view(np.uint32)
+        )
+
+    def test_zero_copy_view(self) -> None:
+        """WAVE_FORMAT_EXTENSIBLE data gives the same native view as plain data."""
+        samples = _make_samples("s16", 2)
+        wav = make_wav("s16", 1, 16, samples, extensible=True)
+        hyp = _load(wav)
+        self.assertEqual(hyp.dtype, np.int16)
+        np.testing.assert_array_equal(hyp, samples)
+
+    @parameterized.expand([("s16", 1, 16), ("s24", 1, 24), ("f32", 3, 32)])
+    def test_parse_wav_gives_the_sub_format(
+        self, name: str, audio_format: int, bits: int
+    ) -> None:
+        """``parse_wav`` gives the code of the sub-format."""
+        wav = make_wav(
+            name, audio_format, bits, _make_samples(name, 2), extensible=True
+        )
+        header = spdl.io.parse_wav(wav)
+        self.assertEqual(header.audio_format, audio_format)
+        self.assertEqual(header.bits_per_sample, bits)
+
+    def test_valid_bits_in_a_larger_container(self) -> None:
+        """20 valid bits in a 24-bit container convert as 24-bit samples."""
+        samples = _make_samples("s24", 2) & ~0xF
+        wav = make_wav("s24", 1, 24, samples, extensible=True, valid_bits=20)
+        ref = make_wav("s24", 1, 24, samples)
+        np.testing.assert_array_equal(
+            _load(wav, sample_fmt="flt"), _load(ref, sample_fmt="flt")
+        )
+
+    @parameterized.expand(
+        [
+            ("adpcm_sub_format", 2, 16, None),
+            ("valid_bits_smaller_than_the_container", 1, 24, 12),
+        ]
+    )
+    def test_unsupported(
+        self, _: str, sub_format: int, bits: int, valid_bits: int | None
+    ) -> None:
+        """Other sub-formats and valid bits that do not fill the sample raise ``ValueError``."""
+        name = "s16" if bits == 16 else "s24"
+        wav = make_wav(
+            name,
+            sub_format,
+            bits,
+            _make_samples(name, 2),
+            extensible=True,
+            valid_bits=valid_bits,
+        )
+        self.assertEqual(spdl.io.parse_wav(wav).audio_format, 0xFFFE)
+        with self.assertRaisesRegex(ValueError, "Unsupported WAV audio format: 65534"):
+            spdl.io.load_wav(wav, sample_fmt="flt")
+
+    def test_short_extension(self) -> None:
+        """A WAVE_FORMAT_EXTENSIBLE fmt chunk without the extension raises ``ValueError``."""
+        wav = bytearray(make_wav("s16", 1, 16, _make_samples("s16", 2)))
+        struct.pack_into("<H", wav, 20, 0xFFFE)
+        with self.assertRaisesRegex(ValueError, "Unsupported WAV audio format: 65534"):
+            spdl.io.load_wav(bytes(wav))

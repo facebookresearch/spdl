@@ -19,7 +19,11 @@ class WAVHeader:
 
     @property
     def audio_format(self) -> int:
-        """Audio format code (1=PCM, 3=IEEE float, etc.)"""
+        """
+        Audio format code (1=PCM, 3=IEEE float, etc.). For
+        WAVE_FORMAT_EXTENSIBLE (65534) with a PCM or IEEE float
+        sub-format, the code of the sub-format.
+        """
 
     @property
     def num_channels(self) -> int:
@@ -80,7 +84,9 @@ def parse_wav(data: memoryview) -> WAVHeader:
 
     Returns:
         WAVHeader: Object containing WAV header information with attributes:
-            - audio_format: Audio format code (1=PCM, 3=IEEE float, etc.)
+            - audio_format: Audio format code (1=PCM, 3=IEEE float, etc.),
+              or the code of the PCM or IEEE float sub-format of
+              WAVE_FORMAT_EXTENSIBLE
             - num_channels: Number of audio channels
             - sample_rate: Sample rate in Hz
             - byte_rate: Byte rate (sample_rate * num_channels * bits_per_sample / 8)
