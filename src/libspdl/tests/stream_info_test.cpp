@@ -16,10 +16,13 @@
 
 #include <bit>
 #include <cstring>
+#include <fstream>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <vector>
 
@@ -930,6 +933,255 @@ TEST(StreamInfoTest, FailedProbeAfterOpeningRunsAgain) {
         demuxer.get_default_stream_index(MediaType::Audio), std::runtime_error);
     EXPECT_EQ(num_probes, i);
   }
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// JPEG
+////////////////////////////////////////////////////////////////////////////////
+
+// A JPEG segment: the marker, the length and the payload.
+Bytes segment(uint8_t marker, const Bytes& payload) {
+  const size_t length = payload.size() + 2;
+  Bytes ret{
+      0xFF,
+      marker,
+      static_cast<uint8_t>(length >> 8),
+      static_cast<uint8_t>(length & 0xFF)};
+  ret.insert(ret.end(), payload.begin(), payload.end());
+  return ret;
+}
+
+Bytes text(std::string_view s, bool nul = true) {
+  Bytes ret(s.begin(), s.end());
+  if (nul) {
+    ret.push_back(0);
+  }
+  return ret;
+}
+
+// A JFIF segment with the pixel density `x`:`y`.
+Bytes jfif(int x, int y) {
+  auto payload = text("JFIF");
+  const Bytes rest{
+      1,
+      2,
+      0,
+      static_cast<uint8_t>(x >> 8),
+      static_cast<uint8_t>(x & 0xFF),
+      static_cast<uint8_t>(y >> 8),
+      static_cast<uint8_t>(y & 0xFF),
+      0,
+      0};
+  payload.insert(payload.end(), rest.begin(), rest.end());
+  return segment(0xE0, payload);
+}
+
+// A frame header of three components (IDs 1, 2, 3) of 96x64 8-bit samples,
+// with the luma sampling factors `luma`.
+Bytes sof(uint8_t marker = 0xC0, uint8_t luma = 0x22, uint8_t bits = 8) {
+  return segment(
+      marker, {bits, 0, 64, 0, 96, 3, 1, luma, 0, 2, 0x11, 1, 3, 0x11, 1});
+}
+
+// The start of an image: SOI, then `segments`.
+Bytes image(const std::vector<Bytes>& segments) {
+  Bytes ret{0xFF, 0xD8};
+  for (const auto& s : segments) {
+    ret.insert(ret.end(), s.begin(), s.end());
+  }
+  return ret;
+}
+
+JpegHeaderStatus parse(const Bytes& data, JpegStreamParameters& p) {
+  return parse_jpeg_stream_parameters(data, p);
+}
+
+TEST(JpegParserTest, ParsesTheFrameHeader) {
+  const Bytes tables = segment(0xDB, Bytes(65, 1));
+  const std::tuple<uint8_t, uint8_t, AVPixelFormat> cases[] = {
+      {0xC0, 0x22, AV_PIX_FMT_YUVJ420P},
+      {0xC1, 0x21, AV_PIX_FMT_YUVJ422P},
+      {0xC2, 0x11, AV_PIX_FMT_YUVJ444P}};
+  for (const auto& [marker, luma, format] : cases) {
+    JpegStreamParameters p;
+    ASSERT_EQ(
+        parse(image({jfif(1, 1), tables, sof(marker, luma)}), p),
+        JpegHeaderStatus::Found);
+    EXPECT_EQ(p.format, format);
+    EXPECT_EQ(p.width, 96);
+    EXPECT_EQ(p.height, 64);
+    EXPECT_EQ(p.profile, marker);
+    EXPECT_EQ(av_cmp_q(p.sample_aspect_ratio, AVRational{1, 1}), 0);
+  }
+}
+
+TEST(JpegParserTest, TakesTheJfifDensityAsTheAspectRatio) {
+  JpegStreamParameters p;
+  ASSERT_EQ(parse(image({jfif(72, 96), sof()}), p), JpegHeaderStatus::Found);
+  EXPECT_EQ(p.sample_aspect_ratio.num, 72);
+  EXPECT_EQ(p.sample_aspect_ratio.den, 96);
+  ASSERT_EQ(parse(image({jfif(0, 1), sof()}), p), JpegHeaderStatus::Found);
+  EXPECT_EQ(p.sample_aspect_ratio.num, 0);
+  EXPECT_EQ(p.sample_aspect_ratio.den, 1);
+  ASSERT_EQ(parse(image({sof()}), p), JpegHeaderStatus::Found);
+  EXPECT_EQ(p.sample_aspect_ratio.num, 0);
+}
+
+TEST(JpegParserTest, AcceptsMetadataSegmentsAndComments) {
+  JpegStreamParameters p;
+  EXPECT_EQ(
+      parse(
+          image(
+              {segment(0xE1, text("Exif")),
+               segment(0xE1, text("http://ns.adobe.com/xap/1.0/")),
+               segment(0xE2, text("ICC_PROFILE")),
+               segment(0xFE, text("Lavc61.19.100", false)),
+               segment(0xC4, Bytes(29, 0)),
+               segment(0xDD, {0, 4}),
+               // Fill bytes before a marker.
+               Bytes{0xFF, 0xFF},
+               sof()}),
+          p),
+      JpegHeaderStatus::Found);
+}
+
+TEST(JpegParserTest, RejectsWhatTheDecoderInterprets) {
+  const std::vector<std::pair<std::string, Bytes>> cases = {
+      {"12-bit", sof(0xC0, 0x22, 12)},
+      {"lossless", sof(0xC3)},
+      {"arithmetic", sof(0xC9)},
+      {"4:1:1", sof(0xC0, 0x41)},
+      {"gray", segment(0xC0, {8, 0, 64, 0, 96, 1, 1, 0x11, 0})},
+      {"RGB IDs",
+       segment(
+           0xC0,
+           {8, 0, 64, 0, 96, 3, 'R', 0x11, 0, 'G', 0x11, 0, 'B', 0x11, 0})},
+      {"chroma 2x1",
+       segment(0xC0, {8, 0, 64, 0, 96, 3, 1, 0x22, 0, 2, 0x21, 1, 3, 0x11, 1})},
+      {"zero height",
+       segment(0xC0, {8, 0, 0, 0, 96, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1})},
+      {"Adobe", segment(0xEE, text("Adobe", false))},
+      {"AVI1", segment(0xE0, text("AVI1"))},
+      {"short JFIF", segment(0xE0, text("JFIF"))},
+      {"MPF", segment(0xE2, text("MPF"))},
+      {"ITU601 comment", segment(0xFE, text("CS=ITU601", false))},
+      {"scan before the frame", segment(0xDA, {1, 1, 0, 0, 63, 0})},
+      {"short segment", Bytes{0xFF, 0xDB, 0, 1}},
+  };
+  for (const auto& [name, s] : cases) {
+    SCOPED_TRACE(name);
+    JpegStreamParameters p;
+    EXPECT_EQ(
+        parse(image({jfif(1, 1), s, sof()}), p), JpegHeaderStatus::Ineligible);
+  }
+  JpegStreamParameters p;
+  EXPECT_EQ(parse(Bytes{0x89, 'P', 'N', 'G'}, p), JpegHeaderStatus::Ineligible);
+}
+
+TEST(JpegParserTest, ReportsTruncatedData) {
+  const auto data = image({jfif(1, 1), segment(0xDB, Bytes(65, 1)), sof()});
+  for (size_t size = 0; size < data.size(); ++size) {
+    SCOPED_TRACE(size);
+    JpegStreamParameters p;
+    EXPECT_EQ(
+        parse(Bytes(data.begin(), data.begin() + size), p),
+        JpegHeaderStatus::Truncated);
+  }
+}
+
+// A complete image: the header, a scan with stuffed bytes and a restart
+// marker in its entropy-coded data, and the EOI.
+Bytes complete_image() {
+  auto ret = image(
+      {jfif(1, 1),
+       segment(0xDB, Bytes(65, 1)),
+       sof(),
+       segment(0xDA, {1, 1, 0, 0, 63, 0})});
+  const Bytes entropy{0x12, 0xFF, 0x00, 0x34, 0xFF, 0xD0, 0x56, 0xFF, 0xD9};
+  ret.insert(ret.end(), entropy.begin(), entropy.end());
+  return ret;
+}
+
+TEST(SingleJpegTest, AcceptsOneCompleteImage) {
+  EXPECT_TRUE(is_single_jpeg(complete_image()));
+  // A progressive image: several scans, with tables between them.
+  auto progressive = complete_image();
+  progressive.resize(progressive.size() - 2);
+  for (const auto& s :
+       {segment(0xC4, Bytes(29, 0)), segment(0xDA, {1, 1, 0, 0, 63, 0})}) {
+    progressive.insert(progressive.end(), s.begin(), s.end());
+  }
+  const Bytes tail{0x78, 0xFF, 0x00, 0xFF, 0xD9};
+  progressive.insert(progressive.end(), tail.begin(), tail.end());
+  EXPECT_TRUE(is_single_jpeg(progressive));
+}
+
+TEST(SingleJpegTest, RejectsOtherData) {
+  const auto one = complete_image();
+  auto two = one;
+  two.insert(two.end(), one.begin(), one.end());
+  auto trailing = one;
+  trailing.push_back(0);
+  const Bytes truncated(one.begin(), one.end() - 2);
+  // An EOI inside the entropy-coded data, before the end.
+  auto early_eoi = one;
+  early_eoi.insert(early_eoi.end() - 2, {0xFF, 0xD9, 0x00, 0xFF});
+  // Another SOI inside the entropy-coded data.
+  auto inner_soi = one;
+  inner_soi.insert(inner_soi.end() - 2, {0xFF, 0xD8});
+  const std::vector<std::pair<std::string, Bytes>> cases = {
+      {"two images", two},
+      {"data after the EOI", trailing},
+      {"no EOI", truncated},
+      {"early EOI", early_eoi},
+      {"inner SOI", inner_soi},
+      {"PNG", Bytes{0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}},
+      {"empty", Bytes{}},
+  };
+  for (const auto& [name, data] : cases) {
+    SCOPED_TRACE(name);
+    EXPECT_FALSE(is_single_jpeg(data));
+  }
+}
+
+TEST(SingleJpegTest, ChoosesTheInputFormatOfFFmpeg) {
+  const auto data = complete_image();
+  EXPECT_EQ(get_jpeg_input_format(data), "jpeg_pipe");
+  auto two = data;
+  two.insert(two.end(), data.begin(), data.end());
+  EXPECT_EQ(get_jpeg_input_format(two), std::nullopt);
+
+  const auto write = [](const std::string& name, const Bytes& content) {
+    const auto path = ::testing::TempDir() + name;
+    std::ofstream{path, std::ios::binary}.write(
+        reinterpret_cast<const char*>(content.data()),
+        static_cast<std::streamsize>(content.size()));
+    return path;
+  };
+  // A `.jpg` or `.jpeg` file that starts with an SOI opens with `image2`, as
+  // with the probe (also for several images), with the I/O context of the
+  // file. The stream information then comes from the header.
+  for (const auto& [name, content] : std::vector<std::pair<std::string, Bytes>>{
+           {"a.JPG", data}, {"b.jpeg", two}}) {
+    SCOPED_TRACE(name);
+    auto fmt_ctx = open_jpeg_path(write(name, content));
+    ASSERT_NE(fmt_ctx, nullptr);
+    EXPECT_STREQ(fmt_ctx->iformat->name, "image2");
+    ASSERT_NE(fmt_ctx->pb, nullptr);
+    EXPECT_EQ(fmt_ctx->flags & AVFMT_FLAG_CUSTOM_IO, 0);
+    EXPECT_EQ(fill_jpeg_stream_info(fmt_ctx.get()), 0);
+    EXPECT_EQ(fmt_ctx->streams[0]->codecpar->width, 96);
+    EXPECT_EQ(fmt_ctx->streams[0]->codecpar->height, 64);
+  }
+  // Other extensions, other content and missing files take the probe.
+  EXPECT_EQ(open_jpeg_path(write("c.png", data)), nullptr);
+  EXPECT_EQ(open_jpeg_path(write("d.jfif", data)), nullptr);
+  EXPECT_EQ(
+      open_jpeg_path(write("e.jpg", Bytes{0x89, 'P', 'N', 'G'})), nullptr);
+  EXPECT_EQ(
+      open_jpeg_path(write("f.jpg", Bytes{0xFF, 0xD8, 0xFF, 0xF7})), nullptr);
+  EXPECT_EQ(open_jpeg_path("missing.jpg"), nullptr);
+  EXPECT_EQ(open_jpeg_path(write("g%03d.jpg", data)), nullptr);
 }
 
 } // namespace

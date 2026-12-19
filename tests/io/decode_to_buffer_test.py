@@ -4,13 +4,14 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Decoding video straight into a buffer gives the same buffer as decoding
-the frames and converting them, with any number of decoder threads."""
+"""Decoding video and images straight into a buffer gives the same buffer as
+decoding the frames and converting them, with any number of decoder threads."""
 
 import unittest
 from typing import Any
 from unittest import mock
 
+import numpy as np
 import spdl.io
 from parameterized import parameterized
 from spdl.io import _core, _fuse, _sampling
@@ -300,26 +301,45 @@ class TestDecodeToBuffer(unittest.TestCase):
             self.assertNotIn("convert", merged)
 
     def test_merge(self) -> None:
-        """Only a video decoding whose frames have no other use is merged with
-        their conversion."""
+        """Only a video or image decoding whose frames have no other use is
+        merged with their conversion."""
+        for media in ("video", "image"):
+            with self.subTest(media=media):
+                merged = _fuse._decode_to_buffer(
+                    [
+                        ("decode", {"media": media, "src": 0, "out": 1}, [0], [1]),
+                        (
+                            "convert",
+                            {
+                                "media": media,
+                                "srcs": [1],
+                                "out": 2,
+                                "batch": False,
+                                "storage": None,
+                            },
+                            [1],
+                            [2],
+                        ),
+                    ],
+                    {1},
+                )
+                self.assertEqual(
+                    merged,
+                    [
+                        (
+                            "decode",
+                            {"media": media, "src": 0, "out": 2, "to_buffer": True},
+                            [0],
+                            [2],
+                        )
+                    ],
+                )
         decode = ("decode", {"media": "video", "src": 0, "out": 1}, [0], [1])
         convert: Any = (
             "convert",
             {"media": "video", "srcs": [1], "out": 2, "batch": False, "storage": None},
             [1],
             [2],
-        )
-        merged = _fuse._decode_to_buffer([decode, convert], {1})
-        self.assertEqual(
-            merged,
-            [
-                (
-                    "decode",
-                    {"media": "video", "src": 0, "out": 2, "to_buffer": True},
-                    [0],
-                    [2],
-                )
-            ],
         )
         sampled = ("sample_decode", {"src": 0, "outs": [1, 2]}, [0], [1, 2])
         batch: Any = (
@@ -390,3 +410,100 @@ class TestDecodeToBuffer(unittest.TestCase):
             ([convert], {1}),  # The frames were decoded earlier.
         ):
             self.assertEqual(_fuse._decode_to_buffer(ops, dead), ops)
+
+
+# name -> (size, pixel format, file extension) of one image.
+_IMAGES: dict[str, tuple[str, str, str]] = {
+    "yuvj420p": ("96x64", "yuvj420p", "jpeg"),
+    "yuvj422p": ("96x64", "yuvj422p", "jpeg"),
+    "yuvj444p": ("96x64", "yuvj444p", "jpeg"),
+    "yuvj420p_odd": ("97x65", "yuvj420p", "jpeg"),
+    "rgb24_png": ("96x64", "rgb24", "png"),
+    "gray_png": ("96x64", "gray", "png"),
+}
+
+_IMAGE_FILTERS: dict[str, str | None] = {
+    "rgb": "format=pix_fmts=rgb24",
+    "scale_rgb": spdl.io.get_video_filter_desc(
+        scale_width=48, scale_height=32, pix_fmt="rgb24"
+    ),
+    "native": None,
+}
+
+
+def _image(name: str) -> str:
+    if name not in _SAMPLES:
+        size, pix_fmt, ext = _IMAGES[name]
+        _SAMPLES[name] = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size={size} "
+            f"-frames:v 1 -pix_fmt {pix_fmt} sample.{ext}"
+        )
+    return _SAMPLES[name].path
+
+
+class TestDecodeImageToBuffer(unittest.TestCase):
+    @parameterized.expand(
+        # `convert_frames` does not support the native frames of odd sizes.
+        [
+            (i, f)
+            for i in _IMAGES
+            for f in _IMAGE_FILTERS
+            if not (i == "yuvj420p_odd" and f == "native")
+        ]
+    )
+    def test_same_as_convert_frames(self, image: str, filter_name: str) -> None:
+        """The buffer of an image, its shape and its metadata equal converting
+        the decoded frame: JPEG images that are converted straight into the
+        buffer, and those that take the filter graph (odd sizes, PNG, resize,
+        no conversion)."""
+        path = _image(image)
+        filter_desc = _IMAGE_FILTERS[filter_name]
+        ref: Any = spdl.io.convert_frames(
+            spdl.io.decode_packets(spdl.io.demux_image(path), filter_desc=filter_desc)
+        )
+        buffer: Any = _core._decode_packets_to_buffer(
+            spdl.io.demux_image(path), None, filter_desc
+        )
+        np.testing.assert_array_equal(
+            spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), strict=True
+        )
+        self.assertEqual(buffer.metadata.pts, ref.metadata.pts)
+        self.assertEqual(buffer.metadata.time_base, ref.metadata.time_base)
+
+    def test_load_image(self) -> None:
+        """`load_image` decodes straight into the buffer: its eager steps,
+        and the fused and cached program."""
+        path = _image("yuvj420p")
+        ref = spdl.io.convert_frames(spdl.io.decode_packets(spdl.io.demux_image(path)))
+        eager = spdl.io.load_image.__wrapped__  # type: ignore[attr-defined]
+        with mock.patch.object(
+            _core,
+            "_decode_packets_to_buffer",
+            wraps=_core._decode_packets_to_buffer,
+        ) as to_buffer:
+            buffer = eager(path)
+        to_buffer.assert_called_once()
+        np.testing.assert_array_equal(
+            spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), strict=True
+        )
+
+        merged: list[Any] = []
+        original = _fuse._decode_to_buffer
+
+        def merge(*args: Any) -> Any:
+            ret = original(*args)
+            merged.extend(ret)
+            return ret
+
+        _fuse._clear_caches()
+        with mock.patch.object(_fuse, "_decode_to_buffer", side_effect=merge):
+            # The first call runs eagerly, the second traces the program, and
+            # the third runs the cached program.
+            buffers = [spdl.io.load_image(path) for _ in range(3)]
+        self.assertIn(
+            ("decode", True), [(op, kw.get("to_buffer")) for op, kw, _, _ in merged]
+        )
+        for buffer in buffers:
+            np.testing.assert_array_equal(
+                spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), strict=True
+            )

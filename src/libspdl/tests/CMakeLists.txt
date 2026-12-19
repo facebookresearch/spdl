@@ -52,12 +52,14 @@ set(test_sources
   codec_context_release_test.cpp
   codec_test.cpp
   color_test.cpp
+  decoder_options_test.cpp
   direct_conversion_test.cpp
   encoder_test.cpp
   frames_test.cpp
   muxer_test.cpp
   packets_serialization_test.cpp
   packets_test.cpp
+  png_stream_info_test.cpp
   rational_utils_test.cpp
   smoke_test.cpp
   storage_test.cpp
