@@ -244,9 +244,10 @@ void open_codec_for_decode(
     const std::optional<OptionDict>& decoder_options) {
   AVDictionaryDPtr option = get_option_dict(decoder_options);
 
-  // Default to single thread execution.
+  // Default to single thread execution. The field is set directly, because
+  // `avcodec_open2` looks up each option of the dictionary by its name.
   if (!av_dict_get(option, "threads", nullptr, 0)) {
-    av_dict_set(option, "threads", "1", 0);
+    codec_ctx->thread_count = 1;
   }
   {
     TRACE_EVENT("decoding", "avcodec_open2");
