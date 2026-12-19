@@ -20,6 +20,7 @@ from . import lib as _libspdl
 from ._convert import ArrayInterface
 
 if TYPE_CHECKING:
+    CPUStorage = _libspdl._libspdl.CPUStorage
     WAVHeader = _libspdl._wav.WAVHeader
 
 
@@ -72,6 +73,7 @@ def load_wav(
     duration_seconds: float | None = None,
     *,
     sample_fmt: str | None = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> ArrayInterface:
     """Extract audio samples from WAV data.
 
@@ -110,6 +112,16 @@ def load_wav(
 
             .. versionadded:: 0.10.0
 
+        storage: The memory to write the float32 samples to: a
+            :py:class:`CPUStorage` (see :py:func:`cpu_storage`, for example
+            page-locked memory for the transfer to GPU), or a writable,
+            C-contiguous ``memoryview`` (for example, of a slot of a batch
+            array). The samples are written from the first byte of the
+            memory, and the returned array views only the bytes that it
+            uses. The other bytes do not change. It needs ``sample_fmt``.
+
+            .. versionadded:: 0.10.0
+
     Returns:
         ArrayInterface: Object exposing audio samples through the Array Interface Protocol.
             The object can be consumed by NumPy (np.asarray) and other libraries supporting
@@ -126,7 +138,12 @@ def load_wav(
     Raises:
         ValueError: If the WAV data is invalid or time range is out of bounds,
             if ``sample_fmt`` is not one of the values above, or if the data
-            is 24-bit PCM and ``sample_fmt`` is ``None``.
+            is 24-bit PCM and ``sample_fmt`` is ``None``. Also if ``storage``
+            is given without ``sample_fmt``, is too small, overlaps ``data``,
+            or is a ``memoryview`` that is read-only, not C-contiguous or
+            released.
+        TypeError: If ``storage`` is not a ``CPUStorage``, a ``memoryview``
+            or ``None``.
 
     .. seealso::
 
@@ -140,8 +157,17 @@ def load_wav(
         time_offset_seconds=time_offset_seconds,
         duration_seconds=duration_seconds,
         sample_fmt=sample_fmt,
+        storage=_get_memoryview(storage),
     )
     return _WAVArrayInterface(array_interface_dict)
+
+
+def _get_memoryview(
+    storage: "CPUStorage | memoryview | None",
+) -> memoryview | None:
+    if storage is None or isinstance(storage, memoryview):
+        return storage
+    return _libspdl._spdl_core._cpu_storage_memoryview(storage)  # type: ignore[attr-defined]
 
 
 def parse_wav(data: _Buffer) -> "WAVHeader":

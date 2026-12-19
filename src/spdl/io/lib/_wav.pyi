@@ -49,7 +49,7 @@ class WAVHeader:
     def data_size(self) -> int:
         """Size of audio data in bytes"""
 
-def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, duration_seconds: float | None = None, sample_fmt: str | None = None) -> dict:
+def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, duration_seconds: float | None = None, sample_fmt: str | None = None, storage: memoryview | None = None) -> dict:
     """
     Extract audio samples from WAV data.
 
@@ -60,6 +60,8 @@ def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, dura
         sample_fmt: None for a view of the samples in their native dtype,
             "flt" for float32 samples of shape (num_samples, num_channels),
             or "fltp" for float32 samples of shape (num_channels, num_samples)
+        storage: Optional writable, C-contiguous memoryview to write the
+            float32 samples to, from its first byte. Needs sample_fmt.
 
     Returns:
         dict: Dictionary compliant with Array Interface Protocol containing:
@@ -69,7 +71,7 @@ def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, dura
             - typestr: Data type string
             - data: Tuple of (data_pointer, read_only_flag)
             - owner: Object owning the data buffer: the input for a view,
-              or a new bytearray for float32 samples
+              or storage, or a new bytearray for float32 samples
 
     Raises:
         WAVParseError: If the WAV data is invalid or time range is out of bounds
