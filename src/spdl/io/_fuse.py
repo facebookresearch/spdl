@@ -63,7 +63,7 @@ from typing import (
     TypeVar,
 )
 
-from ._common import _resolve_src
+from ._common import _as_storage, _check_no_overlap, _resolve_src
 from .lib import _libspdl
 
 if TYPE_CHECKING:
@@ -576,6 +576,8 @@ class _Graph:
         self.symbols: dict[int, weakref.ref[_Symbol]] = {}
         # Registers of the sources passed to SPDL IO functions.
         self.opened: set[int] = set()
+        # Registers of the arguments passed as `storage` (destination inputs).
+        self.dests: set[int] = set()
         # Registers of `_FramesListSymbol`.
         self.frames_lists: set[int] = set()
         # Whether executing recorded operations failed.
@@ -658,6 +660,8 @@ class _Graph:
         name: str | None,
     ) -> _Symbol:
         self.use(src, "source")
+        if src._reg in self.dests:
+            raise _UsageValueError("One argument cannot be a source and a storage.")
         self.opened.add(src._reg)
         out = self._new("demuxer", cls=_DemuxerSymbol)
         self._emit(
@@ -815,20 +819,37 @@ class _Graph:
     ############################################################################
     # Conversion
     ############################################################################
+    def storage(self, storage: object) -> tuple[object, int | None]:
+        """The storage of a conversion: a concrete storage, or the register of
+        a destination input (an argument of the function)."""
+        if storage is None:
+            return None, None
+        if isinstance(storage, _Symbol):
+            self.use(storage, "source")
+            if storage._reg in self.opened:
+                raise _UsageValueError("One argument cannot be a source and a storage.")
+            self.dests.add(storage._reg)
+            return None, storage._reg
+        # A storage made in the function is a different object on each call.
+        raise _GraphBreak("a storage that is not an argument")
+
     def convert(self, frames: object, storage: object) -> _Symbol:
+        storage, dest = self.storage(storage)
+        dest_regs = [] if dest is None else [dest]
         if isinstance(frames, _FramesListSymbol):
             # The list of images is one video frames value.
             sym = self.use(frames, "frames")
             out = self._new("buffer")
             self._emit(
                 "convert",
-                [sym._reg],
+                [sym._reg, *dest_regs],
                 [out._reg],
                 media="video",
                 srcs=[sym._reg],
                 out=out._reg,
                 batch=False,
                 storage=storage,
+                dest=dest,
                 per_frame_metadata=True,
             )
             return out
@@ -845,13 +866,14 @@ class _Graph:
         regs = [s._reg for s in syms]
         self._emit(
             "convert",
-            regs,
+            [*regs, *dest_regs],
             [out._reg],
             media=syms[0]._media,
             srcs=regs,
             out=out._reg,
             batch=batch,
             storage=storage,
+            dest=dest,
             per_frame_metadata=False,
         )
         return out
@@ -1002,6 +1024,18 @@ class _LazyGraph(_Graph):
     def bind_source(self, sym: _Symbol, src: object) -> None:
         self._state.bind([sym._reg], [src])
         self._sources.append(src)
+
+    def storage(self, storage: object) -> tuple[object, int | None]:
+        if isinstance(storage, _Symbol):
+            raise _UsageTypeError("`storage` must be a `CPUStorage` or a `memoryview`.")
+        # Raised as without `fuse`, without running the function again.
+        try:
+            _check_no_overlap(self._sources, storage)
+            return _as_storage(storage), None
+        except ValueError as e:
+            raise _UsageValueError(str(e)) from None
+        except TypeError as e:
+            raise _UsageTypeError(str(e)) from None
 
     def open_source(
         self, src: object, demux_config: object, name: str | None
@@ -1413,8 +1447,16 @@ def _unflatten(tree: _TreeDef, leaves: Any) -> Any:
     return typ(*values) if _is_namedtuple(typ) else typ(values)
 
 
+def _is_storage(obj: object) -> bool:
+    return isinstance(obj, _libspdl.CPUStorage)
+
+
 def _is_source(obj: object) -> bool:
+    """Whether an argument of a fused function is an input of the program: a
+    source, or a storage (a ``memoryview`` is either)."""
     if isinstance(obj, (str, bytes, bytearray, memoryview, os.PathLike)):
+        return True
+    if _is_storage(obj):
         return True
     if hasattr(obj, "numpy"):  # torch tensor
         return True
@@ -1486,7 +1528,13 @@ _OutSlot = tuple[str, Any]
 
 
 class _Program:
-    def __init__(self, plan: Any, slots: list[_OutSlot], out_tree: _TreeDef) -> None:
+    def __init__(
+        self,
+        plan: Any,
+        slots: list[_OutSlot],
+        out_tree: _TreeDef,
+        dests: list[int] | None = None,
+    ) -> None:
         self.plan = plan
         self.slots = slots
         self.out_tree = out_tree
@@ -1497,6 +1545,16 @@ class _Program:
             if out_tree is None and len(slots) == 1 and slots[0][0] == "out"
             else None
         )
+        # The positions of the destination inputs (`storage`) among the sources.
+        self.dests: list[int] = dests or []
+
+    def prepare(self, srcs: list[Any]) -> None:
+        """Check the destination inputs, and make their storages, in place.
+        Raises the errors of an invalid storage as without ``fuse``."""
+        sources = [s for i, s in enumerate(srcs) if i not in self.dests]
+        for i in self.dests:
+            _check_no_overlap(sources, srcs[i])
+            srcs[i] = _as_storage(srcs[i])
 
     def run(self, srcs: list[Any]) -> Any:
         values = self.plan.run(srcs)
@@ -1566,7 +1624,8 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
     (`decode_packets_to_buffer`, `decode_frames_at_to_buffer`), which saves
     keeping them and copying them afterwards. The frames of sample decoding
     merge when one batch conversion converts all of them, in order (or the
-    conversion of the list of all of them, `_FramesListSymbol`).
+    conversion of the list of all of them, `_FramesListSymbol`). The buffer is
+    in the storage of the conversion, if any.
 
     ``dead``: the registers that no operation after ``ops`` uses."""
     uses: dict[int, int] = {}
@@ -1585,8 +1644,9 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
                 if kwargs.get("as_video")
                 else (True, "image", False)
             )
-    # The frames registers to the buffer register.
-    merged: dict[tuple[int, ...], int] = {}
+    # The frames registers to the buffer register, the storage and the
+    # destination input.
+    merged: dict[tuple[int, ...], tuple[int, object, int | None]] = {}
     for op, kwargs, _, _ in ops:
         srcs = tuple(kwargs.get("srcs", ()))
         if (
@@ -1597,18 +1657,30 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
                 kwargs["media"],
                 kwargs.get("per_frame_metadata", False),
             )
-            and kwargs["storage"] is None
             and all(src in dead and uses.get(src) == 1 for src in srcs)
         ):
-            merged[srcs] = kwargs["out"]
+            merged[srcs] = (kwargs["out"], kwargs["storage"], kwargs.get("dest"))
     ret: list[_Op] = []
     for op, kwargs, u, d in ops:
         if op == "decode" and (kwargs["out"],) in merged:
-            out = merged[(kwargs["out"],)]
-            ret.append((op, {**kwargs, "out": out, "to_buffer": True}, u, [out]))
+            out, storage, dest = merged[(kwargs["out"],)]
+            ret.append(
+                (
+                    op,
+                    {
+                        **kwargs,
+                        "out": out,
+                        "to_buffer": True,
+                        "storage": storage,
+                        "dest": dest,
+                    },
+                    u if dest is None else [*u, dest],
+                    [out],
+                )
+            )
         elif op == "sample_decode" and tuple(kwargs["outs"]) in merged:
             outs = kwargs["outs"]
-            out = merged[tuple(outs)]
+            out, storage, dest = merged[tuple(outs)]
             ret.append(
                 (
                     op,
@@ -1617,8 +1689,10 @@ def _decode_to_buffer(ops: list[_Op], dead: set[int]) -> list[_Op]:
                         "outs": [out],
                         "to_buffer": True,
                         "num_frames": 0 if kwargs.get("as_video") else len(outs),
+                        "storage": storage,
+                        "dest": dest,
                     },
-                    u,
+                    u if dest is None else [*u, dest],
                     [out],
                 )
             )
@@ -1666,13 +1740,14 @@ def _trace(
     args, kwargs = _make_args(g, tree, leaves, is_src)
     with _activate(g):
         result = fn(*args, **kwargs)
-    if unused := [s for s in g.inputs if s._reg not in g.opened]:
+    if unused := [s for s in g.inputs if s._reg not in g.opened | g.dests]:
         # The argument might not be a source. Its value must not be ignored.
         raise _GraphBreak(f"{unused} are not used as sources of SPDL IO.")
     outputs: list[Any] = []
     out_tree = _flatten(result, outputs)
     out_regs, slots = _resolve_outputs(g, outputs)
-    return _Program(_build_plan(g, out_regs), slots, out_tree)
+    dests = [i for i, s in enumerate(g.inputs) if s._reg in g.dests]
+    return _Program(_build_plan(g, out_regs), slots, out_tree, dests)
 
 
 def _run(
@@ -1899,10 +1974,11 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
                         cache.move_to_end(key)
         if isinstance(program, _Program):
             srcs = [
-                _resolve_src(leaf)
+                leaf if _is_storage(leaf) else _resolve_src(leaf)
                 for leaf, src in zip(leaves, is_src, strict=True)
                 if src
             ]
+            program.prepare(srcs)
             try:
                 return program.run(srcs)
             except Exception:
@@ -2082,6 +2158,10 @@ def fuse(
 
     .. versionadded:: 0.9.0
 
+    .. versionchanged:: 0.10.0
+       With ``cache=True``, a storage argument is an input of the program,
+       not a constant. A storage that is not an argument prevents caching.
+
     Args:
         fn: A function that loads media with SPDL IO functions.
         cache: *Optional:* If ``True``, after a call executed the recorded
@@ -2098,6 +2178,12 @@ def fuse(
             the function depends only on its arguments. (If an argument
             classified as a source is used in other ways, e.g. formatted
             into a string, the function is not cached.)
+
+            A ``memoryview`` or a :py:class:`~spdl.io.CPUStorage` argument
+            passed as ``storage`` is an input of the program too, so each
+            call writes into the storage of its arguments. A storage that the
+            function makes, or that it does not take as an argument, is a
+            different object on each call, so the function is not cached.
 
             Compared to the gain of fusing itself, the difference that
             ``cache=True`` makes is marginal (see the table above). At 100% GIL

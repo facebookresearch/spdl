@@ -44,6 +44,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import (
     Any,
+    cast,
     Generic,
     overload,
     Protocol,
@@ -69,7 +70,7 @@ except ImportError:
 
 
 from . import _cuda_decoders, _fuse, _nvdec_decoder, _preprocessing
-from ._common import _resolve_src
+from ._common import _as_storage, _resolve_src
 from .lib import _libspdl, _libspdl_cuda
 
 # The rollback switch of the sample decoding optimizations (IDR-only grouping
@@ -113,9 +114,7 @@ if TYPE_CHECKING:
     CUDAConfig = _libspdl_cuda.CUDAConfig
     from ._nvdec_decoder import NvDecDecoder
 
-    SourceType: TypeAlias = (
-        "str | Path | bytes | memoryview[bytes] | UintArray | Tensor"
-    )
+    SourceType: TypeAlias = "str | Path | bytes | memoryview[Any] | UintArray | Tensor"
 
 
 _LG: logging.Logger = logging.getLogger(__name__)
@@ -403,7 +402,7 @@ class _StreamingDemuxer:
 
 
 def demux_audio(
-    src: "str | bytes | UintArray | Tensor",
+    src: "SourceType",
     *,
     timestamp: TimeWindow | None = None,
     demux_config: "DemuxConfig | None" = None,
@@ -452,7 +451,7 @@ def demux_video(
 
 
 def demux_image(
-    src: "str | Path | bytes | UintArray | Tensor",
+    src: "SourceType",
     *,
     demux_config: "DemuxConfig | None" = None,
     bsf: str | None = None,
@@ -835,6 +834,7 @@ def _decode_packets_to_buffer(
     packets: "AudioPackets | VideoPackets",
     decode_config: "DecodeConfig | None",
     filter_desc: str | None,
+    storage: "CPUStorage | None" = None,
 ) -> "CPUBuffer":
     """``convert_frames(decode_packets(packets, ...))`` for audio and video,
     copying each frame into the buffer as it is decoded instead of keeping the
@@ -848,6 +848,7 @@ def _decode_packets_to_buffer(
         packets,  # pyre-ignore[6]
         decode_config=decode_config,
         filter_desc=filter_desc,
+        storage=storage,
     )
 
 
@@ -1189,15 +1190,43 @@ def nvdec_decoder(
 ################################################################################
 
 
+def _resolve_storage(storage: "CPUStorage | memoryview | None") -> "CPUStorage | None":
+    """The ``CPUStorage`` of a ``storage`` argument (see ``_as_storage``). A
+    traced value (the argument of a fused function) is returned as is."""
+    if _fuse._is_symbol(storage):
+        # The traced value stands for the storage that the fused program
+        # receives at run time.
+        return cast("CPUStorage", storage)
+    return _as_storage(storage)
+
+
+def _check_storage_size(storage: "CPUStorage | None", needed: int) -> None:
+    """Raise the error of a too small storage, before decoding."""
+    if storage is not None and not _fuse._is_symbol(storage) and storage.size < needed:
+        raise ValueError(
+            f"storage is too small: the output needs {needed} bytes, "
+            f"but storage has {storage.size} bytes"
+        )
+
+
 def convert_frames(
     frames: "AudioFrames | VideoFrames | ImageFrames | Sequence[AudioFrames] | Sequence[VideoFrames] | Sequence[ImageFrames]",
-    storage: "CPUStorage | None" = None,
+    storage: "CPUStorage | memoryview | None" = None,
 ) -> "CPUBuffer":
     """Convert the decoded frames to buffer.
 
     Args:
         frames: Frames objects.
-        storage (spdl.io.CPUStorage): Storage object. See :py:func:`spdl.io.cpu_storage`.
+        storage: *Optional:* The memory of the buffer: a storage object (see
+            :py:func:`spdl.io.cpu_storage`), or a writable, C-contiguous
+            ``memoryview`` of memory that the caller owns (for example,
+            ``memoryview(array[i])`` for a slot of a NumPy array). The
+            buffer starts at the first byte of the storage, with the layout
+            below. If the storage is larger than the buffer, the buffer views
+            only the bytes that it uses, and the other bytes of the storage
+            do not change. A storage that is smaller than the buffer raises
+            ``ValueError``. The buffer keeps the memory valid while it
+            exists. A later call with the same storage overwrites it.
 
     Returns:
         A Buffer object.
@@ -1217,15 +1246,22 @@ def convert_frames(
             - ``N``: frames
             - ``W``: width
             - ``H``: height
+
+    .. versionchanged:: 0.10.0
+       A ``storage`` that is too small raises ``ValueError`` (was
+       ``RuntimeError``).
+
+       ``storage`` also takes a writable ``memoryview``.
     """
     frames_ = _fuse._unwrap_frames(frames)
     if _fuse._is_traced(frames_):
         return _fuse._record_convert(frames_, storage)
-    return _libspdl.convert_frames(frames_, storage=storage)  # type: ignore[arg-type]
+    storage_ = _resolve_storage(storage)
+    return _libspdl.convert_frames(frames_, storage=storage_)  # type: ignore[arg-type]
 
 
 def convert_array(
-    vals: "NDArray[np.int64]", storage: "CPUStorage | None" = None
+    vals: "NDArray[np.int64]", storage: "CPUStorage | memoryview | None" = None
 ) -> "CPUBuffer":
     """Convert the given array to buffer.
 
@@ -1235,13 +1271,25 @@ def convert_array(
 
     Args:
         vals: NumPy array with int64 dtype..
-        storage (spdl.io.CPUStorage): Storage object. See :py:func:`spdl.io.cpu_storage`.
+        storage: *Optional:* The memory of the buffer: a storage object (see
+            :py:func:`spdl.io.cpu_storage`) or a writable, C-contiguous
+            ``memoryview``. The buffer starts at the first byte of the
+            storage. If the storage is larger than the buffer, the buffer
+            views only the bytes that it uses, and the other bytes of the
+            storage do not change. A storage that is smaller than the buffer
+            raises ``ValueError``. See :py:func:`convert_frames`.
 
     Returns:
         A Buffer object.
+
+    .. versionchanged:: 0.10.0
+       A ``storage`` that is too small raises ``ValueError`` (was
+       ``RuntimeError``).
+
+       ``storage`` also takes a writable ``memoryview``.
     """
     # pyrefly: ignore [bad-argument-type]
-    return _libspdl.convert_array(vals, storage=storage)
+    return _libspdl.convert_array(vals, storage=_resolve_storage(storage))
 
 
 def create_reference_audio_frame(

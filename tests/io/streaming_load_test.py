@@ -21,6 +21,10 @@ _CMD = (
 )
 
 
+def _address(buffer: Any) -> int:
+    return spdl.io.to_numpy(buffer).__array_interface__["data"][0]
+
+
 def _eager_video(src: str, filter_desc: str | None = None) -> np.ndarray:
     if filter_desc is None:
         return spdl.io.to_numpy(spdl.io.load_video(src))
@@ -132,6 +136,70 @@ class StreamingLoadVideoTest(unittest.TestCase):
         for _ in range(2):
             with self.assertRaises(StopIteration):
                 next(ite)
+
+    def test_storage(self) -> None:
+        """With a storage, every chunk is in the storage, and the chunks are the
+        same as without a storage, with or without decoder threads, and with a
+        pixel format conversion or another filter."""
+        sample = get_sample(_CMD)
+        filters = {
+            spdl.io.get_video_filter_desc(pix_fmt="rgb24"): 64 * 48 * 3,
+            spdl.io.get_video_filter_desc(scale_width=32, scale_height=24): 32 * 24 * 3,
+        }
+        for threads in ("1", "0"):
+            cfg = spdl.io.decode_config(decoder_options={"threads": threads})
+            for desc, frame_bytes in filters.items():
+                for num_frames in (1, 7, 32):
+                    with self.subTest(
+                        threads=threads, desc=desc, num_frames=num_frames
+                    ):
+                        kwargs: dict[str, Any] = {
+                            "decode_config": cfg,
+                            "filter_desc": desc,
+                        }
+                        refs = list(
+                            streaming_load_video(sample.path, num_frames, **kwargs)
+                        )
+                        storage = spdl.io.cpu_storage(
+                            num_frames * frame_bytes, pin_memory=False
+                        )
+                        address = _address(
+                            spdl.io.convert_array(
+                                np.zeros(1, np.int64), storage=storage
+                            )
+                        )
+                        chunks = streaming_load_video(
+                            sample.path, num_frames, storage=storage, **kwargs
+                        )
+                        num_chunks = 0
+                        for buf, ref in zip(chunks, refs, strict=True):
+                            self.assertEqual(_address(buf), address)
+                            np.testing.assert_array_equal(
+                                spdl.io.to_numpy(buf),
+                                spdl.io.to_numpy(ref),
+                                strict=True,
+                            )
+                            metadata: Any = buf.metadata
+                            ref_metadata: Any = ref.metadata
+                            self.assertEqual(metadata.pts, ref_metadata.pts)
+                            num_chunks += 1
+                        self.assertEqual(num_chunks, len(refs))
+
+    def test_storage_too_small(self) -> None:
+        """A storage smaller than a chunk raises `ValueError` with the bytes of
+        the chunk and of the storage."""
+        sample = get_sample(_CMD)
+        needed = 7 * 64 * 48 * 3
+        storage = spdl.io.cpu_storage(needed - 1, pin_memory=False)
+        ite = streaming_load_video(sample.path, 7, storage=storage)
+        with self.assertRaises(ValueError) as cm:
+            next(ite)
+        self.assertIs(type(cm.exception), ValueError)
+        self.assertEqual(
+            str(cm.exception),
+            f"storage is too small: the output needs {needed} bytes, "
+            f"but storage has {needed - 1} bytes",
+        )
 
 
 class StreamingLoadAudioTest(unittest.TestCase):

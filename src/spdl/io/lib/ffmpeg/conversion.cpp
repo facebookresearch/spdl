@@ -12,11 +12,17 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <tuple>
 
 namespace nb = nanobind;
 
@@ -65,6 +71,59 @@ CPUBufferPtr batch_convert(
     std::shared_ptr<CPUStorage> storage) {
   nb::gil_scoped_release __g;
   return convert_frames(_ref(frames), storage);
+}
+
+// A storage on the memory of a writable, C-contiguous buffer (for example, a
+// `memoryview`), which it does not own. It holds the buffer export, which keeps
+// the exporter alive and prevents resizing and releasing the memory. It
+// releases the export with the GIL.
+class BufferStorage : public CPUStorage {
+  Py_buffer view_;
+
+ public:
+  explicit BufferStorage(const Py_buffer& view)
+      : CPUStorage{view.buf, static_cast<size_t>(view.len)}, view_{view} {}
+  BufferStorage(const BufferStorage&) = delete;
+  BufferStorage& operator=(const BufferStorage&) = delete;
+  BufferStorage(BufferStorage&&) = delete;
+  BufferStorage& operator=(BufferStorage&&) = delete;
+  ~BufferStorage() override {
+    if (Py_IsInitialized()) {
+      nb::gil_scoped_acquire __g;
+      PyBuffer_Release(&view_);
+    }
+  }
+};
+
+std::shared_ptr<CPUStorage> memoryview_storage(const nb::memoryview& view) {
+  Py_buffer buffer;
+  if (PyObject_GetBuffer(
+          view.ptr(), &buffer, PyBUF_WRITABLE | PyBUF_C_CONTIGUOUS) != 0) {
+    throw nb::python_error();
+  }
+  try {
+    return std::make_shared<BufferStorage>(buffer);
+  } catch (...) {
+    PyBuffer_Release(&buffer);
+    throw;
+  }
+}
+
+// The address and the size of the memory of a contiguous buffer, or
+// `std::nullopt` if the object is not one.
+std::optional<std::tuple<uintptr_t, size_t>> buffer_range(nb::handle obj) {
+  if (!PyObject_CheckBuffer(obj.ptr())) {
+    return std::nullopt;
+  }
+  Py_buffer view;
+  if (PyObject_GetBuffer(obj.ptr(), &view, PyBUF_SIMPLE) != 0) {
+    PyErr_Clear();
+    return std::nullopt;
+  }
+  const auto ret = std::tuple{
+      reinterpret_cast<uintptr_t>(view.buf), static_cast<size_t>(view.len)};
+  PyBuffer_Release(&view);
+  return ret;
 }
 
 CPUBufferPtr convert_array(
@@ -137,6 +196,24 @@ void register_conversion(nb::module_& m) {
       &convert_array,
       nb::arg("vals"),
       nb::arg("storage") = nullptr);
+
+  ////////////////////////////////////////////////////////////////////////////////
+  // Storage on the memory of a memoryview
+  ////////////////////////////////////////////////////////////////////////////////
+  m.def(
+      "_memoryview_storage",
+      &memoryview_storage,
+      nb::arg("view"),
+      "A storage on the memory of a writable, C-contiguous ``memoryview``. "
+      "It does not own the memory, and keeps the ``memoryview`` exported "
+      "while it exists.");
+
+  m.def(
+      "_buffer_range",
+      &buffer_range,
+      nb::arg("obj"),
+      "The address and the size of the memory of a contiguous buffer, or "
+      "``None`` if ``obj`` is not one.");
 
   ////////////////////////////////////////////////////////////////////////////////
   // Conversion from tensor to AVFrames
