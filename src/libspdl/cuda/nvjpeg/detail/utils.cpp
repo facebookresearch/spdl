@@ -12,8 +12,10 @@
 #include "libspdl/core/detail/tracing.h"
 
 #include <exception>
+#include <map>
 #include <mutex>
 #include <set>
+#include <utility>
 
 namespace spdl::cuda::detail {
 ////////////////////////////////////////////////////////////////////////////////
@@ -54,6 +56,204 @@ nvjpegStatePtr get_nvjpeg_jpeg_state(nvjpegHandle_t nvjpeg_handle) {
       nvjpegJpegStateCreate(nvjpeg_handle, &jpeg_state),
       "Failed to create nvjpeg JPEG state.");
   return nvjpegStatePtr(jpeg_state);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Batched decoding
+////////////////////////////////////////////////////////////////////////////////
+void nvjpeg_stream_deleter::operator()(nvjpegJpegStream* p) const noexcept {
+  if (p) {
+    const auto status = nvjpegJpegStreamDestroy(p);
+    if (status != NVJPEG_STATUS_SUCCESS) {
+      SPDL_LOG(WARNING) << "Failed to destroy nvjpeg JPEG stream: "
+                        << detail::to_string(status);
+    }
+  }
+}
+
+nvjpegHandle_t get_nvjpeg(int device_index, nvjpegBackend_t backend) {
+  static std::mutex mutex;
+  static std::map<std::pair<int, nvjpegBackend_t>, nvjpegHandle_t> handles;
+
+  const std::lock_guard<std::mutex> lock{mutex};
+  const auto key = std::make_pair(device_index, backend);
+  if (auto it = handles.find(key); it != handles.end()) {
+    return it->second;
+  }
+  nvjpegHandle_t h = nullptr;
+  {
+    TRACE_EVENT("decoding", "nvjpegCreateEx");
+    const auto status =
+        nvjpegCreateEx(backend, nullptr, nullptr, NVJPEG_FLAGS_DEFAULT, &h);
+    if (status != NVJPEG_STATUS_SUCCESS) {
+      SPDL_VLOG(1) << "The NVJPEG backend " << to_string(backend)
+                   << " is not available on device " << device_index << ". ("
+                   << to_string(status) << ")";
+      h = nullptr;
+    }
+  }
+  handles.emplace(key, h);
+  return h;
+}
+
+std::optional<nvjpegBackend_t> select_nvjpeg_batched_backend(
+    bool has_hardware,
+    const std::optional<std::string>& backend) {
+  if (!backend) {
+    // Without hardware decoders, the batched decoder is not faster than
+    // `nvjpegDecode` for small batches, so it is not used by default.
+    return has_hardware ? std::optional{NVJPEG_BACKEND_HARDWARE} : std::nullopt;
+  }
+  if (*backend == "hardware") {
+    if (!has_hardware) {
+      SPDL_FAIL("The hardware JPEG decoder is not available on the device.");
+    }
+    return NVJPEG_BACKEND_HARDWARE;
+  }
+  if (*backend == "gpu_hybrid") {
+    return NVJPEG_BACKEND_GPU_HYBRID;
+  }
+  SPDL_FAIL(
+      core::detail::format(
+          "Unexpected backend: {}. Supported values are \"hardware\" and \"gpu_hybrid\".",
+          *backend));
+}
+
+std::optional<nvjpegBackend_t> get_nvjpeg_batched_backend(
+    int device_index,
+    const std::optional<std::string>& backend) {
+  return select_nvjpeg_batched_backend(
+      get_nvjpeg(device_index, NVJPEG_BACKEND_HARDWARE) != nullptr, backend);
+}
+
+namespace {
+nvjpegHandle_t get_nvjpeg_or_fail(int device_index, nvjpegBackend_t backend) {
+  auto h = get_nvjpeg(device_index, backend);
+  if (!h) {
+    SPDL_FAIL(
+        core::detail::format(
+            "Failed to create the NVJPEG library handle with {} on device {}.",
+            to_string(backend),
+            device_index));
+  }
+  return h;
+}
+
+// Concurrent batched decoding on one device competes inside nvJPEG, which
+// costs CPU time and throughput, so the calls are serialized per device.
+std::mutex& get_device_mutex(int device_index) {
+  static std::mutex mutex;
+  static std::map<int, std::unique_ptr<std::mutex>> mutexes;
+  const std::lock_guard<std::mutex> lock{mutex};
+  auto& m = mutexes[device_index];
+  if (!m) {
+    m = std::make_unique<std::mutex>();
+  }
+  return *m;
+}
+
+nvjpegStreamPtr create_jpeg_stream(nvjpegHandle_t handle) {
+  nvjpegJpegStream_t stream = nullptr;
+  CHECK_NVJPEG(
+      nvjpegJpegStreamCreate(handle, &stream),
+      "Failed to create nvjpeg JPEG stream.");
+  return nvjpegStreamPtr{stream};
+}
+} // namespace
+
+NVJPEGBatchedDecoder::NVJPEGBatchedDecoder(
+    int device_index,
+    nvjpegBackend_t backend)
+    : backend_{backend},
+      handle_{get_nvjpeg_or_fail(device_index, backend)},
+      state_{get_nvjpeg_jpeg_state(handle_)},
+      parser_{create_jpeg_stream(handle_)},
+      device_mutex_{&get_device_mutex(device_index)} {}
+
+nvjpegBackend_t NVJPEGBatchedDecoder::backend() const {
+  return backend_;
+}
+
+NVJPEGImageInfo NVJPEGBatchedDecoder::inspect(
+    std::string_view data,
+    size_t index) {
+  TRACE_EVENT("decoding", "nvjpegJpegStreamParseHeader");
+  const auto status = nvjpegJpegStreamParseHeader(
+      handle_,
+      reinterpret_cast<const unsigned char*>(data.data()),
+      data.size(),
+      parser_.get());
+  if (status != NVJPEG_STATUS_SUCCESS) {
+    SPDL_FAIL(
+        core::detail::format(
+            "Failed to parse the JPEG header of the image at index {}. ({})",
+            index,
+            to_string(status)));
+  }
+  unsigned int width = 0, height = 0;
+  CHECK_NVJPEG(
+      nvjpegJpegStreamGetComponentDimensions(parser_.get(), 0, &width, &height),
+      "Failed to fetch the image size.");
+  int unsupported = 1;
+  CHECK_NVJPEG(
+      nvjpegDecodeBatchedSupported(handle_, parser_.get(), &unsupported),
+      "Failed to check if the batched decoder supports the image.");
+  return {
+      .width = width, .height = height, .batch_supported = unsupported == 0};
+}
+
+void NVJPEGBatchedDecoder::decode(
+    const std::vector<const unsigned char*>& data,
+    const std::vector<size_t>& lengths,
+    std::vector<nvjpegImage_t>& destinations,
+    nvjpegOutputFormat_t output_format,
+    cudaStream_t stream) {
+  const auto batch_size = static_cast<int>(data.size());
+  const std::lock_guard<std::mutex> lock{*device_mutex_};
+  if (batch_size != batch_size_ || output_format != output_format_) {
+    TRACE_EVENT("decoding", "nvjpegDecodeBatchedInitialize");
+    batch_size_ = 0;
+    CHECK_NVJPEG(
+        nvjpegDecodeBatchedInitialize(
+            handle_, state_.get(), batch_size, 1, output_format),
+        "Failed to initialize the batched decoder.");
+    batch_size_ = batch_size;
+    output_format_ = output_format;
+  }
+  TRACE_EVENT("decoding", "nvjpegDecodeBatched");
+  const auto status = nvjpegDecodeBatched(
+      handle_,
+      state_.get(),
+      data.data(),
+      lengths.data(),
+      destinations.data(),
+      stream);
+  if (status != NVJPEG_STATUS_SUCCESS) {
+    // Initialize the state again at the next call.
+    batch_size_ = 0;
+    SPDL_FAIL(
+        core::detail::format(
+            "Failed to decode a batch of {} images with {}. ({})",
+            batch_size,
+            to_string(backend_),
+            to_string(status)));
+  }
+}
+
+NVJPEGBatchedDecoder& get_nvjpeg_batched_decoder(
+    int device_index,
+    nvjpegBackend_t backend) {
+  // Creation of nvjpeg states is slow when threads compete, so each thread
+  // keeps its own decoders.
+  thread_local std::map<
+      std::pair<int, nvjpegBackend_t>,
+      std::unique_ptr<NVJPEGBatchedDecoder>>
+      decoders;
+  auto& decoder = decoders[std::make_pair(device_index, backend)];
+  if (!decoder) {
+    decoder = std::make_unique<NVJPEGBatchedDecoder>(device_index, backend);
+  }
+  return *decoder;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

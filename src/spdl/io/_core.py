@@ -1058,16 +1058,28 @@ def decode_image_nvjpeg(
     .. versionchanged:: 0.8.0
        A single ``memoryview`` is decoded as one image instead of a batch.
 
+    .. versionchanged:: 0.10.0
+       A batch without ``scale_width`` and ``scale_height`` is decoded
+       without resizing (was an error).
+
     Args:
-        src: File path to a JPEG image or data in bytes/memoryview.
+        src: File path to a JPEG image or data in bytes/memoryview,
+            or a sequence of data in bytes/memoryview (a batch).
         device_config: The CUDA device to use for decoding.
 
-        scale_width, scale_height (int): Resize image.
+        scale_width, scale_height (int): Resize image. Give both or neither.
+            For a batch without these values, all the images must have the
+            same size.
         pix_fmt (str): *Optional* Output pixel format.
             Supported values are ``"RGB"`` or ``"BGR"``.
 
     Returns:
-        A CUDABuffer object. Shape is ``[C==3, H, W]``.
+        A CUDABuffer object. Shape is ``[C==3, H, W]`` for one image, and
+        ``[N, C==3, H, W]`` for a batch.
+
+    Raises:
+        RuntimeError: If ``src`` is a batch without ``scale_width`` and
+            ``scale_height``, and the images do not have the same size.
     """
     log_api_usage_once("spdl.io.decode_image_nvjpeg")
 
