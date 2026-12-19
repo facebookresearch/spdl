@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "libspdl/ffmpeg/detail/wrappers.h"
+
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -29,6 +31,15 @@ bool is_pixel_format_conversion(const std::string& filter_desc);
 // (`buffer=...,format=pix_fmts=rgb24,buffersink`), as `DirectConverter`
 // handles.
 bool is_rgb24_conversion(const std::string& filter_desc);
+
+// Convert a decoded YUV frame to a new RGB24 frame with `yuv_to_rgb`, as
+// `DirectConverter` converts it (the same pixel formats, color matrices,
+// ranges and chroma upsampling). nullptr if `DirectConverter` passes such
+// frames to the filter graph, and for frames whose subsampled width or height
+// is odd (at any bit depth), whose chroma the filter graph's `swscale`
+// scales to the luma size. The new frame takes the properties of `frame`
+// (timestamp, metadata), tagged as full-range RGB.
+AVFramePtr convert_to_rgb24(const AVFrame* frame);
 
 // Converts decoded YUV video frames to RGB, for a filter graph that only
 // converts the pixel format (`buffer=...,format=pix_fmts=rgb24,buffersink`,
