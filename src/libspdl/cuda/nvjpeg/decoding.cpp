@@ -103,6 +103,84 @@ class JpegStatePool {
   size_t next_ = 0;
 };
 
+// The intermediate buffer for the images that are resized, kept by each thread
+// for each device and used again by the next batch.
+//
+// The buffer is used only on the device by the decoding and the resize of one
+// batch. An event is recorded after the resize. Before the next batch writes
+// the buffer, the thread waits for that event, so the previous resize has read
+// the buffer. (With `sync=true`, the event is already complete.) The wait is on
+// the host, because the hardware decoder does not always wait for the work
+// queued on its stream.
+class IntermediateBuffer {
+ public:
+  IntermediateBuffer() {
+    CHECK_CUDA(
+        cudaEventCreateWithFlags(
+            &event_, cudaEventBlockingSync | cudaEventDisableTiming),
+        "Failed to create a CUDA event.");
+  }
+
+  ~IntermediateBuffer() {
+    // At process exit, the CUDA runtime can be unloaded already. The errors
+    // are ignored.
+    if (data_) {
+      cudaFree(data_);
+    }
+    cudaEventDestroy(event_);
+  }
+
+  IntermediateBuffer(const IntermediateBuffer&) = delete;
+  IntermediateBuffer& operator=(const IntermediateBuffer&) = delete;
+  IntermediateBuffer(IntermediateBuffer&&) = delete;
+  IntermediateBuffer& operator=(IntermediateBuffer&&) = delete;
+
+  // Return a buffer of at least `size` bytes, after the previous batch has
+  // finished using it.
+  void* acquire(size_t size) {
+    if (pending_) {
+      TRACE_EVENT("decoding", "cudaEventSynchronize");
+      CHECK_CUDA(
+          cudaEventSynchronize(event_),
+          "Failed to wait for the previous NVJPEG resize.");
+      pending_ = false;
+    }
+    if (size > size_) {
+      if (data_) {
+        CHECK_CUDA(cudaFree(data_), "Failed to free CUDA memory.");
+        data_ = nullptr;
+        size_ = 0;
+      }
+      TRACE_EVENT("decoding", "cudaMalloc");
+      CHECK_CUDA(cudaMalloc(&data_, size), "Failed to allocate CUDA memory.");
+      size_ = size;
+    }
+    return data_;
+  }
+
+  // Mark the end of the work that uses the buffer on `stream`.
+  void release(cudaStream_t stream) {
+    CHECK_CUDA(
+        cudaEventRecord(event_, stream), "Failed to record a CUDA event.");
+    pending_ = true;
+  }
+
+ private:
+  void* data_ = nullptr;
+  size_t size_ = 0;
+  cudaEvent_t event_ = nullptr;
+  bool pending_ = false;
+};
+
+IntermediateBuffer& get_intermediate_buffer(int device_index) {
+  thread_local std::map<int, std::unique_ptr<IntermediateBuffer>> buffers;
+  auto& buffer = buffers[device_index];
+  if (!buffer) {
+    buffer = std::make_unique<IntermediateBuffer>();
+  }
+  return *buffer;
+}
+
 JpegStatePool& get_jpeg_state_pool(nvjpegHandle_t handle, int device_index) {
   // Note: Creation/destruction of nvjpegJpegState_t is thread-safe, however,
   // looking at the trace, it appears that they have internal locking mechanism
@@ -571,27 +649,61 @@ CUDABufferPtr decode_image_nvjpeg(
 
   auto [out_buffer, out_meta] =
       get_output(fmt, out_height, out_width, cuda_config, batch_size);
-  auto decoded_buffer =
-      temp_bytes > 0 ? cuda_buffer({temp_bytes}, cuda_config) : CUDABufferPtr{};
-  if (!out_buffer || (temp_bytes > 0 && !decoded_buffer)) {
+  if (!out_buffer) {
+    SPDL_FAIL_INTERNAL("NVJPEG output allocation returned a null buffer.");
+  }
+  // With the default allocator, the intermediate buffer of the thread is used
+  // again, because `cudaFree` waits for the device. A custom allocator (for
+  // example, a caching allocator) gives the intermediate buffer of each call.
+  auto* temp = temp_bytes > 0 && !cuda_config.allocator
+      ? &get_intermediate_buffer(cuda_config.device_index)
+      : nullptr;
+  auto decoded_buffer = temp_bytes > 0 && !temp
+      ? cuda_buffer({temp_bytes}, cuda_config)
+      : CUDABufferPtr{};
+  if (temp_bytes > 0 && !temp && !decoded_buffer) {
     SPDL_FAIL_INTERNAL("NVJPEG output allocation returned a null buffer.");
   }
   detail::CUDAStreamSyncOnExceptionGuard cleanup_guard{cuda_config.stream};
 
-  auto decoded = wrap_images(
-      layouts,
-      out_buffer->data(),
-      out_meta,
-      decoded_buffer ? decoded_buffer->data() : nullptr);
-  decode_batch(
-      dataset, infos, decoded, fmt, decoder, stream, cuda_config.device_index);
-
-#ifdef SPDL_USE_NPPI
-  if (decoded_buffer) {
-    resize_batch(
-        fmt, decoded, layouts, out_buffer->data(), out_meta, cuda_config);
+  void* temp_data = nullptr;
+  if (temp) {
+    temp_data = temp->acquire(temp_bytes);
+  } else if (decoded_buffer) {
+    temp_data = decoded_buffer->data();
   }
+  auto decoded = wrap_images(layouts, out_buffer->data(), out_meta, temp_data);
+  {
+    // Record the end of the work on the intermediate buffer also when the
+    // decoding fails, so that the next batch waits for the queued work.
+    struct ReleaseGuard {
+      IntermediateBuffer* temp;
+      cudaStream_t stream;
+      ~ReleaseGuard() {
+        if (temp) {
+          try {
+            temp->release(stream);
+          } catch (...) {
+            SPDL_LOG(ERROR) << "Failed to record the NVJPEG resize event.";
+          }
+        }
+      }
+    } release_guard{temp, stream};
+    decode_batch(
+        dataset,
+        infos,
+        decoded,
+        fmt,
+        decoder,
+        stream,
+        cuda_config.device_index);
+#ifdef SPDL_USE_NPPI
+    if (temp_data) {
+      resize_batch(
+          fmt, decoded, layouts, out_buffer->data(), out_meta, cuda_config);
+    }
 #endif
+  }
 
   if (sync) {
     CHECK_CUDA(

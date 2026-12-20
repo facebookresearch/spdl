@@ -548,3 +548,44 @@ class TestNvjpegDecode(unittest.TestCase):
         )
 
         self.assertTrue(torch.equal(resized, reference))
+
+    @parameterized.expand([("default_allocator", False), ("torch_allocator", True)])
+    def test_async_batches_reuse_intermediate_buffer(
+        self, _: str, torch_allocator: bool
+    ) -> None:
+        """Consecutive asynchronous batches with resize, where the intermediate
+        buffer must grow, give the same images as single-image decoding."""
+        batches = [
+            [_encode_jpeg(160, 120, seed=i) for i in range(4)],
+            [_encode_jpeg(320, 240, seed=i) for i in range(8)],
+            [_encode_jpeg(200, 150, seed=i) for i in range(2)],
+        ]
+        device_config = (
+            spdl.io.cuda_config(
+                device_index=DEFAULT_CUDA,
+                allocator=(
+                    torch.cuda.caching_allocator_alloc,
+                    torch.cuda.caching_allocator_delete,
+                ),
+            )
+            if torch_allocator
+            else spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+        )
+
+        outputs = [
+            spdl.io._core._libspdl_cuda.decode_image_nvjpeg(
+                [memoryview(d) for d in data],
+                device_config=device_config,
+                scale_width=96,
+                scale_height=64,
+                sync=False,
+            )
+            for data in batches
+        ]
+        torch.cuda.synchronize(DEFAULT_CUDA)
+
+        for data, output in zip(batches, outputs, strict=True):
+            reference = _decode_each(data, scale_width=96, scale_height=64)
+            self.assert_close_to_single_image_decoding(
+                spdl.io.to_torch(output), reference
+            )
