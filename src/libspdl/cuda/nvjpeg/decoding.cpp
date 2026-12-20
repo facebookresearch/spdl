@@ -396,20 +396,41 @@ void check_same_size(const std::vector<detail::NVJPEGImageInfo>& infos) {
 }
 
 // Wrap consecutive regions of `data` as the images of `layouts`.
+bool is_same_size(
+    const detail::NVJPEGImageLayout& layout,
+    int width,
+    int height) {
+  return layout.width == static_cast<size_t>(width) &&
+      layout.height == static_cast<size_t>(height);
+}
+
+// Wrap the destinations of the decoding. An image that already has the output
+// size is decoded directly into its slot of the output buffer. The other
+// images are decoded into consecutive regions of `temp_data`, and resized
+// later.
 std::vector<nvjpegImage_t> wrap_images(
-    void* data,
-    const std::vector<detail::NVJPEGImageLayout>& layouts) {
+    const std::vector<detail::NVJPEGImageLayout>& layouts,
+    void* out_data,
+    const detail::NVJPEGImageLayout& out_meta,
+    void* temp_data) {
   std::vector<nvjpegImage_t> images(layouts.size());
-  auto* ptr = static_cast<uint8_t*>(data);
+  auto* ptr = static_cast<uint8_t*>(temp_data);
   for (size_t i = 0; i < layouts.size(); ++i) {
-    detail::wrap_nvjpeg_image(ptr, layouts[i], images[i]);
-    ptr += get_num_bytes(layouts[i]);
+    if (is_same_size(
+            layouts[i],
+            static_cast<int>(out_meta.width),
+            static_cast<int>(out_meta.height))) {
+      detail::wrap_nvjpeg_image(out_data, out_meta, images[i], i);
+    } else {
+      detail::wrap_nvjpeg_image(ptr, layouts[i], images[i]);
+      ptr += get_num_bytes(layouts[i]);
+    }
   }
   return images;
 }
 
 #ifdef SPDL_USE_NPPI
-// Resize all the images without synchronization.
+// Resize the images that do not have the output size, without synchronization.
 void resize_batch(
     nvjpegOutputFormat_t fmt,
     const std::vector<nvjpegImage_t>& decoded,
@@ -421,6 +442,12 @@ void resize_batch(
       cuda_config.stream, cuda_config.device_index);
   nvjpegImage_t out_wrapper{};
   for (size_t i = 0; i < decoded.size(); ++i) {
+    if (is_same_size(
+            layouts[i],
+            static_cast<int>(out_meta.width),
+            static_cast<int>(out_meta.height))) {
+      continue;
+    }
     detail::wrap_nvjpeg_image(out_data, out_meta, out_wrapper, i);
     detail::resize_npp(
         fmt,
@@ -452,7 +479,7 @@ CUDABufferPtr decode_image_nvjpeg(
 
   auto [buffer, src_meta, decoded] = decode(data, fmt, cuda_config);
 
-  if (resize) {
+  if (resize && !is_same_size(src_meta, scale_width, scale_height)) {
 #ifndef SPDL_USE_NPPI
     SPDL_FAIL(
         "Image resizing while decoding with NVJPEG requires SPDL to be compiled with NPPI support.");
@@ -527,33 +554,40 @@ CUDABufferPtr decode_image_nvjpeg(
     check_same_size(infos);
   }
 
+  const int out_width = resize ? scale_width : static_cast<int>(infos[0].width);
+  const int out_height =
+      resize ? scale_height : static_cast<int>(infos[0].height);
   std::vector<detail::NVJPEGImageLayout> layouts;
   layouts.reserve(batch_size);
-  size_t total_bytes = 0;
+  // The images with a different size are decoded into one intermediate
+  // allocation, and then resized.
+  size_t temp_bytes = 0;
   for (const auto& info : infos) {
     layouts.push_back(get_layout(fmt, info.height, info.width));
-    total_bytes += get_num_bytes(layouts.back());
+    if (!is_same_size(layouts.back(), out_width, out_height)) {
+      temp_bytes += get_num_bytes(layouts.back());
+    }
   }
 
-  auto [out_buffer, out_meta] = resize
-      ? get_output(fmt, scale_height, scale_width, cuda_config, batch_size)
-      : get_output(
-            fmt, infos[0].height, infos[0].width, cuda_config, batch_size);
-  // With resize, decode all the images into one intermediate allocation.
+  auto [out_buffer, out_meta] =
+      get_output(fmt, out_height, out_width, cuda_config, batch_size);
   auto decoded_buffer =
-      resize ? cuda_buffer({total_bytes}, cuda_config) : CUDABufferPtr{};
-  if (!out_buffer || (resize && !decoded_buffer)) {
+      temp_bytes > 0 ? cuda_buffer({temp_bytes}, cuda_config) : CUDABufferPtr{};
+  if (!out_buffer || (temp_bytes > 0 && !decoded_buffer)) {
     SPDL_FAIL_INTERNAL("NVJPEG output allocation returned a null buffer.");
   }
   detail::CUDAStreamSyncOnExceptionGuard cleanup_guard{cuda_config.stream};
 
   auto decoded = wrap_images(
-      resize ? decoded_buffer->data() : out_buffer->data(), layouts);
+      layouts,
+      out_buffer->data(),
+      out_meta,
+      decoded_buffer ? decoded_buffer->data() : nullptr);
   decode_batch(
       dataset, infos, decoded, fmt, decoder, stream, cuda_config.device_index);
 
 #ifdef SPDL_USE_NPPI
-  if (resize) {
+  if (decoded_buffer) {
     resize_batch(
         fmt, decoded, layouts, out_buffer->data(), out_meta, cuda_config);
   }

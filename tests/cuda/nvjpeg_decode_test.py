@@ -507,3 +507,44 @@ class TestNvjpegDecode(unittest.TestCase):
                 scale_height=75,
             )
             torch.testing.assert_close(spdl.io.to_torch(batch), reference)
+
+    def test_batch_resize_to_same_size_decodes_directly(self) -> None:
+        """Resizing to the source size gives the same pixels as no resizing."""
+        data = [_encode_jpeg(200, 150, seed=i) for i in range(4)]
+
+        resized = _decode_batch(data, scale_width=200, scale_height=150)
+        reference = _decode_batch(data)
+
+        self.assertTrue(torch.equal(resized, reference))
+
+    def test_batch_resize_with_some_images_at_output_size(self) -> None:
+        """In a batch where only some images have the output size, every image
+        is the same as single-image decoding."""
+        data = [
+            _encode_jpeg(200, 150, seed=0),
+            _encode_jpeg(320, 240, seed=1),
+            _encode_jpeg(200, 150, seed=2, progressive=True),
+            _encode_jpeg(160, 120, seed=3),
+        ]
+
+        batch = _decode_batch(data, scale_width=200, scale_height=150)
+        reference = _decode_each(data, scale_width=200, scale_height=150)
+
+        self.assert_close_to_single_image_decoding(batch, reference)
+        self.assertTrue(torch.equal(batch[0], _decode_batch(data[:1])[0]))
+
+    def test_single_image_resize_to_same_size(self) -> None:
+        """Resizing one image to its own size gives the decoded pixels."""
+        data = _encode_jpeg(200, 150)
+        device_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
+
+        resized = spdl.io.to_torch(
+            spdl.io.decode_image_nvjpeg(
+                data, device_config=device_config, scale_width=200, scale_height=150
+            )
+        )
+        reference = spdl.io.to_torch(
+            spdl.io.decode_image_nvjpeg(data, device_config=device_config)
+        )
+
+        self.assertTrue(torch.equal(resized, reference))
