@@ -16,8 +16,10 @@
 
 #include <cstddef>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <nvjpeg.h>
@@ -45,6 +47,78 @@ struct nvjpeg_state_deleter {
 using nvjpegStatePtr = std::unique_ptr<nvjpegJpegState, nvjpeg_state_deleter>;
 
 nvjpegStatePtr get_nvjpeg_jpeg_state(nvjpegHandle_t);
+
+//////////////////////////////////////////////////////////////////////////////
+// Batched decoding
+//////////////////////////////////////////////////////////////////////////////
+struct nvjpeg_stream_deleter {
+  void operator()(nvjpegJpegStream*) const noexcept;
+};
+
+using nvjpegStreamPtr =
+    std::unique_ptr<nvjpegJpegStream, nvjpeg_stream_deleter>;
+
+// Get the library handle of the given backend for the device.
+// The handle is created once per device and backend.
+// Return nullptr if the device does not support the backend.
+// The CUDA context of the device must be current.
+nvjpegHandle_t get_nvjpeg(int device_index, nvjpegBackend_t backend);
+
+// Select the backend for batched decoding.
+// If `backend` is `std::nullopt`, select the hardware backend if the device
+// has hardware JPEG decoders. If the device does not have them, return
+// `std::nullopt`, so that the images are decoded one by one.
+std::optional<nvjpegBackend_t> select_nvjpeg_batched_backend(
+    bool has_hardware,
+    const std::optional<std::string>& backend);
+
+// Select the backend for batched decoding on the device.
+// See `select_nvjpeg_batched_backend`.
+std::optional<nvjpegBackend_t> get_nvjpeg_batched_backend(
+    int device_index,
+    const std::optional<std::string>& backend);
+
+struct NVJPEGImageInfo {
+  // The size of the first component.
+  size_t width;
+  size_t height;
+  // True if the batched decoder supports the image.
+  bool batch_supported;
+};
+
+// A handle, a state and a parser for batched decoding.
+// Use one instance per thread, device and backend.
+class NVJPEGBatchedDecoder {
+ public:
+  NVJPEGBatchedDecoder(int device_index, nvjpegBackend_t backend);
+
+  nvjpegBackend_t backend() const;
+
+  // Parse the header of the image at `index` of the batch.
+  // Raise an error if the header is not valid.
+  NVJPEGImageInfo inspect(std::string_view data, size_t index);
+
+  void decode(
+      const std::vector<const unsigned char*>& data,
+      const std::vector<size_t>& lengths,
+      std::vector<nvjpegImage_t>& destinations,
+      nvjpegOutputFormat_t output_format,
+      cudaStream_t stream);
+
+ private:
+  nvjpegBackend_t backend_;
+  nvjpegHandle_t handle_;
+  nvjpegStatePtr state_;
+  nvjpegStreamPtr parser_;
+  std::mutex* device_mutex_;
+  int batch_size_ = 0;
+  nvjpegOutputFormat_t output_format_ = NVJPEG_OUTPUT_UNCHANGED;
+};
+
+// Get the batched decoder of the calling thread for the device and backend.
+NVJPEGBatchedDecoder& get_nvjpeg_batched_decoder(
+    int device_index,
+    nvjpegBackend_t backend);
 
 //////////////////////////////////////////////////////////////////////////////
 // Misc
