@@ -417,6 +417,30 @@ in :py:func:`spdl.io.cuda_config`. This feature is part of ``CUDAConfig`` and wo
 
 For details on custom allocators, see the :ref:`Custom Memory Allocators <custom-allocators>` section in :doc:`basic`.
 
+The default allocator uses ``cudaMalloc`` and ``cudaFree``. ``cudaFree`` waits until all the
+work on the device completes. This is safe when a consumer on another stream still uses the
+memory, but it slows down decoding, in particular when several threads decode at the same time.
+For better throughput, for example with :py:func:`spdl.io.load_image_batch_nvjpeg`, pass
+PyTorch's caching allocator:
+
+.. code-block:: python
+
+   import spdl.io
+   import torch
+
+   cuda_config = spdl.io.cuda_config(
+       device_index=0,
+       allocator=(
+           torch.cuda.caching_allocator_alloc,
+           torch.cuda.caching_allocator_delete,
+       ),
+   )
+   buffer = spdl.io.load_image_batch_nvjpeg(srcs, device_config=cuda_config)
+
+PyTorch's caching allocator can reuse freed memory as soon as the work queued on the allocating
+stream completes. If a consumer uses the buffer on another stream, keep the buffer alive until
+that consumer's work completes.
+
 Streaming Decoding
 ------------------
 

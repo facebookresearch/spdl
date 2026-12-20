@@ -172,6 +172,29 @@ def cuda_config(
             An example of such functions are PyTorch's
             :py:func:`~torch.cuda.caching_allocator_alloc` and
             :py:func:`~torch.cuda.caching_allocator_delete`.
+
+            .. rubric:: Default allocator and throughput
+
+            The default allocator uses ``cudaMalloc`` and ``cudaFree``.
+            ``cudaFree`` waits until all the work on the device completes.
+            This makes it safe to free memory that a consumer on another
+            stream still uses, but the wait slows down decoding, in particular
+            when several threads decode at the same time.
+            For better throughput, use PyTorch's caching allocator:
+
+            >>> import torch
+            >>> cuda_config = spdl.io.cuda_config(
+            ...     device_index=0,
+            ...     allocator=(
+            ...         torch.cuda.caching_allocator_alloc,
+            ...         torch.cuda.caching_allocator_delete,
+            ...     ),
+            ... )
+
+            PyTorch's caching allocator can reuse freed memory as soon as the
+            work queued on the allocating stream completes. If a consumer uses
+            the buffer on another stream, keep the buffer alive until that
+            consumer's work completes.
     """
     return _libspdl_cuda.cuda_config(device_index, stream=stream, allocator=allocator)
 

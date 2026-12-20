@@ -564,6 +564,10 @@ def load_image_batch_nvjpeg(
     Args:
         srcs: Input images.
         device_config: The CUDA device to use for decoding images.
+            For better throughput, pass PyTorch's caching allocator with
+            the ``allocator`` argument of :py:func:`spdl.io.cuda_config`.
+            The default allocator waits for the device each time it frees
+            memory.
         width, height: *Optional:* Resize the images to this size.
             Give both or neither. If not given, all the images must have
             the same size.
