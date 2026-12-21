@@ -402,6 +402,7 @@ struct DirectConverter::Impl {
   }
 
   // The kernel of the frame's kind, or nullptr if it takes the filter graph.
+  // NOLINTNEXTLINE(facebook-hte-NullableReturn): libspdl is built without folly
   const Kernel* get_kernel(const AVFrame* frame) {
     const auto kind = get_kind(frame);
     if (auto it = direct.find(kind); it != direct.end()) {
