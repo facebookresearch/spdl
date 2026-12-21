@@ -445,6 +445,7 @@ TEST(DirectConverterTest, AsyncAddsThreads) {
   constexpr int kW = 640;
   constexpr int kH = 480;
   std::vector<AVFramePtr> frames;
+  frames.reserve(40);
   for (int i = 0; i < 40; ++i) {
     frames.push_back(
         make_10bit_frame(AV_PIX_FMT_YUV420P10LE, kW, kH, Chroma::Rows, i));
