@@ -171,22 +171,73 @@ Rational DecoderImpl<media>::get_output_time_base() const {
 // Note: when decoding audio with timestamp, we rely on `atrim` filter
 // for handling timestamp.
 // This is handled through high-level Python interface.
+namespace {
 template <MediaType media>
-FramesPtr<media> DecoderImpl<media>::decode_packets(
-    PacketsPtr<media> packets,
+FramesPtr<media> decode_all(
+    AVCodecContextPtr& codec_ctx,
+    const Packets<media>& packets,
+    std::optional<FilterGraphImpl>& filter,
+    Rational time_base,
     int num_frames) {
-  auto ret =
-      std::make_unique<Frames<media>>(packets->id, get_output_time_base());
+  auto ret = std::make_unique<Frames<media>>(packets.id, time_base);
   int num_yielded = 0;
   for (auto&& frame : detail::decode_packets(
-           codec_ctx_,
-           detail::get_packets(packets->pkts),
-           filter_graph_,
-           true)) {
+           codec_ctx, detail::get_packets(packets.pkts), filter, true)) {
     ret->push_back(frame.release());
     num_yielded += 1;
     if (num_frames > 0 && num_yielded >= num_frames) {
       break;
+    }
+  }
+  return ret;
+}
+} // namespace
+
+template <MediaType media>
+FramesPtr<media> DecoderImpl<media>::decode_packets(
+    PacketsPtr<media> packets,
+    int num_frames) {
+  return decode_all(
+      codec_ctx_, *packets, filter_graph_, get_output_time_base(), num_frames);
+}
+
+// Specialization for image. When the filter graph only converts the pixel
+// format to RGB24, `convert_to_rgb24` converts the frames that it handles, and
+// only the others take the filter graph.
+template <>
+ImageFramesPtr DecoderImpl<MediaType::Image>::decode_packets(
+    ImagePacketsPtr packets,
+    int num_frames) {
+  const auto tb = get_output_time_base();
+  if (!filter_desc_ || !is_rgb24_conversion(*filter_desc_)) {
+    return decode_all(codec_ctx_, *packets, filter_graph_, tb, num_frames);
+  }
+  auto ret = std::make_unique<ImageFrames>(packets->id, tb);
+  auto done = [&] {
+    return num_frames > 0 && ret->get_num_frames() >= num_frames;
+  };
+  std::optional<FilterGraphImpl> no_filter;
+  bool filtered = false;
+  for (auto&& frame : detail::decode_packets(
+           codec_ctx_, detail::get_packets(packets->pkts), no_filter, true)) {
+    if (auto rgb = convert_to_rgb24(frame.get())) {
+      ret->push_back(rgb.release());
+    } else {
+      filtered = true;
+      for (auto&& out : filter_graph_->filter(frame.get())) {
+        ret->push_back(out.release());
+      }
+    }
+    if (done()) {
+      return ret;
+    }
+  }
+  if (filtered) {
+    for (auto&& out : filter_graph_->filter(nullptr)) {
+      ret->push_back(out.release());
+      if (done()) {
+        break;
+      }
     }
   }
   return ret;

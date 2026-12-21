@@ -466,6 +466,130 @@ TEST(DirectConverterTest, AsyncAddsThreads) {
   }
 }
 
+// A filter graph that converts frames of `format` and size to RGB24, with
+// the frames' tags.
+std::string get_rgb24_filter_desc(
+    AVPixelFormat format,
+    int width,
+    int height,
+    AVColorRange range) {
+  return "buffer=video_size=" + std::to_string(width) + "x" +
+      std::to_string(height) +
+      ":pix_fmt=" + std::to_string(static_cast<int>(format)) +
+      ":time_base=1/25:pixel_aspect=1/1:colorspace=" +
+      std::to_string(static_cast<int>(AVCOL_SPC_BT470BG)) +
+      ":range=" + std::to_string(static_cast<int>(range)) +
+      ",format=pix_fmts=rgb24,buffersink";
+}
+
+// An 8-bit BT.601 frame of a JPEG decoder's format: smooth luma and chroma
+// gradients, as in photos, with random noise.
+AVFramePtr make_jpeg_frame(
+    AVPixelFormat format,
+    AVColorRange range,
+    int width,
+    int height) {
+  AVFramePtr frame{av_frame_alloc()};
+  frame->format = format;
+  frame->width = width;
+  frame->height = height;
+  frame->pts = 7;
+  frame->colorspace = AVCOL_SPC_BT470BG;
+  frame->color_range = range;
+  frame->sample_aspect_ratio = AVRational{1, 1};
+  EXPECT_EQ(av_frame_get_buffer(frame.get(), 0), 0);
+  const auto* desc = av_pix_fmt_desc_get(format);
+  std::mt19937 rng{static_cast<uint32_t>(width * height)};
+  for (int p = 0; p < 3; ++p) {
+    const int w = p ? AV_CEIL_RSHIFT(width, desc->log2_chroma_w) : width;
+    const int h = p ? AV_CEIL_RSHIFT(height, desc->log2_chroma_h) : height;
+    for (int y = 0; y < h; ++y) {
+      for (int x = 0; x < w; ++x) {
+        const int v = p == 0 ? 255 * (x + y) / (w + h)
+            : p == 1         ? 40 + 176 * x / w
+                             : 216 - 176 * y / h;
+        frame->data[p][y * frame->linesize[p] + x] = static_cast<uint8_t>(
+            std::clamp(v + static_cast<int>(rng() % 9) - 4, 0, 255));
+      }
+    }
+  }
+  return frame;
+}
+
+std::vector<uint8_t> get_rgb24_bytes(const AVFrame* frame) {
+  std::vector<uint8_t> ret;
+  for (int y = 0; y < frame->height; ++y) {
+    const auto* row = frame->data[0] + y * frame->linesize[0];
+    ret.insert(ret.end(), row, row + 3 * frame->width);
+  }
+  return ret;
+}
+
+double mean_diff(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
+  double sum = 0;
+  for (size_t i = 0; i < a.size(); ++i) {
+    sum += std::abs(int(a[i]) - int(b[i]));
+  }
+  return a.empty() ? 0 : sum / static_cast<double>(a.size());
+}
+
+TEST(ConvertToRgb24Test, JpegFormatsAreCloseToTheFilterGraph) {
+  // The full-range formats of the JPEG decoder, and the same layouts tagged
+  // as full range, are converted with BT.601 full-range coefficients and
+  // replicated chroma. The result is within 3 of the filter graph
+  // (swscale), with a mean difference below 1. Frames whose subsampled width
+  // or height is odd are not converted.
+  const std::pair<AVPixelFormat, AVColorRange> formats[] = {
+      {AV_PIX_FMT_YUVJ420P, AVCOL_RANGE_JPEG},
+      {AV_PIX_FMT_YUVJ422P, AVCOL_RANGE_JPEG},
+      {AV_PIX_FMT_YUVJ444P, AVCOL_RANGE_JPEG},
+      {AV_PIX_FMT_YUV420P, AVCOL_RANGE_JPEG},
+      {AV_PIX_FMT_YUV422P, AVCOL_RANGE_JPEG},
+      {AV_PIX_FMT_YUV444P, AVCOL_RANGE_JPEG}};
+  const std::pair<int, int> sizes[] = {{64, 48}, {65, 49}, {33, 17}};
+  for (const auto& [format, range] : formats) {
+    for (const auto& [width, height] : sizes) {
+      SCOPED_TRACE(
+          std::string(av_get_pix_fmt_name(format)) + " " +
+          std::to_string(width) + "x" + std::to_string(height));
+      const auto frame = make_jpeg_frame(format, range, width, height);
+      const auto out = convert_to_rgb24(frame.get());
+      const bool odd = (format != AV_PIX_FMT_YUVJ444P &&
+                        format != AV_PIX_FMT_YUV444P && (width & 1)) ||
+          ((format == AV_PIX_FMT_YUVJ420P || format == AV_PIX_FMT_YUV420P) &&
+           (height & 1));
+      if (odd) {
+        EXPECT_EQ(out, nullptr);
+        continue;
+      }
+      ASSERT_NE(out, nullptr);
+      EXPECT_EQ(out->format, AV_PIX_FMT_RGB24);
+      EXPECT_EQ(out->pts, frame->pts);
+      const auto hyp = get_rgb24_bytes(out.get());
+      std::vector<AVFramePtr> frames;
+      frames.push_back(make_jpeg_frame(format, range, width, height));
+      const auto ref =
+          filter(get_rgb24_filter_desc(format, width, height, range), frames);
+      EXPECT_LE(max_diff(hyp, ref), 3);
+      EXPECT_LT(mean_diff(hyp, ref), 1.0);
+    }
+  }
+}
+
+TEST(ConvertToRgb24Test, OtherFramesAreNotConverted) {
+  // The frames that `DirectConverter` passes to the filter graph: other
+  // formats and matrices.
+  auto frame = make_jpeg_frame(AV_PIX_FMT_YUVJ420P, AVCOL_RANGE_JPEG, 64, 48);
+  frame->colorspace = AVCOL_SPC_FCC;
+  EXPECT_EQ(convert_to_rgb24(frame.get()), nullptr);
+  AVFramePtr rgb{av_frame_alloc()};
+  rgb->format = AV_PIX_FMT_RGB24;
+  rgb->width = 64;
+  rgb->height = 48;
+  ASSERT_EQ(av_frame_get_buffer(rgb.get(), 0), 0);
+  EXPECT_EQ(convert_to_rgb24(rgb.get()), nullptr);
+}
+
 TEST(DirectConverterTest, OnlyFormatConversions) {
   for (const std::string body :
        {"scale=32:24,format=pix_fmts=rgb24",
