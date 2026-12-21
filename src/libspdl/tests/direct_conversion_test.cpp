@@ -18,8 +18,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -608,6 +611,145 @@ TEST(DirectConverterTest, OnlyFormatConversions) {
     SCOPED_TRACE(body);
     EXPECT_EQ(DirectConverter::create(get_filter_desc(body)), nullptr);
   }
+}
+
+// The message of the `StorageTooSmallError` that `f` raises, or an empty
+// string.
+template <typename F>
+std::string get_error(F&& f) {
+  try {
+    f();
+  } catch (const StorageTooSmallError& e) {
+    return e.what();
+  }
+  return {};
+}
+
+std::string too_small(size_t needed, size_t available) {
+  return "storage is too small: the output needs " + std::to_string(needed) +
+      " bytes, but storage has " + std::to_string(available) + " bytes";
+}
+
+TEST(DirectConverterTest, WritesIntoTheStorage) {
+  // With a storage that holds the frames, the frames are converted straight
+  // into it (synchronously or not), and the buffer is the same as without a
+  // storage. A storage larger than the frames keeps its size.
+  const auto frames = make_frames();
+  const auto desc = get_filter_desc("format=pix_fmts=rgb24");
+  const size_t frame_bytes = 3 * kWidth * kHeight;
+  const auto expected = convert(*DirectConverter::create(desc), frames);
+  for (const size_t extra : {size_t{0}, frame_bytes + 1}) {
+    for (const bool async : {false, true}) {
+      SCOPED_TRACE(std::to_string(extra) + (async ? " async" : " sync"));
+      auto storage =
+          std::make_shared<CPUStorage>(frames.size() * frame_bytes + extra);
+      auto converter = DirectConverter::create(desc, async);
+      // A capacity smaller than the frames: the storage sets the capacity.
+      VideoBufferWriter writer{2, storage};
+      for (const auto& frame : frames) {
+        converter->write(frame.get(), writer);
+      }
+      converter->flush(writer);
+      const auto buf = writer.finish(Rational{1, 25});
+      EXPECT_EQ(buf->storage, storage);
+      EXPECT_EQ(buf->data(), storage->data());
+      EXPECT_EQ(converter->num_direct(), frames.size());
+      EXPECT_EQ(get_bytes(buf), expected);
+    }
+  }
+}
+
+TEST(DirectConverterTest, StorageTooSmall) {
+  // The frames that do not fit in the storage are not written, and `finish`
+  // raises an error with the bytes of the whole output and the bytes of the
+  // storage. The frames that fit are in the storage, and nothing is written
+  // past it.
+  const auto frames = make_frames();
+  const auto desc = get_filter_desc("format=pix_fmts=rgb24");
+  const size_t frame_bytes = 3 * kWidth * kHeight;
+  const size_t needed = frames.size() * frame_bytes;
+  const auto expected = convert(*DirectConverter::create(desc), frames);
+  for (const size_t fit : {frames.size() - 1, size_t{0}}) {
+    SCOPED_TRACE(fit);
+    const size_t size = fit ? fit * frame_bytes + frame_bytes / 2 : 100;
+    // The storage, followed by guard bytes.
+    auto storage = std::make_shared<CPUStorage>(size + 64);
+    auto* data = static_cast<uint8_t*>(storage->data());
+    std::fill(data, data + size + 64, uint8_t{0xA5});
+    storage->size = size;
+    for (const bool async : {false, true}) {
+      auto converter = DirectConverter::create(desc, async);
+      VideoBufferWriter writer{frames.size(), storage};
+      for (const auto& frame : frames) {
+        converter->write(frame.get(), writer);
+      }
+      converter->flush(writer);
+      EXPECT_EQ(
+          get_error([&] { (void)writer.finish(Rational{1, 25}); }),
+          too_small(needed, size));
+      EXPECT_TRUE(std::equal(data, data + fit * frame_bytes, expected.begin()));
+      EXPECT_TRUE(
+          std::all_of(
+              data + fit * frame_bytes, data + size + 64, [](uint8_t v) {
+                return v == 0xA5;
+              }));
+    }
+    storage->size = size + 64;
+  }
+}
+
+TEST(DirectConverterTest, GrowingStorage) {
+  // With `grow`, the frames past the storage go to a buffer of their own, and
+  // `finish` copies the frames into the storage if they fit then (here, after
+  // `move_tail` moves the extra frame out), and raises an error otherwise.
+  const auto frames = make_frames();
+  const auto desc = get_filter_desc("format=pix_fmts=rgb24");
+  const size_t frame_bytes = 3 * kWidth * kHeight;
+  const auto expected = convert(*DirectConverter::create(desc), frames);
+  auto storage = std::make_shared<CPUStorage>(4 * frame_bytes);
+  auto converter = DirectConverter::create(desc);
+  VideoBufferWriter writer{1, storage, /*grow=*/true};
+  for (size_t k = 0; k < 5; ++k) {
+    converter->write(frames[k].get(), writer);
+  }
+  VideoBufferWriter rest{1};
+  writer.move_tail(4, rest);
+  const auto buf = writer.finish(Rational{1, 25});
+  EXPECT_EQ(buf->data(), storage->data());
+  const auto bytes = get_bytes(buf);
+  EXPECT_TRUE(std::equal(bytes.begin(), bytes.end(), expected.begin()));
+  EXPECT_EQ(bytes.size(), 4 * frame_bytes);
+
+  VideoBufferWriter over{1, storage, /*grow=*/true};
+  for (const auto& frame : frames) {
+    converter->write(frame.get(), over);
+  }
+  EXPECT_EQ(
+      get_error([&] { (void)over.finish(Rational{1, 25}); }),
+      too_small(frames.size() * frame_bytes, 4 * frame_bytes));
+}
+
+TEST(DirectConverterTest, SlotWriterStorage) {
+  // The slot writer writes into the storage, and a storage that is too small
+  // raises an error before a frame is written.
+  const auto frames = make_frames();
+  const auto desc = get_filter_desc("format=pix_fmts=rgb24");
+  const size_t needed = frames.size() * 3 * kWidth * kHeight;
+  auto storage = std::make_shared<CPUStorage>(needed);
+  auto converter = DirectConverter::create(desc);
+  VideoSlotWriter writer{frames.size(), storage};
+  for (size_t k = 0; k < frames.size(); ++k) {
+    converter->write(frames[k].get(), writer, k);
+  }
+  const auto buf = writer.finish(Rational{1, 25});
+  EXPECT_EQ(buf->data(), storage->data());
+  EXPECT_EQ(get_bytes(buf), convert(*DirectConverter::create(desc), frames));
+
+  VideoSlotWriter small{
+      frames.size(), std::make_shared<CPUStorage>(needed - 1)};
+  EXPECT_EQ(
+      get_error([&] { converter->write(frames[0].get(), small, 0); }),
+      too_small(needed, needed - 1));
 }
 
 } // namespace
