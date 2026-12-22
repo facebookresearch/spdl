@@ -759,6 +759,15 @@ def decode_packets(
 ) -> "AudioFrames | VideoFrames | ImageFrames":
     """Decode packets.
 
+    .. versionchanged:: 0.10.0
+       The RGB24 output of 8-bit JPEG images (4:2:0 and 4:2:2) comes from
+       SPDL's SIMD YUV-to-RGB kernel, not from the filter graph, when
+       ``filter_desc`` only changes the pixel format to ``rgb24`` (the
+       default). The values can differ by up to 3 from version 0.9.0. Images
+       with an odd width or height (4:2:0), or an odd width (4:2:2), also
+       use the kernel. The kernel uses the nearest chroma sample, so near
+       sharp color edges, the values of these images can differ more.
+
     Args:
         packets (AudioPackets, VideoPackets or ImagePackets): Packets object.
 
@@ -782,6 +791,13 @@ def decode_packets(
         decode_config (DecodeConfig):
             *Optional:* Custom decode config.
             See :py:func:`~spdl.io.decode_config`,
+
+        num_frames (int):
+            *Optional:* The maximum number of frames to decode. A negative
+            value (default) decodes all the frames. For audio, a frame is one
+            chunk of samples from the decoder. For video with a time window,
+            only the frames in the window count. For images, this argument
+            has no effect: the decoder decodes only the first frame.
 
     Returns:
         Frames object.
