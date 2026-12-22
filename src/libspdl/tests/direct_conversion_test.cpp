@@ -31,6 +31,7 @@
 extern "C" {
 #include <libavutil/common.h>
 #include <libavutil/frame.h>
+#include <libavutil/imgutils.h>
 #include <libavutil/pixdesc.h>
 }
 
@@ -711,6 +712,134 @@ TEST(ConvertToRgb24Test, OtherFramesAreNotConverted) {
   rgb->height = 48;
   ASSERT_EQ(av_frame_get_buffer(rgb.get(), 0), 0);
   EXPECT_EQ(convert_to_rgb24(rgb.get()), nullptr);
+}
+
+// A frame of a pixel format of the PNG decoder with random pixels, and with
+// `PAL8`, a random palette (alpha included).
+AVFramePtr make_png_frame(
+    AVPixelFormat format,
+    AVColorRange range,
+    int width,
+    int height) {
+  AVFramePtr frame{av_frame_alloc()};
+  frame->format = format;
+  frame->width = width;
+  frame->height = height;
+  frame->pts = 7;
+  frame->color_range = range;
+  frame->sample_aspect_ratio = AVRational{1, 1};
+  EXPECT_EQ(av_frame_get_buffer(frame.get(), 0), 0);
+  std::mt19937 rng{static_cast<uint32_t>(format * 7919 + width * height)};
+  const int row_size = av_image_get_linesize(format, width, 0);
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < row_size; ++x) {
+      frame->data[0][y * frame->linesize[0] + x] = static_cast<uint8_t>(rng());
+    }
+  }
+  if (format == AV_PIX_FMT_PAL8) {
+    for (int i = 0; i < 1024; ++i) {
+      frame->data[1][i] = static_cast<uint8_t>(rng());
+    }
+  }
+  return frame;
+}
+
+// The frame converted to RGB24 by the filter graph.
+std::vector<uint8_t> filter_png_frame(AVFramePtr frame) {
+  const auto desc = get_rgb24_filter_desc(
+      static_cast<AVPixelFormat>(frame->format),
+      frame->width,
+      frame->height,
+      frame->color_range);
+  std::vector<AVFramePtr> frames;
+  frames.push_back(std::move(frame));
+  return filter(desc, frames);
+}
+
+// The PNG decoder's formats that are converted directly, and the color
+// ranges that they are converted with.
+const std::pair<AVPixelFormat, std::vector<AVColorRange>> kPngFormats[] = {
+    {AV_PIX_FMT_RGBA,
+     {AVCOL_RANGE_UNSPECIFIED, AVCOL_RANGE_JPEG, AVCOL_RANGE_MPEG}},
+    {AV_PIX_FMT_PAL8,
+     {AVCOL_RANGE_UNSPECIFIED, AVCOL_RANGE_JPEG, AVCOL_RANGE_MPEG}},
+    {AV_PIX_FMT_GRAY8, {AVCOL_RANGE_UNSPECIFIED, AVCOL_RANGE_JPEG}},
+    {AV_PIX_FMT_YA8, {AVCOL_RANGE_UNSPECIFIED, AVCOL_RANGE_JPEG}},
+    {AV_PIX_FMT_GRAY16BE, {AVCOL_RANGE_UNSPECIFIED, AVCOL_RANGE_JPEG}}};
+
+TEST(ConvertToRgb24Test, PngFormatsAreConverted) {
+  for (const auto& [format, ranges] : kPngFormats) {
+    for (const auto range : ranges) {
+      SCOPED_TRACE(
+          std::string(av_get_pix_fmt_name(format)) + " " +
+          av_color_range_name(range));
+      const auto frame = make_png_frame(format, range, 64, 48);
+      EXPECT_TRUE(can_convert_to_rgb24(frame.get()));
+    }
+  }
+}
+
+TEST(ConvertToRgb24Test, PngFormatsAreSameAsTheFilterGraph) {
+  // The palette's alpha and the alpha channel are dropped, and gray is
+  // replicated, as the filter graph (swscale) does. 16-bit gray is rounded
+  // to 8 bits.
+  const std::pair<int, int> sizes[] = {{1, 1}, {3, 3}, {64, 48}, {499, 375}};
+  for (const auto& [format, ranges] : kPngFormats) {
+    for (const auto range : ranges) {
+      for (const auto& [width, height] : sizes) {
+        SCOPED_TRACE(
+            std::string(av_get_pix_fmt_name(format)) + " " +
+            av_color_range_name(range) + " " + std::to_string(width) + "x" +
+            std::to_string(height));
+        auto frame = make_png_frame(format, range, width, height);
+        const auto out = convert_to_rgb24(frame.get());
+        ASSERT_NE(out, nullptr);
+        EXPECT_EQ(out->format, AV_PIX_FMT_RGB24);
+        EXPECT_EQ(out->pts, frame->pts);
+        const auto hyp = get_rgb24_bytes(out.get());
+        std::vector<uint8_t> packed(hyp.size());
+        convert_to_rgb24(frame.get(), packed.data(), ptrdiff_t{3} * width);
+        EXPECT_EQ(packed, hyp);
+        EXPECT_EQ(hyp, filter_png_frame(std::move(frame)));
+      }
+    }
+  }
+}
+
+TEST(ConvertToRgb24Test, Gray16EveryValueIsSameAsTheFilterGraph) {
+  auto frame =
+      make_png_frame(AV_PIX_FMT_GRAY16BE, AVCOL_RANGE_UNSPECIFIED, 256, 256);
+  for (int y = 0; y < 256; ++y) {
+    for (int x = 0; x < 256; ++x) {
+      frame->data[0][y * frame->linesize[0] + 2 * x] = static_cast<uint8_t>(y);
+      frame->data[0][y * frame->linesize[0] + 2 * x + 1] =
+          static_cast<uint8_t>(x);
+    }
+  }
+  const auto out = convert_to_rgb24(frame.get());
+  ASSERT_NE(out, nullptr);
+  EXPECT_EQ(get_rgb24_bytes(out.get()), filter_png_frame(std::move(frame)));
+}
+
+TEST(ConvertToRgb24Test, OtherPngFramesAreNotConverted) {
+  // Limited-range gray, which the filter graph expands, and the formats that
+  // the filter graph dithers or that are not converted directly.
+  const std::pair<AVPixelFormat, AVColorRange> others[] = {
+      {AV_PIX_FMT_GRAY8, AVCOL_RANGE_MPEG},
+      {AV_PIX_FMT_YA8, AVCOL_RANGE_MPEG},
+      {AV_PIX_FMT_GRAY16BE, AVCOL_RANGE_MPEG},
+      {AV_PIX_FMT_RGB48BE, AVCOL_RANGE_UNSPECIFIED},
+      {AV_PIX_FMT_RGBA64BE, AVCOL_RANGE_UNSPECIFIED},
+      {AV_PIX_FMT_YA16BE, AVCOL_RANGE_UNSPECIFIED},
+      {AV_PIX_FMT_MONOBLACK, AVCOL_RANGE_UNSPECIFIED}};
+  for (const auto& [format, range] : others) {
+    SCOPED_TRACE(
+        std::string(av_get_pix_fmt_name(format)) + " " +
+        av_color_range_name(range));
+    const auto frame = make_png_frame(format, range, 64, 48);
+    EXPECT_FALSE(can_convert_to_rgb24(frame.get()));
+    EXPECT_EQ(convert_to_rgb24(frame.get()), nullptr);
+  }
 }
 
 TEST(DirectConverterTest, OnlyFormatConversions) {
