@@ -354,6 +354,13 @@ def load_image(
        the function runs again without fusion to raise the error, so the
        source is decoded twice.
 
+       The RGB24 output of 8-bit JPEG images (4:2:0 and 4:2:2) comes from
+       SPDL's SIMD YUV-to-RGB kernel, not from the filter graph. The values
+       can differ by up to 3 from version 0.9.0. Images with an odd width or
+       height (4:2:0), or an odd width (4:2:2), also use the kernel. The
+       kernel uses the nearest chroma sample, so near sharp color edges, the
+       values of these images can differ more.
+
     .. versionadded:: 0.10.0
        The ``storage`` argument.
 
@@ -515,6 +522,13 @@ def load_image_batch(
        ``storage``). Before, it was checked after decoding all the images.
 
        ``storage`` also takes a writable ``memoryview``.
+
+       The RGB24 output of 8-bit JPEG images (4:2:0 and 4:2:2) that are not
+       resized comes from SPDL's SIMD YUV-to-RGB kernel, not from the filter
+       graph. The values can differ by up to 3 from version 0.9.0. Images
+       with an odd width or height (4:2:0), or an odd width (4:2:2), also
+       use the kernel. The kernel uses the nearest chroma sample, so near
+       sharp color edges, the values of these images can differ more.
 
     Args:
         srcs: List of source identifiers.
