@@ -244,6 +244,7 @@ class JpegSinglePacketTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
+        _import_pil_image()
         ctx = multiprocessing.get_context("spawn")
         queue: multiprocessing.Queue[dict[str, Any]] = ctx.Queue()
         proc = ctx.Process(
