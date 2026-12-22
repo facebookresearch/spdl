@@ -21,8 +21,10 @@
 #include <span>
 
 extern "C" {
+#include <libavformat/avformat.h>
 #include <libavformat/avio.h>
 #include <libavutil/error.h>
+#include <libavutil/mem.h>
 }
 
 namespace spdl::core {
@@ -71,17 +73,28 @@ int64_t seek_bytes(size_t size, size_t& position, int64_t offset, int whence) {
 }
 
 namespace {
-// The format that the format probe chooses for bytes of one JPEG or PNG image,
-// or `std::nullopt` for other bytes.
-std::optional<std::string> get_image_input_format(
+// Opens bytes of one complete JPEG image with `jpeg_pipe`, and bytes of one
+// PNG image with `png_pipe`, without the format probe. A JPEG image is read
+// as one packet: the parser, which finds the image boundaries byte by byte,
+// is not necessary. Other bytes open with the probe.
+AVFormatInputContextPtr open_bytes(
+    AVIOContext* io_ctx,
     std::string_view data,
-    const std::optional<OptionDict>& format_options) {
-  if (auto ret = get_jpeg_input_format(
+    const DemuxConfig& dmx_cfg) {
+  if (dmx_cfg.format) {
+    return get_input_format_ctx(io_ctx, dmx_cfg.format, dmx_cfg.format_options);
+  }
+  if (auto format = get_jpeg_input_format(
           std::span{
               reinterpret_cast<const uint8_t*>(data.data()), data.size()})) {
+    auto ret = get_input_format_ctx(io_ctx, format, dmx_cfg.format_options);
+    ret->flags |= AVFMT_FLAG_NOPARSE;
     return ret;
   }
-  return get_png_input_format(data, format_options);
+  return get_input_format_ctx(
+      io_ctx,
+      get_png_input_format(data, dmx_cfg.format_options),
+      dmx_cfg.format_options);
 }
 
 class Bytes {
@@ -142,13 +155,9 @@ class BytesInterface : public DataInterface {
             dmx_cfg.buffer_size,
             Bytes::read_packet,
             Bytes::seek)),
-        fmt_ctx(get_input_format_ctx(
-            io_ctx.get(),
-            dmx_cfg.format
-                ? dmx_cfg.format
-                : get_image_input_format(data, dmx_cfg.format_options),
-            dmx_cfg.format_options)) {
+        fmt_ctx(open_bytes(io_ctx.get(), data, dmx_cfg)) {
     // Set URL for error messages
+    av_freep(&fmt_ctx->url);
     if (name) {
       const std::string& nm = *name;
       fmt_ctx->url = av_strdup(nm.c_str());
