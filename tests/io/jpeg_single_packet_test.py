@@ -6,12 +6,19 @@
 
 """Reading bytes of one JPEG image as one packet does not change the output.
 
-The reference opens the same bytes with ``format="jpeg_pipe"``, which keeps
-the parser of the JPEG image demuxer, as before.
+For bytes of one complete JPEG image, the reference opens the same bytes
+with ``format="jpeg_pipe"``, which keeps the parser of the JPEG image
+demuxer, as before. Other bytes open with the format probe, as before, and
+the demuxer that the probe chooses depends on the FFmpeg version. For them,
+the reference opens the same bytes in a subprocess with
+``SPDL_SKIP_JPEG_FORMAT_PROBE=0``, which turns off reading as one packet.
+The library reads the variable once per process.
 """
 
 import importlib
 import io
+import multiprocessing
+import os
 import struct
 import unittest
 from collections.abc import Callable
@@ -22,6 +29,7 @@ import spdl.io
 from parameterized import parameterized
 
 _REF_FORMAT = "jpeg_pipe"
+_ENV = "SPDL_SKIP_JPEG_FORMAT_PROBE"
 
 
 def _import_pil_image() -> Any:
@@ -178,7 +186,8 @@ def _get_cases() -> dict[str, Callable[[], bytes]]:
     }
 
 
-_CASES = [
+# Bytes of one complete JPEG image.
+_SINGLE_CASES = [
     "baseline_420",
     "baseline_422",
     "baseline_444",
@@ -199,27 +208,64 @@ _CASES = [
     "odd_1x1",
     "odd_499x375",
     "odd_444",
-    "truncated",
-    "truncated_header",
     "corrupt",
     "bad_sof",
+]
+
+# Other bytes, which open with the format probe.
+_OTHER_CASES = [
+    "truncated",
+    "truncated_header",
     "two_images",
 ]
 
 
+def _decode_without_one_packet(
+    cases: list[str], queue: "multiprocessing.Queue[dict[str, Any]]"
+) -> None:
+    os.environ[_ENV] = "0"
+    queue.put({case: _decode(_get_cases()[case]()) for case in cases})
+
+
+def _assert_same(test: unittest.TestCase, data: bytes, ref: dict[str, Any]) -> None:
+    for src in (data, memoryview(data)):
+        hyp = _decode(src)
+        test.assertEqual(hyp.keys(), ref.keys())
+        for key, value in ref.items():
+            with test.subTest(src=type(src).__name__, key=key):
+                if isinstance(value, np.ndarray):
+                    np.testing.assert_array_equal(hyp[key], value, strict=True)
+                else:
+                    test.assertEqual(hyp[key], value)
+
+
 class JpegSinglePacketTest(unittest.TestCase):
-    @parameterized.expand(_CASES)
+    _other_refs: dict[str, dict[str, Any]] = {}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        ctx = multiprocessing.get_context("spawn")
+        queue: multiprocessing.Queue[dict[str, Any]] = ctx.Queue()
+        proc = ctx.Process(
+            target=_decode_without_one_packet, args=(_OTHER_CASES, queue)
+        )
+        proc.start()
+        cls._other_refs = queue.get(timeout=120)
+        proc.join(timeout=60)
+
+    @parameterized.expand(_SINGLE_CASES)
     def test_same_output(self, case: str) -> None:
         """Codec properties, timestamps, frames and errors are the same as
         with the parser."""
         data = _get_cases()[case]()
-        ref = _decode(data, _REF_FORMAT)
-        for src in (data, memoryview(data)):
-            hyp = _decode(src)
-            self.assertEqual(hyp.keys(), ref.keys())
-            for key, value in ref.items():
-                with self.subTest(src=type(src).__name__, key=key):
-                    if isinstance(value, np.ndarray):
-                        np.testing.assert_array_equal(hyp[key], value, strict=True)
-                    else:
-                        self.assertEqual(hyp[key], value)
+        _assert_same(self, data, _decode(data, _REF_FORMAT))
+
+    @parameterized.expand(_OTHER_CASES)
+    def test_same_output_other_bytes(self, case: str) -> None:
+        """For bytes that are not one complete JPEG image, codec properties,
+        timestamps, frames and errors are the same as without reading as one
+        packet."""
+        if os.environ.get(_ENV):
+            self.skipTest(f"{_ENV} is set in the test process.")
+        data = _get_cases()[case]()
+        _assert_same(self, data, self._other_refs[case])
