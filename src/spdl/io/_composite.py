@@ -433,6 +433,9 @@ def load_image_batch(
        With ``strict=False``, the images are decoded without fusion, so that
        the images that fail to decode can be skipped.
 
+       A ``storage`` that is too small raises ``ValueError`` (was
+       ``RuntimeError``).
+
     Args:
         srcs: List of source identifiers.
 

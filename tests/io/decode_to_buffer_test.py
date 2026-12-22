@@ -13,6 +13,7 @@ from unittest import mock
 
 import numpy as np
 import spdl.io
+import torch
 from parameterized import parameterized
 from spdl.io import _core, _fuse, _sampling
 from spdl.io.lib import _libspdl
@@ -328,7 +329,13 @@ class TestDecodeToBuffer(unittest.TestCase):
                     [
                         (
                             "decode",
-                            {"media": media, "src": 0, "out": 2, "to_buffer": True},
+                            {
+                                "media": media,
+                                "src": 0,
+                                "out": 2,
+                                "to_buffer": True,
+                                "storage": None,
+                            },
                             [0],
                             [2],
                         )
@@ -340,6 +347,13 @@ class TestDecodeToBuffer(unittest.TestCase):
             {"media": "video", "srcs": [1], "out": 2, "batch": False, "storage": None},
             [1],
             [2],
+        )
+        # The decoding writes into the storage of the conversion.
+        storage = object()
+        with_storage = ("convert", {**convert[1], "storage": storage}, [1], [2])
+        self.assertIs(
+            _fuse._decode_to_buffer([decode, with_storage], {1})[0][1]["storage"],
+            storage,
         )
         sampled = ("sample_decode", {"src": 0, "outs": [1, 2]}, [0], [1, 2])
         batch: Any = (
@@ -359,7 +373,13 @@ class TestDecodeToBuffer(unittest.TestCase):
             [
                 (
                     "sample_decode",
-                    {"src": 0, "outs": [3], "to_buffer": True, "num_frames": 2},
+                    {
+                        "src": 0,
+                        "outs": [3],
+                        "to_buffer": True,
+                        "num_frames": 2,
+                        "storage": None,
+                    },
                     [0],
                     [3],
                 )
@@ -384,6 +404,7 @@ class TestDecodeToBuffer(unittest.TestCase):
                         "as_video": True,
                         "to_buffer": True,
                         "num_frames": 0,
+                        "storage": None,
                     },
                     [0],
                     [2],
@@ -507,3 +528,253 @@ class TestDecodeImageToBuffer(unittest.TestCase):
             np.testing.assert_array_equal(
                 spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), strict=True
             )
+
+    @parameterized.expand([("yuvj420p",), ("rgb24_png",)])
+    def test_storage(self, image: str) -> None:
+        """With a storage, an image is written straight into the storage (JPEG
+        with the direct conversion, PNG through the filter graph), with the same
+        result as without a storage. A storage that is too small raises
+        `ValueError` with the bytes of the output and of the storage."""
+        path = _image(image)
+        packets = spdl.io.demux_image(path)
+        assert packets.codec is not None
+        desc = _core._resolve_filter_graph("format=pix_fmts=rgb24", packets.codec)
+
+        def decode(storage: Any) -> Any:
+            return _libspdl._decode_packets_to_buffer(
+                packets.clone(), filter_desc=desc, storage=storage
+            )
+
+        ref = decode(None)
+        nbytes = _nbytes(ref)
+        for extra in (0, 1000):
+            with self.subTest(extra=extra):
+                storage = spdl.io.cpu_storage(nbytes + extra, pin_memory=False)
+                # Before decoding: it writes into the storage.
+                address = _storage_address(storage)
+                buffer = decode(storage)
+                self.assertEqual(_address(buffer), address)
+                np.testing.assert_array_equal(
+                    spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), strict=True
+                )
+        storage = spdl.io.cpu_storage(nbytes - 1, pin_memory=False)
+        with self.assertRaises(ValueError) as cm:
+            decode(storage)
+        self.assertIs(type(cm.exception), ValueError)
+        self.assertEqual(
+            str(cm.exception),
+            f"storage is too small: the output needs {nbytes} bytes, "
+            f"but storage has {nbytes - 1} bytes",
+        )
+
+    def test_fused_storage(self) -> None:
+        """A fused image decoding and conversion with a storage decodes into the
+        buffer (no conversion operation), in the storage."""
+        path = _image("yuvj420p")
+
+        def run(src: str, storage: Any) -> Any:
+            frames = spdl.io.decode_packets(spdl.io.demux_image(src))
+            return spdl.io.convert_frames(frames, storage=storage)
+
+        ref = run(path, None)
+        storage = spdl.io.cpu_storage(_nbytes(ref), pin_memory=False)
+        address = _storage_address(storage)
+        ops: list[str] = []
+        original = _fuse._decode_to_buffer
+
+        def merge(*args: Any) -> Any:
+            ret = original(*args)
+            ops.extend(op for op, *_ in ret)
+            return ret
+
+        with mock.patch.object(_fuse, "_decode_to_buffer", merge):
+            buffer = spdl.io.fuse(run)(path, storage)
+        self.assertNotIn("convert", ops)
+        self.assertEqual(_address(buffer), address)
+        np.testing.assert_array_equal(
+            spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), strict=True
+        )
+
+
+def _address(buffer: Any) -> int:
+    return spdl.io.to_numpy(buffer).__array_interface__["data"][0]
+
+
+def _storage_address(storage: Any) -> int:
+    """The address of the data of ``storage``."""
+    return _address(spdl.io.convert_array(np.zeros(1, np.int64), storage=storage))
+
+
+def _nbytes(buffer: Any) -> int:
+    return spdl.io.to_numpy(buffer).nbytes
+
+
+def _decode_all(src: str, storage: Any = None) -> spdl.io.CPUBuffer:
+    frames = spdl.io.decode_packets(spdl.io.demux_video(src))
+    return spdl.io.convert_frames(frames, storage=storage)
+
+
+def _sample_clips(src: str, storage: Any = None) -> spdl.io.CPUBuffer:
+    frames = spdl.io.sample_decode_video(
+        spdl.io.demux_video(src),
+        sampling_config=spdl.io.ClipSampling(4, 12, policy="regular"),
+    )
+    return spdl.io.convert_frames(frames, storage=storage)
+
+
+def _sample_all(src: str, storage: Any = None) -> spdl.io.CPUBuffer:
+    frames = spdl.io.sample_decode_video(
+        spdl.io.demux_video(src), sampling_config=spdl.io.AllFrames(frame_rate=10)
+    )
+    return spdl.io.convert_frames(frames, storage=storage)
+
+
+_FUSED: dict[str, Any] = {
+    "decode": _decode_all,
+    "sample_clips": _sample_clips,
+    "sample_all": _sample_all,
+}
+
+
+class TestDecodeToStorage(unittest.TestCase):
+    """With a custom storage, the frames are written straight into the storage,
+    with the same result as without a storage."""
+
+    def run_fused(self, name: str, storage: Any) -> tuple[Any, list[str]]:
+        """The buffer of the fused function, and the operations of its plan."""
+        ops: list[str] = []
+        original = _fuse._decode_to_buffer
+
+        def merge(*args: Any) -> Any:
+            ret = original(*args)
+            ops.extend(op for op, *_ in ret)
+            return ret
+
+        fn = _FUSED[name]
+        with mock.patch.object(_fuse, "_decode_to_buffer", merge):
+            buffer = spdl.io.fuse(lambda src: fn(src, storage))(_sample("8bit"))
+        return buffer, ops
+
+    def assert_same(self, buffer: Any, ref: Any) -> None:
+        np.testing.assert_array_equal(
+            spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), strict=True
+        )
+        metadata: Any = buffer.metadata
+        ref_metadata: Any = ref.metadata
+        if isinstance(ref_metadata, list):
+            self.assertEqual(
+                [(m.pts, m.time_base) for m in metadata],
+                [(m.pts, m.time_base) for m in ref_metadata],
+            )
+        else:
+            self.assertEqual(metadata.pts, ref_metadata.pts)
+            self.assertEqual(metadata.time_base, ref_metadata.time_base)
+
+    @parameterized.expand([(n,) for n in _FUSED])
+    def test_fused(self, name: str) -> None:
+        """A fused decoding and conversion with a storage merges as without a
+        storage: the buffer is in the storage, and is the same."""
+        ref, ref_ops = self.run_fused(name, None)
+        self.assertNotIn("convert", ref_ops)
+        # Exactly the size of the buffer, and larger.
+        for extra in (0, 1000):
+            with self.subTest(extra=extra):
+                storage = spdl.io.cpu_storage(_nbytes(ref) + extra, pin_memory=False)
+                address = _storage_address(storage)
+                for _ in range(2):
+                    buffer, ops = self.run_fused(name, storage)
+                    self.assertEqual(ops, ref_ops)
+                    self.assertEqual(_address(buffer), address)
+                    self.assert_same(buffer, ref)
+
+    def assert_too_small(self, fn: Any, needed: int, available: int) -> None:
+        """``fn`` raises ``ValueError`` (exactly) with the bytes of the output
+        and of the storage."""
+        with self.assertRaises(ValueError) as cm:
+            fn()
+        self.assertIs(type(cm.exception), ValueError)
+        self.assertEqual(
+            str(cm.exception),
+            f"storage is too small: the output needs {needed} bytes, "
+            f"but storage has {available} bytes",
+        )
+
+    @parameterized.expand([(n,) for n in _FUSED])
+    def test_too_small(self, name: str) -> None:
+        """A storage that is too small raises `ValueError` with the bytes of
+        the output and of the storage. (When the fused execution fails, the
+        function runs again without fusion, which raises the same error.)"""
+        ref, _ = self.run_fused(name, None)
+        needed = _nbytes(ref)
+        storage = spdl.io.cpu_storage(needed - 1, pin_memory=False)
+        self.assert_too_small(lambda: self.run_fused(name, storage), needed, needed - 1)
+
+    def test_frame_past_the_storage(self) -> None:
+        """When the number of frames is known only from the decoding, the frames
+        that do not fit in the storage are not written, and the decoding raises
+        the same error, with the bytes of the whole output."""
+        path = _sample("8bit")
+        packets = spdl.io.demux_video(path)
+        assert packets.codec is not None
+        desc = _core._resolve_filter_graph("format=pix_fmts=rgb24", packets.codec)
+        frame_bytes = 320 * 240 * 3
+        for size in (30 * frame_bytes - 1, 2 * frame_bytes + 1, 1):
+            with self.subTest(size=size):
+                storage = spdl.io.cpu_storage(size, pin_memory=False)
+                self.assert_too_small(
+                    lambda storage=storage: _libspdl._decode_packets_to_buffer(
+                        packets.clone(), filter_desc=desc, storage=storage
+                    ),
+                    30 * frame_bytes,
+                    size,
+                )
+
+    def test_eager(self) -> None:
+        """Decoding all the frames or selected frames into a buffer, with a
+        pixel format conversion (direct) or another filter, with a storage,
+        gives the same buffer as without one, in the storage."""
+        path = _sample("8bit")
+        indices = [0, 5, 5, 17, 29]
+        for filter_name in ("rgb", "scale_crop_rgb"):
+            for threads in (1, 0):
+                packets = spdl.io.demux_video(path)
+                assert packets.codec is not None
+                desc = _FILTERS[filter_name]
+                assert desc is not None
+                kwargs: dict[str, Any] = {
+                    "decode_config": _config(threads),
+                    "filter_desc": _core._resolve_filter_graph(desc, packets.codec),
+                }
+                decoders = {
+                    "all": lambda storage, p=packets, kw=kwargs: (
+                        _libspdl._decode_packets_to_buffer(
+                            p.clone(), storage=storage, **kw
+                        )
+                    ),
+                    "selected": lambda storage, p=packets, kw=kwargs: (
+                        _libspdl._decode_frames_at_to_buffer(
+                            p.clone(), indices, storage=storage, **kw
+                        )
+                    ),
+                }
+                for name, decode in decoders.items():
+                    with self.subTest(
+                        filter=filter_name, threads=threads, decoder=name
+                    ):
+                        ref = decode(None)
+                        storage = spdl.io.cpu_storage(_nbytes(ref), pin_memory=False)
+                        address = _storage_address(storage)
+                        buffer = decode(storage)
+                        self.assertEqual(_address(buffer), address)
+                        self.assert_same(buffer, ref)
+
+    @unittest.skipUnless(torch.cuda.is_available(), "Pinned memory needs a GPU.")
+    def test_pinned(self) -> None:
+        """A pinned storage works the same."""
+        ref, _ = self.run_fused("decode", None)
+        storage = spdl.io.cpu_storage(_nbytes(ref), pin_memory=True)
+        address = _storage_address(storage)
+        buffer, ops = self.run_fused("decode", storage)
+        self.assertNotIn("convert", ops)
+        self.assertEqual(_address(buffer), address)
+        self.assert_same(buffer, ref)

@@ -397,12 +397,13 @@ VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
 template <MediaType media>
 CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     PacketsPtr<media> packets,
-    int num_frames)
+    int num_frames,
+    std::shared_ptr<CPUStorage> storage)
   requires VisualMedia<media>
 {
   if constexpr (media == MediaType::Image) {
     // The frame is converted straight into the buffer (see `decode_image`).
-    VideoBufferWriter writer{1};
+    VideoBufferWriter writer{1, std::move(storage)};
     auto check = [&] {
       if (writer.num_frames() > 0) {
         SPDL_FAIL_INTERNAL("Attempted to store multiple frames to ImageFrames");
@@ -425,7 +426,9 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
               frame->pts,
               frame->metadata,
               align);
-          convert_to_rgb24(frame, dst, ptrdiff_t{3} * frame->width);
+          if (dst) {
+            convert_to_rgb24(frame, dst, ptrdiff_t{3} * frame->width);
+          }
         },
         [&](AVFramePtr frame) {
           check();
@@ -441,7 +444,7 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     if (num_frames > 0) {
       capacity = (std::min)(capacity, static_cast<size_t>(num_frames));
     }
-    VideoBufferWriter writer{capacity};
+    VideoBufferWriter writer{capacity, std::move(storage)};
     // With decoder threads, the conversions run on a thread of their own, so
     // that converting a frame does not delay feeding the decoder.
     if (auto converter = filter_desc_
@@ -466,7 +469,8 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
 template <MediaType media>
 CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     PacketsPtr<media> packets,
-    int num_frames)
+    int num_frames,
+    std::shared_ptr<CPUStorage> storage)
   requires AudioMedia<media>
 {
   const auto& pkts = detail::get_packets(packets->pkts);
@@ -474,7 +478,8 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
   for (const auto* packet : pkts) {
     duration += (std::max)(packet->duration, int64_t{0});
   }
-  AudioBufferWriter writer{duration, from_av(codec_ctx_->pkt_timebase)};
+  AudioBufferWriter writer{
+      duration, from_av(codec_ctx_->pkt_timebase), std::move(storage)};
   int num_written = 0;
   for (auto&& frame :
        detail::decode_packets(codec_ctx_, pkts, filter_graph_, true)) {

@@ -1237,6 +1237,10 @@ def convert_frames(
             - ``N``: frames
             - ``W``: width
             - ``H``: height
+
+    .. versionchanged:: 0.10.0
+       A ``storage`` that is too small raises ``ValueError`` (was
+       ``RuntimeError``).
     """
     frames_ = _fuse._unwrap_frames(frames)
     if _fuse._is_traced(frames_):
@@ -1259,6 +1263,10 @@ def convert_array(
 
     Returns:
         A Buffer object.
+
+    .. versionchanged:: 0.10.0
+       A ``storage`` that is too small raises ``ValueError`` (was
+       ``RuntimeError``).
     """
     # pyrefly: ignore [bad-argument-type]
     return _libspdl.convert_array(vals, storage=storage)
