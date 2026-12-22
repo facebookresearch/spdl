@@ -55,6 +55,10 @@ def times_two(x: int) -> int:
     return x * 2
 
 
+def one_mib(x: int) -> bytes:
+    return bytes(1 << 20)
+
+
 def route_even_odd(x: int) -> int:
     return x % 2
 
@@ -411,6 +415,38 @@ def _install_small_buffers() -> None:
 
 class RegionBehaviorTest(unittest.TestCase):
     """End-to-end guarantees the fusing feature provided, now via ``.to()`` regions."""
+
+    def test_early_stop_lets_workers_blocked_on_output_exit(self) -> None:
+        """Catches a stop that terminates region workers blocked on a full output queue.
+
+        The consumer stops after one item, so every worker is left blocked putting a
+        result onto the region's full output queue, where it cannot read its shutdown
+        marker. Each such worker waited out its join and was terminated instead of
+        exiting with code 0.
+        """
+        pipeline = (
+            PipelineBuilder()
+            .add_source(range(10_000))
+            .to(ProcessPoolExecutorConfig(max_workers=2, mp_context="spawn"))
+            .pipe(one_mib)
+            .to(MAIN_PROCESS)
+            .add_sink(1)
+            .build(num_threads=2)
+        )
+        (pool,) = pipeline._impl._pools
+        assert isinstance(pool, _SubprocessPipelinePool)
+        procs = []
+        for worker in pool._workers:
+            assert isinstance(worker, _ProcessWorker)
+            procs.append(worker._proc)
+        out_q = pool._out_q
+        with pipeline.auto_stop():
+            next(pipeline.get_iterator(timeout=_TIMEOUT))
+            deadline = time.monotonic() + _TIMEOUT
+            while not out_q.full():
+                self.assertLess(time.monotonic(), deadline, "output never backed up")
+                time.sleep(0.05)
+        self.assertEqual([proc.exitcode for proc in procs], [0, 0])
 
     def test_generator_op_in_region(self) -> None:
         """A sync-generator op inside a region fans out 1->N in the worker sub-pipeline."""
