@@ -277,7 +277,7 @@ class TestStreamingLoadVideoNvdec(unittest.TestCase):
             )
 
         self.assertEqual(num_frames(), 100)
-        spdl.io._cuda_decoders._wait_background_shutdowns()
+        spdl.io._cuda_video_decoders._wait_background_shutdowns()
         self.assertEqual(num_frames(), 100)
 
     def test_interlaced_output_does_not_depend_on_earlier_decoding(self) -> None:
@@ -399,7 +399,7 @@ class TestStreamingLoadVideoNvdecReference(unittest.TestCase):
         )
 
     def test_scale(self) -> None:
-        """Scaled frames are the frames of `CudaDecoders` with the same scale,
+        """Scaled frames are the frames of `CudaVideoDecoders` with the same scale,
         and a size of 0 keeps the cropped size."""
         clip = _make_clip("320x240", _EQUIVALENCE_CLIPS[0][1])
         device_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
@@ -427,7 +427,7 @@ class TestStreamingLoadVideoNvdecReference(unittest.TestCase):
                 )
                 hyp = torch.cat([spdl.io.to_torch(b).cpu() for b in batches])
                 self.assertEqual(tuple(hyp.shape[1:]), (size[0] * 3 // 2, size[1]))
-                with spdl.io.cuda_decoders(device_config) as decoders:
+                with spdl.io.cuda_video_decoders(device_config) as decoders:
                     ref = decoders.decode(
                         packets.clone(),
                         crop_left=params.get("crop_left", 0),

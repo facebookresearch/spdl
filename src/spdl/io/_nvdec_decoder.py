@@ -11,7 +11,7 @@ __all__ = ["NvDecDecoder"]
 from collections.abc import Iterator
 from typing import Any, TYPE_CHECKING
 
-from . import _cuda_decoders
+from . import _cuda_video_decoders
 from .lib import _libspdl, _libspdl_cuda
 
 if TYPE_CHECKING:
@@ -75,8 +75,8 @@ class NvDecDecoder:
     .. note::
 
        The decoding runs on the decoders of the GPU that
-       :py:func:`cuda_decoders` uses, shared by all ``NvDecDecoder`` objects.
-       To decode many clips, :py:func:`cuda_decoders` is easier to use.
+       :py:func:`cuda_video_decoders` uses, shared by all ``NvDecDecoder`` objects.
+       To decode many clips, :py:func:`cuda_video_decoders` is easier to use.
        See :ref:`cuda-decoders-vs-nvdec-decoder`.
 
     .. versionchanged:: 0.9.0
@@ -90,7 +90,7 @@ class NvDecDecoder:
     .. versionchanged:: 0.10.0
 
        - ``NvDecDecoder`` is a Python class with the same methods. It decodes
-         on the decoders of the GPU that :py:func:`cuda_decoders` uses.
+         on the decoders of the GPU that :py:func:`cuda_video_decoders` uses.
        - A stream that the GPU cannot decode raises
          :py:class:`NvDecUnsupportedStreamError`, a subclass of
          ``RuntimeError``.
@@ -104,7 +104,7 @@ class NvDecDecoder:
        - :py:func:`decode_packets_nvdec`: Decode video packets using NVDEC
        - :py:func:`streaming_load_video_nvdec`: Decode video frames in streaming fashion
        - :py:mod:`streaming_nvdec_decoding`: Tutorial for streaming video decode
-       - :py:func:`cuda_decoders`: Bulk decoding of many clips
+       - :py:func:`cuda_video_decoders`: Bulk decoding of many clips
     """
 
     def __init__(self) -> None:
@@ -177,7 +177,7 @@ class NvDecDecoder:
             "scale_height": scale_height,
             "odd_size": odd_size,
         }
-        _cuda_decoders._legacy_post_processing(None, **options)
+        _cuda_video_decoders._legacy_post_processing(None, **options)
         self._stream = None
         self._config, self._codec, self._options = device_config, codec, options
         if self._batcher is not None:
@@ -188,7 +188,9 @@ class NvDecDecoder:
             raise RuntimeError(
                 "Decoder is not initialized. Did you call `init_decoder`?"
             )
-        return _cuda_decoders._legacy_post_processing(self._codec, **self._options)
+        return _cuda_video_decoders._legacy_post_processing(
+            self._codec, **self._options
+        )
 
     def decode_packets(self, packets: VideoPackets) -> CUDABuffer:
         """Decode all packets and return NV12 buffer.
@@ -208,7 +210,7 @@ class NvDecDecoder:
         options = self._checked_options()
         # As before, one-off decoding ends the stream and the frame buffer.
         self._stream = self._batcher = None
-        _cuda_decoders._shared_decoders(self._config)  # type: ignore[arg-type]
+        _cuda_video_decoders._shared_decoders(self._config)  # type: ignore[arg-type]
         return _libspdl_cuda._decode_clip(  # type: ignore[attr-defined]
             packets, self._config, "nv12", *options.values()
         )
@@ -231,10 +233,10 @@ class NvDecDecoder:
             raise _libspdl.InternalError(_NO_BUFFER)
         if self._stream is None:
             options = self._checked_options()
-            decoders = _cuda_decoders._shared_decoders(self._config)  # type: ignore[arg-type]
+            decoders = _cuda_video_decoders._shared_decoders(self._config)  # type: ignore[arg-type]
             self._stream = decoders._native.open_stream(
                 self._codec,
-                _cuda_decoders._stream_options(
+                _cuda_video_decoders._stream_options(
                     "nv12",
                     tuple(options.values())[:4],  # type: ignore[arg-type]
                     options["scale_width"],

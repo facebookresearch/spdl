@@ -60,11 +60,11 @@ def _torch_config() -> spdl.io.CUDAConfig:
 
 
 # Decoders the child process keeps alive until modules are cleared at exit.
-_KEPT: list[spdl.io.CudaDecoders] = []
+_KEPT: list[spdl.io.CudaVideoDecoders] = []
 
 
 def _exit_with_clips_in_flight(path: str, shutdown: bool) -> None:
-    decoders = spdl.io.cuda_decoders(_torch_config(), num_lanes=2)
+    decoders = spdl.io.cuda_video_decoders(_torch_config(), num_lanes=2)
     packets = [spdl.io.demux_video(path, bsf="h264_mp4toannexb") for _ in range(16)]
     for p in packets:
         decoders.decode_future(p)
@@ -97,7 +97,7 @@ def _reference_nv12(packets: spdl.io.VideoPackets) -> torch.Tensor:
 
 
 async def submit_one(
-    decoders: spdl.io.CudaDecoders, packets: spdl.io.VideoPackets
+    decoders: spdl.io.CudaVideoDecoders, packets: spdl.io.VideoPackets
 ) -> None:
     await decoders.decode_async(packets)
 
@@ -109,7 +109,7 @@ class _LoopWithoutAddReader(asyncio.SelectorEventLoop):
         raise NotImplementedError
 
 
-class TestCudaDecoders(unittest.TestCase):
+class TestCudaVideoDecoders(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.srcs = [_make_clip(enc, size, ext) for enc, size, ext, _ in _CLIPS]
@@ -123,7 +123,7 @@ class TestCudaDecoders(unittest.TestCase):
         order = [0, 1, 2, 3, 4, 0, 2, 1, 3, 4]
         refs = [_reference_nv12(self._demux(i)) for i in order]
 
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=2) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=2) as decoders:
             futures = [decoders.decode_future(self._demux(i)) for i in order]
             hyps = [spdl.io.to_torch(f.result()).cpu() for f in futures]
             stats = decoders.stats()
@@ -139,7 +139,7 @@ class TestCudaDecoders(unittest.TestCase):
     def test_rgb_matches_decode_packets_nvdec(self) -> None:
         """RGB and BGR are chosen per clip and match `decode_packets_nvdec`."""
         cfg = _cuda_config()
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             pix_fmts: list[Literal["nv12", "rgb", "bgr"]] = [
                 "rgb",
                 "bgr",
@@ -165,7 +165,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_matches_software_decode(self) -> None:
         """NV12 output matches FFmpeg's software decoder."""
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             hyp = spdl.io.to_torch(
                 decoders.decode_future(self._demux(0)).result()
             ).cpu()
@@ -180,7 +180,7 @@ class TestCudaDecoders(unittest.TestCase):
             self.srcs[0].path, timestamp=(0.4, 0.8), bsf="h264_mp4toannexb"
         )
         ref = _reference_nv12(packets.clone())
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             hyp = spdl.io.to_torch(decoders.decode_future(packets).result()).cpu()
         torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
 
@@ -199,13 +199,13 @@ class TestCudaDecoders(unittest.TestCase):
         indices = [0, 3, 4, ref_nv12.shape[0] - 1]
 
         async def decode_async(
-            decoders: spdl.io.CudaDecoders,
+            decoders: spdl.io.CudaVideoDecoders,
         ) -> spdl.io.CUDABuffer:
             return await decoders.sample_decode_async(
                 packets.clone(), sampling_config=indices
             )
 
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             nv12 = decoders.sample_decode(packets.clone(), sampling_config=indices)
             rgb = decoders.sample_decode_future(
                 packets.clone(), sampling_config=indices, pix_fmt="rgb"
@@ -230,7 +230,7 @@ class TestCudaDecoders(unittest.TestCase):
             self.srcs[0].path, timestamp=(0.4, 1.2), bsf="h264_mp4toannexb"
         )
         num_frames = _reference_nv12(packets.clone()).shape[0]
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             with self.assertRaises(ValueError):
                 decoders.sample_decode(packets.clone(), sampling_config=[])
             for indices in ([-1, 2], [0, num_frames]):
@@ -258,7 +258,7 @@ class TestCudaDecoders(unittest.TestCase):
             ("nv12", (0, 0, 0, 0), (1280, 720)),
             ("bgr", (0, 0, 0, 0), (-1, -1)),
         ]
-        with spdl.io.cuda_decoders(cfg, num_lanes=1) as decoders:
+        with spdl.io.cuda_video_decoders(cfg, num_lanes=1) as decoders:
             for pix_fmt, (left, top, right, bottom), (width, height) in cases:
                 kwargs = {
                     "crop_left": left,
@@ -312,7 +312,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_crop_and_scale_errors(self) -> None:
         """Invalid crop or scale fails the clip with ValueError, and only that clip."""
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             with self.assertRaises(ValueError):
                 decoders.decode(self._demux(2), crop_left=-1)
             with self.assertRaises(ValueError):
@@ -326,7 +326,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_dlpack(self) -> None:
         """The result is exported through DLPack, ordered by its ready event."""
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             buffer = decoders.decode_future(self._demux(2), pix_fmt="rgb").result()
             stream = torch.cuda.Stream()
             with torch.cuda.stream(stream):
@@ -340,7 +340,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_failure_fails_only_its_future(self) -> None:
         """A clip that cannot be decoded fails its own future; the others decode."""
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             good1 = decoders.decode_future(self._demux(0))
             # H.264 packets without Annex B conversion.
             bad = decoders.decode_future(spdl.io.demux_video(self.srcs[0].path))
@@ -357,7 +357,7 @@ class TestCudaDecoders(unittest.TestCase):
         src = get_sample(
             f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc -c:v mpeg4 -t 1 sample.mp4"
         )
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             packets = spdl.io.demux_video(src.path)
             assert packets.codec is not None
             self.assertFalse(decoders.supports(packets.codec))
@@ -369,7 +369,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_stats(self) -> None:
         """stats() reports the counters used for performance analysis."""
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=2) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=2) as decoders:
             for i in range(len(_CLIPS)):
                 decoders.decode(self._demux(i))
             # H.264 packets without Annex B conversion.
@@ -408,7 +408,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_supports(self) -> None:
         """H.264 4:2:0 is supported."""
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             packets = self._demux(0)
             assert packets.codec is not None
             self.assertTrue(decoders.supports(packets.codec))
@@ -425,7 +425,7 @@ class TestCudaDecoders(unittest.TestCase):
             while not stop.is_set():
                 progress += 1
 
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1) as decoders:
             packets = self._demux(2)
             # With a long switch interval, the spinner can run only while this
             # thread releases the GIL.
@@ -463,11 +463,11 @@ class TestCudaDecoders(unittest.TestCase):
             ("socket", _LoopWithoutAddReader),
         ]:
             with self.subTest(transport=transport, loop=loop_cls.__name__):
-                decoders = spdl.io.cuda_decoders(_cuda_config())
+                decoders = spdl.io.cuda_video_decoders(_cuda_config())
                 decoders._loops.transport = transport
 
                 async def run(
-                    decoders: spdl.io.CudaDecoders,
+                    decoders: spdl.io.CudaVideoDecoders,
                 ) -> list[torch.Tensor | BaseException]:
                     futures = [
                         decoders.decode_async(self._demux(i))
@@ -498,10 +498,10 @@ class TestCudaDecoders(unittest.TestCase):
         """Closed event loops (and their sockets) do not accumulate."""
         for transport in ("fd", "socket"):
             with self.subTest(transport=transport):
-                decoders = spdl.io.cuda_decoders(_cuda_config(), num_lanes=1)
+                decoders = spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1)
                 decoders._loops.transport = transport
 
-                async def run(decoders: spdl.io.CudaDecoders) -> int:
+                async def run(decoders: spdl.io.CudaVideoDecoders) -> int:
                     buffer = await decoders.decode_async(self._demux(0))
                     return _num_frames(buffer)
 
@@ -523,7 +523,7 @@ class TestCudaDecoders(unittest.TestCase):
         )
         for transport in ("fd", "socket"):
             with self.subTest(transport=transport):
-                decoders = spdl.io.cuda_decoders(cfg, num_lanes=1)
+                decoders = spdl.io.cuda_video_decoders(cfg, num_lanes=1)
                 decoders._loops.transport = transport
                 # Measured before any clip: a finished clip's frames stay
                 # with its job until a later call releases the job.
@@ -531,7 +531,7 @@ class TestCudaDecoders(unittest.TestCase):
                 mem = torch.cuda.memory_allocated(DEFAULT_CUDA)
                 decoders.decode(self._demux(0))  # Start the lane.
 
-                async def submit(decoders: spdl.io.CudaDecoders) -> None:
+                async def submit(decoders: spdl.io.CudaVideoDecoders) -> None:
                     for _ in range(4):
                         decoders.decode_async(self._demux(0))
 
@@ -561,7 +561,7 @@ class TestCudaDecoders(unittest.TestCase):
     def test_background_shutdown_releases_loop_queues(self) -> None:
         """After shutdown(wait=False), a running loop's clips still complete, then
         its completion queue is released."""
-        decoders = spdl.io.cuda_decoders(_cuda_config(), num_lanes=1)
+        decoders = spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1)
 
         async def run() -> tuple[list[int], Any]:
             futures = [decoders.decode_async(self._demux(0)) for _ in range(3)]
@@ -579,7 +579,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_decode_async_after_shutdown(self) -> None:
         """decode_async after shutdown raises, without creating a loop state."""
-        decoders = spdl.io.cuda_decoders(_cuda_config(), num_lanes=1)
+        decoders = spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1)
         decoders.shutdown()
 
         async def run() -> None:
@@ -591,7 +591,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_result_timeout_while_another_thread_waits(self) -> None:
         """Each caller of result() honors its own timeout."""
-        decoders = spdl.io.cuda_decoders(_cuda_config(), num_lanes=1)
+        decoders = spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1)
         # Occupy the only lane, so that the last clip stays queued.
         blockers = [decoders.decode_future(self._demux(2)) for _ in range(8)]
         future = decoders.decode_future(self._demux(0))
@@ -609,7 +609,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_lazy_start_and_shutdown(self) -> None:
         """Without a context manager, the first decoding call starts it; shutdown stops it."""
-        decoders = spdl.io.cuda_decoders(_cuda_config(), num_lanes=1)
+        decoders = spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1)
         future = decoders.decode_future(self._demux(0))
         self.assertEqual(_num_frames(future.result(timeout=60)), 25)
         self.assertTrue(future.done())
@@ -625,11 +625,11 @@ class TestCudaDecoders(unittest.TestCase):
         """A completed clip reports its ID to the completion queue, and its
         result can be read any number of times."""
         loop = asyncio.new_event_loop()
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1) as decoders:
             # The completion queue of an event loop that does not run, so that
             # the test drains it.
             queue = decoders._loops.get(loop).queue
-            options = spdl.io._cuda_decoders._options(
+            options = spdl.io._cuda_video_decoders._options(
                 "nv12", None, (0, 0, 0, 0), -1, -1, "crop"
             )
             future = decoders._native.decode_future(self._demux(0), options, queue)
@@ -646,7 +646,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_waiting_shutdown_after_background_shutdown(self) -> None:
         """shutdown(wait=True) after shutdown(wait=False) waits for the teardown."""
-        decoders = spdl.io.cuda_decoders(_cuda_config(), num_lanes=1)
+        decoders = spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1)
         futures = [decoders.decode_future(self._demux(2)) for _ in range(4)]
         decoders.shutdown(wait=False)
         decoders.shutdown(wait=True)
@@ -658,10 +658,10 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_wait_background_shutdowns(self) -> None:
         """The exit hook waits for the teardown of shutdown(wait=False)."""
-        decoders = spdl.io.cuda_decoders(_torch_config(), num_lanes=1)
+        decoders = spdl.io.cuda_video_decoders(_torch_config(), num_lanes=1)
         futures = [decoders.decode_future(self._demux(2)) for _ in range(4)]
         decoders.shutdown(wait=False)
-        spdl.io._cuda_decoders._wait_background_shutdowns()
+        spdl.io._cuda_video_decoders._wait_background_shutdowns()
         stats = decoders.stats()
 
         self.assertTrue(all(f.done() for f in futures))
@@ -687,7 +687,7 @@ class TestCudaDecoders(unittest.TestCase):
         leaves the other output surface at the old size.
         """
         refs = {i: _reference_nv12(self._demux(i)) for i in (2, 4)}
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1) as decoders:
             for i in (4, 2):
                 decoders.decode(self._demux(0))
                 one = decoders.sample_decode(self._demux(i), sampling_config=[3])
@@ -701,7 +701,7 @@ class TestCudaDecoders(unittest.TestCase):
 
     def test_eviction(self) -> None:
         """With no memory budget for idle decoders, they are evicted but one stays."""
-        with spdl.io.cuda_decoders(
+        with spdl.io.cuda_video_decoders(
             _cuda_config(), num_lanes=1, max_memory_bytes=0
         ) as decoders:
             for i in [0, 1, 3, 0]:
@@ -711,12 +711,12 @@ class TestCudaDecoders(unittest.TestCase):
         self.assertEqual(stats.decoders, 1)
 
 
-class TestCudaDecodersSkip(unittest.TestCase):
+class TestCudaVideoDecodersSkip(unittest.TestCase):
     """Pictures that no output frame needs are not decoded."""
 
     def _decode(
         self,
-        decoders: spdl.io.CudaDecoders,
+        decoders: spdl.io.CudaVideoDecoders,
         src: str,
         timestamp: tuple[float, float] | None = None,
         frame_indices: list[int] | None = None,
@@ -744,7 +744,7 @@ class TestCudaDecodersSkip(unittest.TestCase):
             "-c:v libx264 -g 120 -bf 3 sample.mp4"
         )
         src = sample.path
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1) as decoders:
             full, full_ts = self._decode(decoders, src)
             index = {round(t, 6): i for i, t in enumerate(full_ts)}
             self.assertEqual(decoders.stats().skipped_pictures, 0)
@@ -775,7 +775,7 @@ class TestCudaDecodersSkip(unittest.TestCase):
             )
             with (
                 self.subTest(codec=codec),
-                spdl.io.cuda_decoders(_cuda_config()) as decoders,
+                spdl.io.cuda_video_decoders(_cuda_config()) as decoders,
             ):
                 self._decode(decoders, sample.path, (1.0, 1.5), frame_indices=[0])
                 self.assertEqual(decoders.stats().skipped_pictures, 0)
@@ -803,7 +803,7 @@ def _concat(buffers: list[spdl.io.CUDABuffer]) -> torch.Tensor:
     return torch.cat([spdl.io.to_torch(b).cpu() for b in buffers])
 
 
-class TestCudaDecodersStreaming(unittest.TestCase):
+class TestCudaVideoDecodersStreaming(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         # 3 s clips, with B-frames for H.264 and HEVC.
@@ -816,14 +816,14 @@ class TestCudaDecodersStreaming(unittest.TestCase):
         ]
 
     def _decode(
-        self, decoders: spdl.io.CudaDecoders, i: int, **kw: Any
+        self, decoders: spdl.io.CudaVideoDecoders, i: int, **kw: Any
     ) -> torch.Tensor:
         packets = spdl.io.demux_video(self.srcs[i].path, bsf=_CLIPS[i][3])
         return spdl.io.to_torch(decoders.decode(packets, **kw)).cpu()
 
     def test_matches_decode(self) -> None:
         """Streamed frames, for any chunk size, match decoding the whole clip."""
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=2) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=2) as decoders:
             for i in (0, 1, 3):
                 ref = self._decode(decoders, i)
                 for num_packets in (1, 7, 32):
@@ -838,7 +838,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
 
     def test_max_frames(self) -> None:
         """Buffers hold at most `max_frames` frames, and a full one is yielded at once."""
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             ref = self._decode(decoders, 0)
             codec, chunks = _stream_chunks(self.srcs[0], _CLIPS[0][3], 32)
             buffers = list(decoders._streaming_decode(codec, chunks, max_frames=10))
@@ -850,7 +850,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
 
     def test_one_buffer_per_chunk(self) -> None:
         """Without `max_frames`, a chunk yields at most one buffer."""
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             codec, chunks = _stream_chunks(self.srcs[0], _CLIPS[0][3], 16)
             num_chunks = 0
 
@@ -876,7 +876,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
             "scale_width": 128,
             "scale_height": 96,
         }
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             ref = self._decode(decoders, 2, **kw)
             codec, chunks = _stream_chunks(self.srcs[2], _CLIPS[2][3], 9)
             hyp = _concat(list(decoders._streaming_decode(codec, chunks, **kw)))
@@ -884,7 +884,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
 
     def test_concurrent_streams_and_clips(self) -> None:
         """Streams and clips share the lanes and the decoder pool."""
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=2) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=2) as decoders:
             refs = [self._decode(decoders, i) for i in range(len(_CLIPS))]
             gens = []
             for i in range(len(_CLIPS)):
@@ -913,7 +913,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
     def test_streaming_decode_async(self) -> None:
         """The asynchronous generator yields the same frames, from async chunks."""
 
-        async def run(decoders: spdl.io.CudaDecoders) -> torch.Tensor:
+        async def run(decoders: spdl.io.CudaVideoDecoders) -> torch.Tensor:
             codec, chunks = _stream_chunks(self.srcs[1], _CLIPS[1][3], 8)
 
             async def achunks() -> Any:
@@ -930,7 +930,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
             self.assertTrue(all(_num_frames(b) <= 6 for b in buffers))
             return _concat(buffers)
 
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             ref = self._decode(decoders, 1)
             hyp = asyncio.run(run(decoders))
         torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
@@ -940,7 +940,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
         loop_thread = threading.get_ident()
         read_threads = set()
 
-        async def run(decoders: spdl.io.CudaDecoders) -> torch.Tensor:
+        async def run(decoders: spdl.io.CudaVideoDecoders) -> torch.Tensor:
             codec, chunks = _stream_chunks(self.srcs[1], _CLIPS[1][3], 8)
 
             def source() -> Any:
@@ -953,7 +953,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
             ]
             return _concat(buffers)
 
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             ref = self._decode(decoders, 1)
             hyp = asyncio.run(run(decoders))
         torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
@@ -962,7 +962,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
     def test_async_yields_while_the_source_waits(self) -> None:
         """Frames decoded while the source waits are yielded without waiting for it."""
 
-        async def run(decoders: spdl.io.CudaDecoders) -> int:
+        async def run(decoders: spdl.io.CudaVideoDecoders) -> int:
             codec, chunks = _stream_chunks(self.srcs[0], _CLIPS[0][3], 16)
             got_frames = asyncio.Event()
 
@@ -980,12 +980,12 @@ class TestCudaDecodersStreaming(unittest.TestCase):
                 num_frames += _num_frames(buffer)
             return num_frames
 
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             self.assertEqual(asyncio.run(run(decoders)), 75)
 
     def test_closing_early_returns_the_decoder(self) -> None:
         """A stream abandoned before its end returns its decoder to the pool."""
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1) as decoders:
             codec, chunks = _stream_chunks(self.srcs[0], _CLIPS[0][3], 8)
             gen = decoders._streaming_decode(codec, chunks)
             next(gen)
@@ -1001,7 +1001,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
 
     def test_shutdown_with_an_open_stream(self) -> None:
         """Shutting down takes the decoder of an open stream; it then fails."""
-        decoders = spdl.io.cuda_decoders(_cuda_config())
+        decoders = spdl.io.cuda_video_decoders(_cuda_config())
         codec, chunks = _stream_chunks(self.srcs[0], _CLIPS[0][3], 8)
         gen = decoders._streaming_decode(codec, chunks)
         next(gen)
@@ -1011,7 +1011,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
 
     def test_failed_stream_returns_the_decoder(self) -> None:
         """A stream that fails after its first chunk returns its decoder to the pool."""
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1) as decoders:
             codec, good = _stream_chunks(self.srcs[0], _CLIPS[0][3], 8)
             _, raw = _stream_chunks(self.srcs[0], None, 8)
 
@@ -1030,7 +1030,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
 
     def test_rejected_chunk_keeps_earlier_chunks(self) -> None:
         """A chunk rejected when pushed fails the stream after the chunks before it."""
-        with spdl.io.cuda_decoders(_cuda_config(), num_lanes=1) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1) as decoders:
             ref = self._decode(decoders, 0)
             codec, good = _stream_chunks(self.srcs[0], _CLIPS[0][3], 8)
             _, raw = _stream_chunks(self.srcs[0], None, 8)
@@ -1053,7 +1053,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
         torch.testing.assert_close(frames, ref[: len(frames)], rtol=0, atol=0)
 
     def test_errors(self) -> None:
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             codec, chunks = _stream_chunks(self.srcs[0], None, 8)
             with self.assertRaisesRegex(ValueError, "Annex B"):
                 list(decoders._streaming_decode(codec, chunks))
@@ -1066,7 +1066,7 @@ class TestCudaDecodersStreaming(unittest.TestCase):
             self.assertEqual(list(decoders._streaming_decode(codec, iter([]))), [])
 
 
-class TestCudaDecodersMetadata(unittest.TestCase):
+class TestCudaVideoDecodersMetadata(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         # 3 s with B-frames, so decoding and presentation orders differ.
@@ -1082,7 +1082,7 @@ class TestCudaDecodersMetadata(unittest.TestCase):
         """A clip carries the presentation timestamp of each frame."""
         packets = self._packets()
         seconds = packets.get_timestamps()
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             buffer = decoders.decode(packets)
             selected = decoders.sample_decode(
                 self._packets(), sampling_config=[0, 5, 40]
@@ -1101,7 +1101,7 @@ class TestCudaDecodersMetadata(unittest.TestCase):
 
     def test_stream_timestamps(self) -> None:
         """The buffers of a stream carry the timestamps of their own frames."""
-        with spdl.io.cuda_decoders(_cuda_config()) as decoders:
+        with spdl.io.cuda_video_decoders(_cuda_config()) as decoders:
             clip = decoders.decode(self._packets()).metadata
             assert clip is not None
             expected = clip.pts

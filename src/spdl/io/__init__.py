@@ -21,7 +21,7 @@ from . import (
     _config,
     _convert,
     _core,
-    _cuda_decoders,
+    _cuda_video_decoders,
     _fuse,
     _nvdec_decoder,
     _preprocessing,
@@ -41,7 +41,7 @@ _mods = [
     _array,
     # Low-level APIs
     _core,
-    _cuda_decoders,
+    _cuda_video_decoders,
     _nvdec_decoder,
     _convert,
     _fuse,
@@ -92,6 +92,16 @@ _LIBSPDL_ROCM_ITEMS = [
     "ROCmConfig",
     "RocDecUnsupportedStreamError",
 ]
+
+
+# The earlier names of renamed APIs, and the modules that define them. They
+# are not in `__all__`.
+_ALIASES = {
+    "CudaDecoders": _cuda_video_decoders,
+    "cuda_decoders": _cuda_video_decoders,
+    "RocmDecoders": _rocm,
+    "rocm_decoders": _rocm,
+}
 
 
 __all__: list[str] = (
@@ -209,6 +219,9 @@ def __getattr__(name: str) -> object:
 
         finally:
             lib._LG.disabled = disabled
+
+    if name in _ALIASES:
+        return getattr(_ALIASES[name], name)
 
     for mod in _mods:
         if name in mod.__all__:

@@ -111,7 +111,7 @@ class TestOddSize(unittest.TestCase):
         w, h = _even(width - right), _even(height - bottom)
         cfg = spdl.io.cuda_config(device_index=0)
 
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             buffer = decoders.decode(self._packets(src, bsf), **crop)
             self._check_nv12(spdl.io.to_torch(buffer), src, w, h)
             buffer = decoders.decode_future(
@@ -151,7 +151,7 @@ class TestOddSize(unittest.TestCase):
         }
         cfg = spdl.io.cuda_config(device_index=0)
 
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             with self.assertRaisesRegex(ValueError, "is odd"):
                 decoders.decode(self._packets(src, bsf), **opts)
             with self.assertRaisesRegex(ValueError, "is odd"):
@@ -186,7 +186,7 @@ class TestOddSize(unittest.TestCase):
                     "scale_height": 128,
                     "odd_size": odd_size,
                 }
-                with spdl.io.cuda_decoders(cfg) as decoders:
+                with spdl.io.cuda_video_decoders(cfg) as decoders:
                     with self.assertRaises(ValueError):
                         decoders.decode(self._packets(src, bsf), **opts)
                 with self.assertRaises(RuntimeError):
@@ -199,7 +199,7 @@ class TestOddSize(unittest.TestCase):
         _, size, encode, bsf, _ = _CLIPS[2]
         src = _make_clip(size, encode)
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             with self.assertRaises(ValueError):
                 decoders.decode(
                     self._packets(src, bsf),

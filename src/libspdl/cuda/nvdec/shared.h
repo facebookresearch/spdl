@@ -17,12 +17,12 @@
 
 namespace spdl::cuda {
 
-/// The `CudaDecoders` of a device that SPDL's functions taking a CUDA config
-/// per call share, created on first use with the default options, on the
+/// The `CudaVideoDecoders` of a device that SPDL's functions taking a CUDA
+/// config per call share, created on first use with the default options, on the
 /// per-thread default stream. Their outputs are intermediate: they come from
 /// the device's stream-ordered memory pool, and callers copy them into
 /// buffers of their own config before releasing them.
-std::shared_ptr<CudaDecoders> shared_cuda_decoders(int device_index);
+std::shared_ptr<CudaVideoDecoders> shared_cuda_video_decoders(int device_index);
 
 /// Decode a clip with the shared decoders of the device of `config`, into a
 /// buffer allocated with its allocator, on its stream. The buffer is complete

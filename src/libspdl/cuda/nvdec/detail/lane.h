@@ -30,8 +30,8 @@
 
 namespace spdl::cuda::detail {
 
-// Counters shared by the lanes of a `CudaDecoders`.
-// Shared by the lanes. See `CudaDecoders::stats` for the meaning.
+// Counters shared by the lanes of a `CudaVideoDecoders`.
+// Shared by the lanes. See `CudaVideoDecoders::stats` for the meaning.
 struct LaneCounters {
   std::atomic<int64_t> running{0};
   std::atomic<int64_t> clips{0};

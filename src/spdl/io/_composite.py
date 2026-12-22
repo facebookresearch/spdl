@@ -23,7 +23,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import cast, overload, TYPE_CHECKING
 
-from . import _config, _core, _cuda_decoders, _fuse, _preprocessing, _sampling
+from . import _config, _core, _cuda_video_decoders, _fuse, _preprocessing, _sampling
 from ._common import _check_no_overlap, _resolve_src
 from ._core import _FILTER_DESC_DEFAULT, TimeWindow
 from .lib import _libspdl, _libspdl_cuda
@@ -798,7 +798,7 @@ def streaming_load_video_nvdec(
     .. versionchanged:: 0.10.0
 
        The decoding runs on the decoders of the GPU that
-       :py:func:`cuda_decoders` uses. ``use_cache`` has no effect.
+       :py:func:`cuda_video_decoders` uses. ``use_cache`` has no effect.
        ``post_processing_params`` accepts ``odd_size``. The frames of
        decode-only packets (for example, at the start of an MP4 file cut with
        stream copy) are not output.
@@ -806,7 +806,7 @@ def streaming_load_video_nvdec(
     _core.log_api_usage_once("spdl.io.streaming_load_video_nvdec")
 
     demuxer = _core.Demuxer(src)
-    yield from _cuda_decoders._streaming_decode_batches(
+    yield from _cuda_video_decoders._streaming_decode_batches(
         device_config,
         demuxer.video_codec,
         _packet_stream(demuxer, num_frames),
@@ -1001,7 +1001,7 @@ def sample_decode_video(
     that ``sampling_config`` selects: all (:py:class:`AllFrames`), by index
     (:py:class:`IndexSampling`, or a plain list of indices), by time
     (:py:class:`TimestampSampling`) or as clips (:py:class:`ClipSampling`),
-    with the same selection as :py:meth:`CudaDecoders.sample_decode`. Every
+    with the same selection as :py:meth:`CudaVideoDecoders.sample_decode`. Every
     config selects on a timeline: the frames of the video, or ticks at a
     ``frame_rate``, trimmed to ``start`` and ``end``. Internally, it splits
     the packets into

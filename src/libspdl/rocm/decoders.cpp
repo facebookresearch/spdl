@@ -15,28 +15,30 @@
 namespace spdl::rocm {
 
 ////////////////////////////////////////////////////////////////////////////////
-// RocmDecoders
+// RocmVideoDecoders
 ////////////////////////////////////////////////////////////////////////////////
 
-RocmDecoders::RocmDecoders(ROCmConfig config, RocmDecodersOptions options)
+RocmVideoDecoders::RocmVideoDecoders(
+    ROCmConfig config,
+    RocmVideoDecodersOptions options)
     : pool_{std::make_unique<detail::Pool>(
           std::move(config),
           std::move(options))} {}
 
-RocmDecoders::~RocmDecoders() {
+RocmVideoDecoders::~RocmVideoDecoders() {
   shutdown(true);
 }
 
-detail::Pool& RocmDecoders::pool() {
+detail::Pool& RocmVideoDecoders::pool() {
   return *pool_;
 }
 
-void RocmDecoders::start() {
+void RocmVideoDecoders::start() {
   std::lock_guard lock{mutex_};
   pool_->start();
 }
 
-RocmFuture RocmDecoders::decode_future(
+RocmFuture RocmVideoDecoders::decode_future(
     core::VideoPacketsPtr packets,
     RocmDecodeOptions options,
     const core::CompletionQueue* queue) {
@@ -53,13 +55,13 @@ RocmFuture RocmDecoders::decode_future(
       options.color_range);
 }
 
-ROCmBuffer RocmDecoders::decode(
+ROCmBuffer RocmVideoDecoders::decode(
     core::VideoPacketsPtr packets,
     RocmDecodeOptions options) {
   return decode_future(std::move(packets), std::move(options), nullptr).get();
 }
 
-bool RocmDecoders::supports(const core::VideoCodec& codec) {
+bool RocmVideoDecoders::supports(const core::VideoCodec& codec) {
   {
     std::lock_guard lock{mutex_};
     pool_->start();
@@ -67,11 +69,11 @@ bool RocmDecoders::supports(const core::VideoCodec& codec) {
   return pool_->supports(codec);
 }
 
-core::DecodersStats RocmDecoders::stats() const {
+core::DecodersStats RocmVideoDecoders::stats() const {
   return pool_->stats();
 }
 
-void RocmDecoders::shutdown(bool wait) {
+void RocmVideoDecoders::shutdown(bool wait) {
   std::lock_guard lock{mutex_};
   pool_->shutdown(wait);
 }

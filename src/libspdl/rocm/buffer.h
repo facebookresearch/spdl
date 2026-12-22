@@ -60,7 +60,7 @@ struct ROCmBuffer {
   /// ready.
   std::shared_ptr<detail::Event> ready;
   /// Metadata of the frames, if the producer provides it (e.g.
-  /// `RocmDecoders`).
+  /// `RocmVideoDecoders`).
   core::FramesMetadataPtr metadata{};
 
   /// Pointer to the data.

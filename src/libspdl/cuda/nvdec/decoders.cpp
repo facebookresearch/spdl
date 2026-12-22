@@ -358,14 +358,15 @@ std::optional<std::pair<cudaVideoChromaFormat, unsigned int>> parse_pix_fmt(
 } // namespace
 
 ////////////////////////////////////////////////////////////////////////////////
-// CudaDecodersImpl
+// CudaVideoDecodersImpl
 ////////////////////////////////////////////////////////////////////////////////
 
-class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
+class CudaVideoDecodersImpl
+    : public std::enable_shared_from_this<CudaVideoDecodersImpl> {
   const CUDAConfig config_;
   // The same, for the streams (see `StreamState::config`).
   const std::shared_ptr<const CUDAConfig> shared_config_;
-  const CudaDecodersOptions options_;
+  const CudaVideoDecodersOptions options_;
 
   std::mutex start_mutex_;
   bool started_ = false;
@@ -447,7 +448,9 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
   }
 
  public:
-  CudaDecodersImpl(const CUDAConfig& config, const CudaDecodersOptions& options)
+  CudaVideoDecodersImpl(
+      const CUDAConfig& config,
+      const CudaVideoDecodersOptions& options)
       : config_(config),
         shared_config_(std::make_shared<const CUDAConfig>(config)),
         options_(options) {
@@ -466,14 +469,14 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
     }
   }
 
-  ~CudaDecodersImpl() {
+  ~CudaVideoDecodersImpl() {
     teardown();
   }
 
-  CudaDecodersImpl(const CudaDecodersImpl&) = delete;
-  CudaDecodersImpl& operator=(const CudaDecodersImpl&) = delete;
-  CudaDecodersImpl(CudaDecodersImpl&&) = delete;
-  CudaDecodersImpl& operator=(CudaDecodersImpl&&) = delete;
+  CudaVideoDecodersImpl(const CudaVideoDecodersImpl&) = delete;
+  CudaVideoDecodersImpl& operator=(const CudaVideoDecodersImpl&) = delete;
+  CudaVideoDecodersImpl(CudaVideoDecodersImpl&&) = delete;
+  CudaVideoDecodersImpl& operator=(CudaVideoDecodersImpl&&) = delete;
 
   void start() {
     std::lock_guard<std::mutex> lock{start_mutex_};
@@ -483,7 +486,7 @@ class CudaDecodersImpl : public std::enable_shared_from_this<CudaDecodersImpl> {
     if (started_) {
       return;
     }
-    TRACE_EVENT("nvdec", "CudaDecoders::start");
+    TRACE_EVENT("nvdec", "CudaVideoDecoders::start");
     try {
       start_locked();
     } catch (...) {
@@ -833,23 +836,23 @@ CUDABuffer get_frames(const CudaFuture& future) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// CudaDecoders
+// CudaVideoDecoders
 ////////////////////////////////////////////////////////////////////////////////
 
-CudaDecoders::CudaDecoders(
+CudaVideoDecoders::CudaVideoDecoders(
     const CUDAConfig& config,
-    const CudaDecodersOptions& options)
-    : impl_(std::make_shared<detail::CudaDecodersImpl>(config, options)) {}
+    const CudaVideoDecodersOptions& options)
+    : impl_(std::make_shared<detail::CudaVideoDecodersImpl>(config, options)) {}
 
-CudaDecoders::~CudaDecoders() {
+CudaVideoDecoders::~CudaVideoDecoders() {
   shutdown(false);
 }
 
-void CudaDecoders::start() {
+void CudaVideoDecoders::start() {
   impl_->start();
 }
 
-CudaFuture CudaDecoders::decode_future(
+CudaFuture CudaVideoDecoders::decode_future(
     spdl::core::VideoPacketsPtr packets,
     CudaDecodeOptions options,
     const spdl::core::CompletionQueue* queue) {
@@ -859,13 +862,13 @@ CudaFuture CudaDecoders::decode_future(
       std::move(options));
 }
 
-CUDABuffer CudaDecoders::decode(
+CUDABuffer CudaVideoDecoders::decode(
     spdl::core::VideoPacketsPtr packets,
     CudaDecodeOptions options) {
   return get_frames(decode_future(std::move(packets), std::move(options)));
 }
 
-CudaStream CudaDecoders::open_stream(
+CudaStream CudaVideoDecoders::open_stream(
     const spdl::core::VideoCodec& codec,
     CudaStreamOptions options) {
   return CudaStream{impl_->open_stream(codec, options), impl_};
@@ -873,7 +876,7 @@ CudaStream CudaDecoders::open_stream(
 
 CudaStream::CudaStream(
     std::shared_ptr<detail::StreamState> state,
-    std::shared_ptr<detail::CudaDecodersImpl> impl)
+    std::shared_ptr<detail::CudaVideoDecodersImpl> impl)
     : state_(std::move(state)), impl_(std::move(impl)) {}
 
 CudaStreamFuture CudaStream::push(
@@ -897,19 +900,19 @@ CudaStreamFuture CudaStream::flush(const spdl::core::CompletionQueue* queue) {
       /*flush=*/true);
 }
 
-bool CudaDecoders::supports(const spdl::core::VideoCodec& codec) {
+bool CudaVideoDecoders::supports(const spdl::core::VideoCodec& codec) {
   return impl_->supports(codec);
 }
 
-spdl::core::DecodersStats CudaDecoders::stats() const {
+spdl::core::DecodersStats CudaVideoDecoders::stats() const {
   return impl_->stats();
 }
 
-bool CudaDecoders::is_shut_down() const {
+bool CudaVideoDecoders::is_shut_down() const {
   return impl_->is_shut_down();
 }
 
-void CudaDecoders::shutdown(bool wait) {
+void CudaVideoDecoders::shutdown(bool wait) {
   if (!impl_->begin_shutdown()) {
     // Another call started the shutdown. A waiting call still waits for the
     // teardown, e.g. after `shutdown(false)`.
@@ -938,7 +941,7 @@ void CudaDecoders::shutdown(bool wait) {
   thread.detach(); // NOLINT(facebook-hte-BadCall-detach)
 }
 
-bool CudaDecoders::wait_background_shutdowns(double timeout_seconds) {
+bool CudaVideoDecoders::wait_background_shutdowns(double timeout_seconds) {
   auto& teardowns = detail::background_teardowns();
   std::unique_lock<std::mutex> lock{teardowns.mutex};
   return teardowns.cv.wait_for(

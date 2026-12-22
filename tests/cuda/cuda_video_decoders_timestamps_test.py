@@ -57,7 +57,7 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
         cls.cfg = spdl.io.cuda_config(device_index=0)
 
     def _full(
-        self, decoders: spdl.io.CudaDecoders, window: tuple[float, float] | None
+        self, decoders: spdl.io.CudaVideoDecoders, window: tuple[float, float] | None
     ) -> tuple[torch.Tensor, list[float]]:
         buffer = decoders.decode(_demux(self.src, window))
         metadata = buffer.metadata
@@ -72,7 +72,7 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
             "between": [0.05, 1.99, 2.01, 4.95],
             "repeated": [0.3, 0.32, 0.35, 3.0, 3.0],
         }
-        with spdl.io.cuda_decoders(self.cfg) as decoders:
+        with spdl.io.cuda_video_decoders(self.cfg) as decoders:
             for window in (None, (1.0, 3.0)):
                 full, pts = self._full(decoders, window)
                 for name, times in cases.items():
@@ -106,7 +106,7 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
         """``sample_decode_future`` and ``sample_decode_async`` select the
         same frames."""
         times = [0.0, 0.25, 0.25, 4.5]
-        with spdl.io.cuda_decoders(self.cfg) as decoders:
+        with spdl.io.cuda_video_decoders(self.cfg) as decoders:
             ref = spdl.io.to_torch(
                 decoders.sample_decode(
                     _demux(self.src), sampling_config=spdl.io.TimestampSampling(times)
@@ -129,7 +129,7 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
     def test_repeated_indices(self) -> None:
         """A repeated index outputs its frame again."""
         indices = [0, 0, 7, 7, 7, 49]
-        with spdl.io.cuda_decoders(self.cfg) as decoders:
+        with spdl.io.cuda_video_decoders(self.cfg) as decoders:
             full, _ = self._full(decoders, None)
             buffer = decoders.sample_decode(
                 _demux(self.src), sampling_config=indices, pix_fmt="nv12"
@@ -147,7 +147,7 @@ class TestSampleDecodeTimestamps(unittest.TestCase):
         ]
         with self.assertRaises(ValueError):
             spdl.io.TimestampSampling([float("nan")])
-        with spdl.io.cuda_decoders(self.cfg) as decoders:
+        with spdl.io.cuda_video_decoders(self.cfg) as decoders:
             for error, times in cases:
                 config = spdl.io.TimestampSampling(times)
                 with self.subTest(times=times):
@@ -180,7 +180,7 @@ class TestSampleDecodeOptions(unittest.TestCase):
         cfg = spdl.io.cuda_config(device_index=0)
         crop = {"crop_right": 1, "crop_bottom": 1}
         indices = [1, 12, 12, 25]
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             with self.assertRaises(ValueError):
                 decoders.sample_decode(
                     _demux(src), sampling_config=indices, odd_size="error", **crop
@@ -204,7 +204,7 @@ class TestSampleDecodeOptions(unittest.TestCase):
         )
         cfg = spdl.io.cuda_config(device_index=0)
         indices = [0, 11, 29]
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             cases: list[dict[str, Any]] = [
                 {},
                 {"color_matrix": "bt709", "color_range": "limited"},

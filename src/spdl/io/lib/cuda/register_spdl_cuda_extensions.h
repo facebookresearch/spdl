@@ -13,7 +13,7 @@ namespace nb = nanobind;
 namespace spdl::cuda {
 void register_types(nb::module_&);
 void register_buffers(nb::module_&);
-void register_cuda_decoders(nb::module_&);
+void register_cuda_video_decoders(nb::module_&);
 void register_decoding_nvjpeg(nb::module_&);
 void register_storage(nb::module_&);
 void register_transfer(nb::module_&);

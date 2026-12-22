@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""The sampling configs of ``CudaDecoders.sample_decode``: the same frames as
+"""The sampling configs of ``CudaVideoDecoders.sample_decode``: the same frames as
 the CPU ``sample_decode_video``."""
 
 import asyncio
@@ -89,7 +89,7 @@ class TestCudaSampling(unittest.TestCase):
         the CPU decoding, through each method, with and without spreading the
         clip over lanes."""
         for num_lanes in (1, 4):
-            with spdl.io.cuda_decoders(self.cfg, num_lanes=num_lanes) as decoders:
+            with spdl.io.cuda_video_decoders(self.cfg, num_lanes=num_lanes) as decoders:
                 for name, config in _CONFIGS.items():
                     with self.subTest(name=name, num_lanes=num_lanes):
                         ref, ref_ts = _cpu_nv12(self.src, config)
@@ -122,7 +122,7 @@ class TestCudaSampling(unittest.TestCase):
         self.assertEqual(_sampling._resolve_sampling(_demux(self.src), config), indices)
         ref, ref_ts = _cpu_nv12(self.src, config)
         for num_lanes in (1, 4):
-            with spdl.io.cuda_decoders(self.cfg, num_lanes=num_lanes) as decoders:
+            with spdl.io.cuda_video_decoders(self.cfg, num_lanes=num_lanes) as decoders:
                 full = spdl.io.to_torch(decoders.decode(_demux(self.src))).cpu()
                 buffer = decoders.sample_decode(
                     _demux(self.src), sampling_config=config
@@ -138,7 +138,7 @@ class TestCudaSampling(unittest.TestCase):
         also when the frames are spread over lanes."""
         indices = [100, 21, 0, 21, 119, 41]
         for num_lanes in (1, 4):
-            with spdl.io.cuda_decoders(self.cfg, num_lanes=num_lanes) as decoders:
+            with spdl.io.cuda_video_decoders(self.cfg, num_lanes=num_lanes) as decoders:
                 full = spdl.io.to_torch(decoders.decode(_demux(self.src))).cpu()
                 buffer = decoders.sample_decode(
                     _demux(self.src), sampling_config=indices
@@ -151,7 +151,7 @@ class TestCudaSampling(unittest.TestCase):
     def test_reshape_to_clips(self) -> None:
         """The flat output reshapes to one clip per row."""
         config = spdl.io.ClipSampling(2, 5, seed=0)
-        with spdl.io.cuda_decoders(self.cfg) as decoders:
+        with spdl.io.cuda_video_decoders(self.cfg) as decoders:
             buffer = decoders.sample_decode(
                 _demux(self.src), sampling_config=config, pix_fmt="rgb"
             )
@@ -162,7 +162,7 @@ class TestCudaSampling(unittest.TestCase):
     def test_arguments(self) -> None:
         """`sampling_config` is keyword-only and required; `timestamps` and
         `indices` are not accepted."""
-        with spdl.io.cuda_decoders(self.cfg) as decoders:
+        with spdl.io.cuda_video_decoders(self.cfg) as decoders:
             with self.assertRaises(TypeError):
                 decoders.sample_decode(_demux(self.src), [0])  # pyre-ignore[19]
             with self.assertRaises(TypeError):
@@ -214,11 +214,11 @@ class TestCudaEditList(unittest.TestCase):
                 src.path, cfg, num_frames=16
             )
         ]
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             full, _ = _gpu(decoders.decode(_demux(src)))
         self.assertTrue(torch.equal(torch.cat(streamed), full))
         for num_lanes in (1, 4):
-            with spdl.io.cuda_decoders(cfg, num_lanes=num_lanes) as decoders:
+            with spdl.io.cuda_video_decoders(cfg, num_lanes=num_lanes) as decoders:
                 frames, timestamps = _gpu(decoders.decode(_demux(src)))
                 with self.subTest(num_lanes=num_lanes):
                     self.assertEqual(len(frames), num_frames)

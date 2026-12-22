@@ -6,7 +6,7 @@
 
 """Event-loop support shared by the asynchronous hardware video decoders.
 
-The decoders (e.g. :py:class:`CudaDecoders`) complete each clip's native
+The decoders (e.g. :py:class:`CudaVideoDecoders`) complete each clip's native
 future on their own threads, without the GIL. For ``decode_async``, the
 native future also pushes its ID to a completion queue of the caller's event
 loop. :py:class:`_EventLoops` keeps one such queue per event loop and

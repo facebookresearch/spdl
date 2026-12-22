@@ -42,7 +42,7 @@ Build can be customized through the environment variables;
   `NVIDIA VIDEO CODEC <https://developer.nvidia.com/video-codec-sdk>`_
   integration, i.e. GPU video decoder and direct CUDA memory placement
 - ``SPDL_USE_ROCM=1``: Enable the AMD GPU video decoder
-  (:py:func:`spdl.io.rocm_decoders`). It needs the HIP SDK and rocDecode's
+  (:py:func:`spdl.io.rocm_video_decoders`). It needs the HIP SDK and rocDecode's
   headers at build time (ROCm, or TheRock's ``rocm-sdk-devel``), and links the
   HIP runtime; rocDecode, libva and Mesa's VA-API driver are loaded at run
   time. Build it for the ROCm major version of the PyTorch it is used with.
@@ -88,7 +88,7 @@ Requirements
 AMD GPUs (ROCm)
 ---------------
 
-:py:func:`spdl.io.rocm_decoders` decodes H.264, HEVC, VP9 and AV1 video
+:py:func:`spdl.io.rocm_video_decoders` decodes H.264, HEVC, VP9 and AV1 video
 (8- and 10-bit 4:2:0) on the video decode engines of AMD GPUs, on Linux x64.
 It was tested on AMD Instinct MI300X.
 

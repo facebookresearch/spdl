@@ -33,8 +33,8 @@ nb::module_ import_core_types(nb::module_& m) {
 
 NB_MODULE(SPDL_ROCM_EXT_NAME, m) {
   auto core = import_core_types(m);
-  // `RocmDecoders` reports completions to event loops through the completion
-  // queue of `_spdl_core`.
+  // `RocmVideoDecoders` reports completions to event loops through the
+  // completion queue of `_spdl_core`.
   m.attr("_CompletionQueue") = core.attr("_CompletionQueue");
   spdl::rocm::register_types(m);
   spdl::rocm::register_buffers(m);

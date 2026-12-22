@@ -44,16 +44,16 @@ _ARM_LABEL = {
     "synthetic": "no loader\n(model only)",
     "cpu": "CPU decoding",
     "nvdec": "NVDEC",
-    "cuda_decoders": "CudaDecoders",
-    "rocm_decoders": "RocmDecoders",
+    "cuda_video_decoders": "CudaVideoDecoders",
+    "rocm_video_decoders": "RocmVideoDecoders",
 }
 # Okabe-Ito colors.
 _COLOR = {
     "synthetic": "#999999",
     "cpu": "#E69F00",
     "nvdec": "#0072B2",
-    "cuda_decoders": "#D55E00",
-    "rocm_decoders": "#009E73",
+    "cuda_video_decoders": "#D55E00",
+    "rocm_video_decoders": "#009E73",
 }
 _METRICS = [
     ("samples_per_s", "samples/s"),
@@ -89,7 +89,7 @@ def config_label(cfg: dict[str, Any]) -> str:
     parts = [_ARM_LABEL[arm].replace("\n", " ")]
     if arm != "synthetic":
         parts.append(f"{cfg['num_decode_threads']} threads")
-    if arm in ("cuda_decoders", "rocm_decoders"):
+    if arm in ("cuda_video_decoders", "rocm_video_decoders"):
         if cfg.get("num_lanes"):
             parts.append(f"{cfg['num_lanes']} lanes")
         parts.append(cfg["gpu_decoder_mode"])
