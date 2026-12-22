@@ -359,6 +359,9 @@ void register_frames(nb::module_& m) {
       .def(
           "__repr__",
           [](const ImageFrames& self) {
+            if (self.get_frames().empty()) {
+              return std::string{"ImageFrames<num_frames=0>"};
+            }
             auto tb = self.get_time_base();
             if (tb.num) {
               return core::detail::format(
