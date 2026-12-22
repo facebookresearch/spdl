@@ -12,6 +12,7 @@ import multiprocessing as mp
 import os
 import queue
 import signal
+import struct
 import sys
 import threading
 import time
@@ -31,6 +32,7 @@ from spdl.pipeline._subprocess_pipeline_pool import (
     _PoolBackend,
     _ProcessBackend,
     _ProcessWorker,
+    _QueueDiscard,
     _shutdown_pipeline_pools,
     _SubprocessPipelinePool,
     _Worker,
@@ -1233,3 +1235,75 @@ class WorkerRetirementTest(unittest.TestCase):
         worker.stop()
         self.assertEqual(interp.close.call_count, 2)
         self.assertEqual(thread.join.call_count, 2)
+
+
+class QueueDiscardTest(unittest.TestCase):
+    def test_frames_split_across_reads_are_each_counted_once(self) -> None:
+        """Catches a discard that loses its place in the message frames when a header or
+        a payload, in the short or the long form, arrives over several reads."""
+        q = MagicMock()
+        discard = _QueueDiscard(q, cast(Any, None))
+        stream = (
+            struct.pack("!i", 3)
+            + b"abc"
+            + struct.pack("!i", -1)
+            + struct.pack("!Q", 5)
+            + b"hello"
+        )
+        for i in range(len(stream)):
+            discard._skip(memoryview(stream[i : i + 1]))
+        self.assertEqual(q._sem.release.call_count, 2)
+        self.assertTrue(discard.at_message_boundary)
+
+    @unittest.skipIf(
+        sys.platform == "win32",
+        "Discarding shutdown queue messages needs POSIX pipe queues",
+    )
+    def test_a_stop_mid_message_reads_to_its_end_and_no_further(self) -> None:
+        """Catches a discard that stops partway through a message, or reads into the next
+        one, which leaves the queue's other readers parsing payload bytes as a header."""
+        reader, writer = mp.Pipe(duplex=False)
+        q = MagicMock()
+        q._rlock = threading.Lock()
+        discard = _QueueDiscard(q, reader)
+        first = struct.pack("!i", 8) + b"12345678"
+        os.write(writer.fileno(), first[:6])
+
+        def finish() -> None:
+            time.sleep(0.2)
+            os.write(writer.fileno(), first[6:])
+            writer.send_bytes(b"next")
+
+        thread = threading.Thread(target=finish)
+        thread.start()
+        try:
+            # Stopping is requested once the discard has started reading the message.
+            requests = iter([False])
+            self.assertTrue(
+                discard.run(lambda: next(requests, True), 1.0, until_idle=True)
+            )
+            thread.join()
+            self.assertEqual(reader.recv_bytes(), b"next")
+        finally:
+            thread.join()
+            reader.close()
+            writer.close()
+        self.assertEqual(q._sem.release.call_count, 1)
+
+    @unittest.skipIf(
+        sys.platform == "win32",
+        "Discarding shutdown queue messages needs POSIX pipe queues",
+    )
+    def test_shutdown_marker_reaches_a_full_input_queue(self) -> None:
+        """Catches a shutdown marker dropped because the worker's input queue is full,
+        which leaves the worker to be terminated after its join instead of exiting."""
+        ctx = mp.get_context("spawn")
+        q = ctx.Queue(2)
+        try:
+            q.put(1)
+            q.put(2)
+            _ProcessBackend(ctx).try_put_shutdown(q)
+            self.assertEqual(q.get(timeout=5), (_POOL_SHUTDOWN, None))
+        finally:
+            q.close()
+            q.join_thread()
