@@ -1482,6 +1482,9 @@ def _const_key(obj: object) -> object:
 ################################################################################
 
 
+# The types of a source that `_is_source` accepts without a further check.
+_SINGLE_SOURCE_TYPES = frozenset({bytes, bytearray, memoryview, str})
+
 _LAZY = object()
 _TRACE = object()
 # Another thread is tracing. Run without the cache meanwhile.
@@ -1551,6 +1554,8 @@ class _Program:
     def prepare(self, srcs: list[Any]) -> None:
         """Check the destination inputs, and make their storages, in place.
         Raises the errors of an invalid storage as without ``fuse``."""
+        if not self.dests:
+            return
         sources = [s for i, s in enumerate(srcs) if i not in self.dests]
         for i in self.dests:
             _check_no_overlap(sources, srcs[i])
@@ -1931,29 +1936,49 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
     declared = None if sources is None else frozenset(sources)
     if declared is not None and (unknown := declared - set(sig.parameters)):
         raise ValueError(f"`sources` must be parameters of {name}. Found: {unknown}")
+    # The argument structure of the most common call: only a source, as the
+    # first positional argument (e.g. `load_image(data)`). The key of such a
+    # call is the same for all the sources, so it is computed once.
+    single = None
+    if (
+        declared is not None
+        and params.positional[:1]
+        and params.positional[0] in declared
+    ):
+        single_tree, _, single_src = _flatten_args(params, declared, (b"",), {})
+        single = (single_tree, (_SOURCE_KEY,)), single_tree, single_src
 
     @functools.wraps(fn)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
         if _run_eagerly(switch):
             return fn(*args, **kwargs)
-        if declared is None:
-            leaves: list[Any] = []
-            tree = _flatten((args, kwargs), leaves)
-            is_src = [_is_source(leaf) for leaf in leaves]
+        if (
+            single is not None
+            and not kwargs
+            and len(args) == 1
+            and type(args[0]) in _SINGLE_SOURCE_TYPES
+        ):
+            key, tree, is_src = single
+            leaves: list[Any] = list(args)
         else:
-            tree, leaves, is_src = _flatten_args(params, declared, args, kwargs)
-        try:
-            key = (
-                tree,
-                tuple(
-                    [
-                        _SOURCE_KEY if src else _const_key(leaf)
-                        for leaf, src in zip(leaves, is_src, strict=True)
-                    ]
-                ),
-            )
-        except TypeError:
-            return _run(fn, args, kwargs, switch)[0]
+            if declared is None:
+                leaves = []
+                tree = _flatten((args, kwargs), leaves)
+                is_src = [_is_source(leaf) for leaf in leaves]
+            else:
+                tree, leaves, is_src = _flatten_args(params, declared, args, kwargs)
+            try:
+                key = (
+                    tree,
+                    tuple(
+                        [
+                            _SOURCE_KEY if src else _const_key(leaf)
+                            for leaf, src in zip(leaves, is_src, strict=True)
+                        ]
+                    ),
+                )
+            except TypeError:
+                return _run(fn, args, kwargs, switch)[0]
         with lock:
             generation = state.generation
             program = cache.get(key)

@@ -1280,6 +1280,27 @@ class FuseSourcesTest(_FuseTestCase):
         with self.assertRaisesRegex(ValueError, "only with `cache=True`"):
             fuse(run, sources=("src",))
 
+    def test_single_source_call_shares_the_program(self) -> None:
+        """A call with only a source uses the program of any source type."""
+        samples = _image_samples(1)
+        data = _read(samples)[0]
+
+        def run(src: Any) -> object:
+            return spdl.io.load_image(src)
+
+        fused = fuse(run, cache=True, sources=("src",))
+        with _eager():
+            ref = run(data)
+        # A `Path` takes the general path, which traces the program.
+        for _ in range(2):
+            self.assert_same(fused(Path(samples[0].path)), ref)
+        with mock.patch.object(
+            _fuse._LazyGraph, "_execute", autospec=True, side_effect=_EXECUTE
+        ) as execute:
+            for src in (data, bytearray(data), memoryview(data)):
+                self.assert_same(fused(src), ref)
+        self.assertEqual(execute.call_count, 0)
+
 
 class FuseCacheSourceTest(_FuseTestCase):
     """Arguments classified as sources by mistake are not cached."""
