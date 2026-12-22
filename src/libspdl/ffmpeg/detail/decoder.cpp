@@ -258,12 +258,14 @@ FramesPtr<media> DecoderImpl<media>::decode_packets(
 }
 
 namespace {
-// Decode the frames of an image. When the filter graph only converts the
-// pixel format to RGB24 (`direct`), the frames that `convert_to_rgb24`
-// converts go to `convert`, RGB24 frames (which the filter graph outputs as
-// they are) go to `sink`, and only the others take the filter graph. `sink`
-// takes the frames of the filter graph (or the decoded frames, without a
-// filter graph).
+// Decode the first frame of an image. The input can have more frames (for
+// example, two JPEG images in a row, or an animated PNG): decoding stops at
+// the first frame, as when the file of such an image is decoded. When the
+// filter graph only converts the pixel format to RGB24 (`direct`), the frame
+// that `convert_to_rgb24` converts goes to `convert`, an RGB24 frame (which
+// the filter graph outputs as it is) goes to `sink`, and only the others
+// take the filter graph. `sink` takes the frame of the filter graph (or the
+// decoded frame, without a filter graph).
 template <typename Convert, typename Sink>
 void decode_image(
     AVCodecContextPtr& codec_ctx,
@@ -271,11 +273,9 @@ void decode_image(
     const std::optional<std::string>& filter_desc,
     std::optional<FilterGraphImpl>& filter,
     bool direct,
-    int num_frames,
     Convert&& convert,
     Sink&& sink) {
-  int num_yielded = 0;
-  auto done = [&] { return num_frames > 0 && ++num_yielded >= num_frames; };
+  auto done = [] { return true; };
   if (!direct) {
     for (auto&& frame : decode_packets(codec_ctx, packets, filter, true)) {
       sink(std::move(frame));
@@ -328,7 +328,7 @@ void decode_image(
 template <>
 ImageFramesPtr DecoderImpl<MediaType::Image>::decode_packets(
     ImagePacketsPtr packets,
-    int num_frames) {
+    int /*num_frames*/) {
   auto ret = std::make_unique<ImageFrames>(packets->id, get_output_time_base());
   decode_image(
       codec_ctx_,
@@ -336,7 +336,6 @@ ImageFramesPtr DecoderImpl<MediaType::Image>::decode_packets(
       filter_desc_,
       filter_graph_,
       filter_desc_ && is_rgb24_conversion(*filter_desc_),
-      num_frames,
       [&](const AVFrame* frame) {
         ret->push_back(convert_to_rgb24(frame).release());
       },
@@ -415,7 +414,6 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
         filter_desc_,
         filter_graph_,
         filter_desc_ && is_rgb24_conversion(*filter_desc_),
-        num_frames,
         [&](const AVFrame* frame) {
           check();
           int align = 1;
