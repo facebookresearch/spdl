@@ -109,10 +109,16 @@ def to_numpy(buffer: ArrayInterface) -> "NDArray":
     See also:
         https://numpy.org/doc/stable/reference/arrays.interface.html
     """
-    buffer = _fuse._unwrap_materialized(buffer)
-    if _fuse._is_symbol(buffer):
-        return _fuse._record_post(buffer, to_numpy)
-    if not hasattr(buffer, "__array_interface__"):
+    if isinstance(buffer, _fuse._Symbol):
+        buffer = _fuse._unwrap_materialized(buffer)
+        if _fuse._is_symbol(buffer):
+            return _fuse._record_post(buffer, to_numpy)
+    # Look up the type first. Reading the attribute of the object can make the
+    # interface dictionary, which NumPy makes again.
+    if not (
+        hasattr(type(buffer), "__array_interface__")
+        or hasattr(buffer, "__array_interface__")
+    ):
         raise RuntimeError(
             "The given object does not have `__array_interface__` attribute."
         )
@@ -129,9 +135,10 @@ def to_torch(buffer: "ArrayInterface | CUDABuffer") -> "Tensor":
     Returns:
         (torch.Tensor): A PyTorch Tensor.
     """
-    buffer = _fuse._unwrap_materialized(buffer)
-    if _fuse._is_symbol(buffer):
-        return _fuse._record_post(buffer, to_torch)
+    if isinstance(buffer, _fuse._Symbol):
+        buffer = _fuse._unwrap_materialized(buffer)
+        if _fuse._is_symbol(buffer):
+            return _fuse._record_post(buffer, to_torch)
     if (interface := getattr(buffer, "__cuda_array_interface__", None)) is not None:
         # Note: this is to silence pyre errors.
         # Usually, it should be asserting that `buffer` is a CUDABuffer,
