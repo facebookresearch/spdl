@@ -12,6 +12,8 @@ from typing import Any
 import numpy as np
 import spdl.io
 import spdl.io.utils
+from numpy.typing import NDArray
+from parameterized import parameterized
 from spdl.io import get_video_filter_desc
 from spdl.io.utils import get_ffmpeg_versions
 
@@ -28,6 +30,12 @@ from ..fixture import (
 
 def _load_image(src, filter_desc="format=pix_fmts=rgb24"):
     return spdl.io.to_numpy(spdl.io.load_image(src, filter_desc=filter_desc))
+
+
+def _rows_of_width(planes: NDArray[np.uint8], width: int) -> NDArray[np.uint8]:
+    """The planes in one channel of rows of ``width``. Zeros fill the last row."""
+    rows = -(-planes.size // width)
+    return np.pad(planes, (0, rows * width - planes.size)).reshape(1, rows, width)
 
 
 def _assert_all_ge(x, val) -> None:
@@ -170,6 +178,41 @@ class TestDecodeImage(unittest.TestCase):
                 hyp = _load_image(sample.path)
                 self.assertEqual(hyp.shape, (h, w, 3))
                 assert_rgb_close(hyp, ref, atol=1)
+
+    @parameterized.expand(
+        [
+            ("yuvj420p", "32x17"),
+            ("yuvj420p", "33x16"),
+            ("yuvj420p", "33x17"),
+            ("yuvj420p", "500x375"),
+            ("yuvj422p", "33x16"),
+        ]
+    )
+    def test_convert_frames_native_odd_chroma_size(
+        self, pix_fmt: str, size: str
+    ) -> None:
+        """`convert_frames` of JPEG frames from the decoder (no filter graph),
+        whose chroma width or height is odd, gives the planes that the FFmpeg
+        CLI gives, in rows of the image width. Zeros fill the last row."""
+        cmd = (
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size={size} "
+            f"-frames:v 1 -pix_fmt {pix_fmt} sample.jpeg"
+        )
+        sample = get_sample(cmd)
+        w = int(size.split("x")[0])
+        planes = load_ref_image(sample.path, (-1,), filter_desc=None)
+        ref = _rows_of_width(planes, w)
+
+        def decode() -> spdl.io.ImageFrames:
+            return spdl.io.decode_packets(
+                spdl.io.demux_image(sample.path), filter_desc=None
+            )
+
+        hyp = spdl.io.to_numpy(spdl.io.convert_frames(decode()))
+        batch = spdl.io.to_numpy(spdl.io.convert_frames([decode(), decode()]))
+
+        np.testing.assert_array_equal(hyp, ref, strict=True)
+        np.testing.assert_array_equal(batch, np.stack([ref, ref]), strict=True)
 
     def test_decode_image_metadata_without_filter_graph(self) -> None:
         """JPEG images that do not need the filter graph (it is not built) and
