@@ -35,9 +35,7 @@ bool is_rgb24_conversion(const std::string& filter_desc);
 
 // Whether `convert_to_rgb24` converts `frame`: a decoded YUV frame that
 // `DirectConverter` converts directly (the same pixel formats, color
-// matrices and ranges), except a frame whose subsampled width or height is
-// odd (at any bit depth), whose chroma the filter graph's `swscale` scales to
-// the luma size.
+// matrices, ranges and sizes).
 bool can_convert_to_rgb24(const AVFrame* frame);
 
 // Convert `frame` to RGB24 with `yuv_to_rgb`, as `DirectConverter` converts
@@ -58,9 +56,10 @@ AVFramePtr convert_to_rgb24(const AVFrame* frame);
 // the filter graph's `scale` filter does (untagged: BT.601, limited range).
 // The chroma of a 2x2 or 2x1 block applies to each of its pixels, except
 // that the chroma rows of 10-bit 4:2:0 frames are interpolated
-// (`ChromaUpsampling::Bicubic`), as the filter graph's `swscale` does. Frames
-// of other formats or matrices, and 10-bit frames whose subsampled width or
-// height is odd, take the filter graph.
+// (`ChromaUpsampling::Bicubic`), as the filter graph's `swscale` does. With
+// an odd width or height, the last column or row takes the last chroma
+// sample. Frames of other formats or matrices, and 10-bit frames whose
+// subsampled width or height is odd, take the filter graph.
 class DirectConverter {
   struct Impl;
   std::unique_ptr<Impl> impl_;

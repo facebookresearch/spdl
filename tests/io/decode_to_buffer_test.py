@@ -21,6 +21,7 @@ from spdl.io.utils import get_ffmpeg_versions
 
 from ..fixture import (
     assert_rgb_close,
+    bt601_nearest_chroma_rgb,
     FFMPEG_CLI,
     get_sample,
     RGB_ATOL_8BIT,
@@ -178,6 +179,27 @@ class TestDecodeToBuffer(unittest.TestCase):
         path = _sample("10bit")
         ref = _reference(path, spdl.io.get_video_filter_desc())
         self.assert_same(spdl.io.load_video(path), ref, RGB_ATOL_10BIT)
+
+    def test_odd_size_video(self) -> None:
+        """The frames of an 8-bit 4:2:0 video with an odd width and height are
+        converted with SPDL's kernel: each pixel takes the nearest chroma
+        sample, the last column and row included."""
+        cmd = (
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size=33x17:rate=25 "
+            "-frames:v 4 -pix_fmt yuv420p -c:v ffv1 sample.nut"
+        )
+        sample = get_sample(cmd)
+        hyp = spdl.io.to_numpy(spdl.io.load_video(sample.path))
+        self.assertEqual(hyp.shape, (4, 17, 33, 3))
+        planes = [
+            spdl.io.to_numpy(
+                spdl.io.load_video(sample.path, filter_desc=f"extractplanes={c}")
+            )
+            for c in "yuv"
+        ]
+        for i in range(4):
+            ref = bt601_nearest_chroma_rgb([p[i, ..., 0] for p in planes], 1, 1, False)
+            assert_rgb_close(hyp[i], ref, atol=1)
 
     def test_fused(self) -> None:
         """A fused decoding and conversion decodes into the buffer when nothing

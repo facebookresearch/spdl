@@ -255,6 +255,60 @@ TEST(YuvToRgbTest, Rows) {
   EXPECT_EQ(parts, whole);
 }
 
+// The conversion of `YuvToRgbCoefficients`, one pixel at a time, with
+// pixel (x, y) taking the chroma sample (x >> hs, y >> vs). With an odd
+// width or height, the last column or row takes the last chroma sample.
+std::vector<uint8_t> nearest_chroma_reference(
+    const Image& image,
+    const YuvToRgbCoefficients& c,
+    ptrdiff_t linesize) {
+  const int shift = image.yuv.bits > 8 ? 5 : 7;
+  const auto mul = [](int32_t a, int32_t k) {
+    return (a * k + (1 << 14)) >> 15;
+  };
+  const auto sat = [](int32_t v) {
+    return static_cast<uint8_t>(std::clamp((v + 16) >> 5, 0, 255));
+  };
+  std::vector<uint8_t> out(static_cast<size_t>(linesize * image.yuv.height), 0);
+  for (int y = 0; y < image.yuv.height; ++y) {
+    for (int x = 0; x < image.yuv.width; ++x) {
+      const int32_t yy =
+          mul((image.sample(0, x, y) - c.y_offset) * (1 << shift), c.cy);
+      const int32_t u = (image.sample(1, x, y) - c.c_offset) * (1 << shift);
+      const int32_t v = (image.sample(2, x, y) - c.c_offset) * (1 << shift);
+      uint8_t* p = out.data() + linesize * y + 3 * x;
+      p[0] = sat(yy + mul(v, c.crv));
+      p[1] = sat(yy + mul(u, c.cgu) + mul(v, c.cgv));
+      p[2] = sat(yy + mul(u, c.cbu));
+    }
+  }
+  return out;
+}
+
+TEST(YuvToRgbTest, OddSizesTakeTheNearestChroma) {
+  // 4:2:0 sizes with an odd width, an odd height or both: the chroma planes
+  // are ceil(W/2) x ceil(H/2), and every implementation gives the reference,
+  // the last column and row included.
+  const std::pair<int, int> sizes[] = {
+      {1, 1}, {3, 3}, {499, 375}, {499, 376}, {500, 375}};
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT601, ColorRange::Full), 8);
+  for (const auto impl : kImpls) {
+    if (!is_available(impl)) {
+      continue;
+    }
+    for (const auto& [width, height] : sizes) {
+      SCOPED_TRACE(
+          std::string(to_string(impl)) + " " + std::to_string(width) + "x" +
+          std::to_string(height));
+      const Image image{width, height, YuvSubsampling::S420, 8, 17};
+      EXPECT_EQ(
+          convert(image, c, RgbOrder::RGB, impl),
+          nearest_chroma_reference(image, c, width * 3 + 5));
+    }
+  }
+}
+
 // A random 10-bit 4:2:0 image with `ChromaUpsampling::Bicubic`.
 Image bicubic_image(int width, int height, uint32_t seed) {
   Image image{width, height, YuvSubsampling::S420, 10, seed};

@@ -40,6 +40,41 @@ RGB_ATOL_8BIT = 3
 RGB_ATOL_10BIT = 13
 
 
+def bt601_nearest_chroma_rgb(
+    planes: list[NDArray[np.uint8]],
+    log2_chroma_w: int,
+    log2_chroma_h: int,
+    full_range: bool,
+) -> NDArray[np.uint8]:
+    """The BT.601 conversion of 8-bit Y, U and V planes (each ``(height,
+    width)``) to RGB24 in floating point, rounded half up. Pixel ``(x, y)``
+    takes the chroma sample ``(x >> log2_chroma_w, y >> log2_chroma_h)``, so
+    with an odd width or height, the last column or row takes the last chroma
+    sample. SPDL's YUV to RGB kernel is within 1 of it."""
+    kr, kb = 0.299, 0.114
+    kg = 1 - kr - kb
+    y_scale, c_scale, y_offset = (
+        (1.0, 1.0, 0.0) if full_range else (255 / 219, 255 / 224, 16.0)
+    )
+    matrix = np.array(
+        [
+            [1, 0, 2 * (1 - kr)],
+            [1, -2 * (1 - kb) * kb / kg, -2 * (1 - kr) * kr / kg],
+            [1, 2 * (1 - kb), 0],
+        ]
+    ) * np.array([y_scale, c_scale, c_scale])
+    y = planes[0].astype(np.float64) - y_offset
+    h, w = y.shape
+
+    def spread(c: NDArray[np.uint8]) -> NDArray[np.float64]:
+        c = c.repeat(1 << log2_chroma_h, axis=0).repeat(1 << log2_chroma_w, axis=1)
+        return c[:h, :w].astype(np.float64) - 128
+
+    yuv = np.stack([y, spread(planes[1]), spread(planes[2])], axis=-1)
+    rgb = np.floor(yuv @ matrix.T + 0.5)
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
 def assert_rgb_close(hyp: NDArray, ref: NDArray, atol: int = RGB_ATOL_8BIT) -> None:
     """Assert that two RGB arrays are the same within ``atol`` per value.
 

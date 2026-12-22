@@ -17,6 +17,7 @@ from spdl.io.utils import get_ffmpeg_versions
 
 from ..fixture import (
     assert_rgb_close,
+    bt601_nearest_chroma_rgb,
     FFMPEG_CLI,
     get_sample,
     get_samples,
@@ -144,15 +145,14 @@ class TestDecodeImage(unittest.TestCase):
 
     def test_decode_image_odd_size_as_rgb24(self) -> None:
         """JPEG images whose chroma width or height is odd are converted to
-        rgb24 by the filter graph (the ``null`` filter keeps it). With
-        FFmpeg 5 and later (libavfilter 8), the result is also the same as the
-        FFmpeg CLI's. The scale filter of FFmpeg 4 interpolates the chroma rows
-        of such images differently."""
-        same_as_cli = get_ffmpeg_versions()["libavfilter"][0] >= 8
-        for pix_fmt, size in [
-            ("yuvj420p", "33x17"),
-            ("yuvj420p", "32x17"),
-            ("yuvj422p", "33x16"),
+        rgb24 with SPDL's kernel: each pixel takes the nearest chroma sample,
+        the last column and row included."""
+        for pix_fmt, size, log2_chroma_h in [
+            ("yuvj420p", "33x17", 1),
+            ("yuvj420p", "32x17", 1),
+            ("yuvj420p", "33x16", 1),
+            ("yuvj420p", "1x1", 1),
+            ("yuvj422p", "33x16", 0),
         ]:
             with self.subTest(pix_fmt=pix_fmt, size=size):
                 cmd = (
@@ -161,24 +161,25 @@ class TestDecodeImage(unittest.TestCase):
                 )
                 sample = get_sample(cmd)
                 w, h = (int(v) for v in size.split("x"))
+                planes = [
+                    _load_image(sample.path, filter_desc=f"extractplanes={c}")
+                    for c in "yuv"
+                ]
+                planes = [p[..., 0] for p in planes]
+                ref = bt601_nearest_chroma_rgb(planes, 1, log2_chroma_h, True)
                 hyp = _load_image(sample.path)
-                filtered = _load_image(
-                    sample.path, filter_desc="format=pix_fmts=rgb24,null"
-                )
-                np.testing.assert_array_equal(hyp, filtered, strict=True)
-                if same_as_cli:
-                    ref = load_ref_image(sample.path, (h, w, 3))
-                    np.testing.assert_array_equal(hyp, ref, strict=True)
+                self.assertEqual(hyp.shape, (h, w, 3))
+                assert_rgb_close(hyp, ref, atol=1)
 
     def test_decode_image_metadata_without_filter_graph(self) -> None:
         """JPEG images that do not need the filter graph (it is not built) and
-        those that need it (odd chroma size) have the time base and the
-        timestamps of a filter graph that is always built."""
-        for size in ("32x16", "33x17"):
-            with self.subTest(size=size):
+        those that need it (gray) have the time base and the timestamps of a
+        filter graph that is always built."""
+        for pix_fmt in ("yuvj420p", "gray"):
+            with self.subTest(pix_fmt=pix_fmt):
                 cmd = (
-                    f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size={size} "
-                    "-frames:v 1 -pix_fmt yuvj420p sample.jpeg"
+                    f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size=32x16 "
+                    f"-frames:v 1 -pix_fmt {pix_fmt} sample.jpeg"
                 )
                 sample = get_sample(cmd)
                 hyp: Any = spdl.io.load_image(sample.path)
