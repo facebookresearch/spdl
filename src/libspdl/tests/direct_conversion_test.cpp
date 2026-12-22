@@ -540,8 +540,9 @@ TEST(ConvertToRgb24Test, JpegFormatsAreCloseToTheFilterGraph) {
   // The full-range formats of the JPEG decoder, and the same layouts tagged
   // as full range, are converted with BT.601 full-range coefficients and
   // replicated chroma. The result is within 3 of the filter graph
-  // (swscale), with a mean difference below 1. Frames whose subsampled width
-  // or height is odd are not converted.
+  // (swscale), with a mean difference below 1. With an odd subsampled width
+  // or height, the filter graph interpolates the chroma, so only the
+  // conversion is checked (see `OddSizesTakeTheKernel`).
   const std::pair<AVPixelFormat, AVColorRange> formats[] = {
       {AV_PIX_FMT_YUVJ420P, AVCOL_RANGE_JPEG},
       {AV_PIX_FMT_YUVJ422P, AVCOL_RANGE_JPEG},
@@ -561,11 +562,7 @@ TEST(ConvertToRgb24Test, JpegFormatsAreCloseToTheFilterGraph) {
                         format != AV_PIX_FMT_YUV444P && (width & 1)) ||
           ((format == AV_PIX_FMT_YUVJ420P || format == AV_PIX_FMT_YUV420P) &&
            (height & 1));
-      EXPECT_EQ(can_convert_to_rgb24(frame.get()), !odd);
-      if (odd) {
-        EXPECT_EQ(out, nullptr);
-        continue;
-      }
+      EXPECT_TRUE(can_convert_to_rgb24(frame.get()));
       ASSERT_NE(out, nullptr);
       EXPECT_EQ(out->format, AV_PIX_FMT_RGB24);
       EXPECT_EQ(out->pts, frame->pts);
@@ -573,12 +570,131 @@ TEST(ConvertToRgb24Test, JpegFormatsAreCloseToTheFilterGraph) {
       std::vector<uint8_t> packed(hyp.size());
       convert_to_rgb24(frame.get(), packed.data(), ptrdiff_t{3} * width);
       EXPECT_EQ(packed, hyp);
+      if (odd) {
+        continue;
+      }
       std::vector<AVFramePtr> frames;
       frames.push_back(make_jpeg_frame(format, range, width, height));
       const auto ref =
           filter(get_rgb24_filter_desc(format, width, height, range), frames);
       EXPECT_LE(max_diff(hyp, ref), 3);
       EXPECT_LT(mean_diff(hyp, ref), 1.0);
+    }
+  }
+}
+
+// The conversion of an 8-bit frame with the fixed-point formula of
+// `YuvToRgbCoefficients`, one pixel at a time, as packed RGB24. Pixel (x, y)
+// takes the chroma sample (x >> log2_chroma_w, y >> log2_chroma_h), so with
+// an odd width or height, the last column or row takes the last chroma
+// sample.
+std::vector<uint8_t> nearest_chroma_reference(
+    const AVFrame* f,
+    const YuvToRgbCoefficients& c) {
+  const auto* desc = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(f->format));
+  const auto mul = [](int32_t a, int32_t k) {
+    return (a * k + (1 << 14)) >> 15;
+  };
+  const auto sat = [](int32_t v) {
+    return static_cast<uint8_t>(std::clamp((v + 16) >> 5, 0, 255));
+  };
+  const auto sample = [&](int p, int x, int y) {
+    return int32_t{f->data[p][y * f->linesize[p] + x]};
+  };
+  std::vector<uint8_t> ret;
+  ret.reserve(static_cast<size_t>(3 * f->width * f->height));
+  for (int y = 0; y < f->height; ++y) {
+    for (int x = 0; x < f->width; ++x) {
+      const int cx = x >> desc->log2_chroma_w;
+      const int cy = y >> desc->log2_chroma_h;
+      const int32_t yy = mul((sample(0, x, y) - c.y_offset) * 128, c.cy);
+      const int32_t u = (sample(1, cx, cy) - c.c_offset) * 128;
+      const int32_t v = (sample(2, cx, cy) - c.c_offset) * 128;
+      ret.push_back(sat(yy + mul(v, c.crv)));
+      ret.push_back(sat(yy + mul(u, c.cgu) + mul(v, c.cgv)));
+      ret.push_back(sat(yy + mul(u, c.cbu)));
+    }
+  }
+  return ret;
+}
+
+// The rows and columns `[0, height)` x `[0, width)` of packed RGB24 rows of
+// `src_width` pixels.
+std::vector<uint8_t> crop_rgb24(
+    const std::vector<uint8_t>& rgb,
+    int src_width,
+    int width,
+    int height) {
+  std::vector<uint8_t> ret;
+  for (int y = 0; y < height; ++y) {
+    const auto row = rgb.begin() + ptrdiff_t{3} * src_width * y;
+    ret.insert(ret.end(), row, row + ptrdiff_t{3} * width);
+  }
+  return ret;
+}
+
+constexpr std::pair<int, int> kOddSizes[] =
+    {{1, 1}, {3, 3}, {499, 375}, {499, 376}, {500, 375}};
+
+TEST(ConvertToRgb24Test, OddSizesTakeTheKernel) {
+  // 8-bit 4:2:0 frames with an odd width, an odd height or both are
+  // converted with the kernel, not the filter graph. The even part is the
+  // same as the conversion of the even-size frame, and every pixel, the last
+  // column and row included, takes the nearest chroma sample.
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT601, ColorRange::Full), 8);
+  for (const auto& [width, height] : kOddSizes) {
+    SCOPED_TRACE(std::to_string(width) + "x" + std::to_string(height));
+    const auto frame =
+        make_jpeg_frame(AV_PIX_FMT_YUVJ420P, AVCOL_RANGE_JPEG, width, height);
+    EXPECT_TRUE(can_convert_to_rgb24(frame.get()));
+    const auto out = convert_to_rgb24(frame.get());
+    ASSERT_NE(out, nullptr);
+    const auto hyp = get_rgb24_bytes(out.get());
+    EXPECT_EQ(hyp, nearest_chroma_reference(frame.get(), c));
+    std::vector<uint8_t> packed(hyp.size());
+    convert_to_rgb24(frame.get(), packed.data(), ptrdiff_t{3} * width);
+    EXPECT_EQ(packed, hyp);
+
+    const int even_width = width & ~1;
+    const int even_height = height & ~1;
+    if (even_width == 0 || even_height == 0) {
+      continue;
+    }
+    AVFramePtr even{av_frame_clone(frame.get())};
+    even->width = even_width;
+    even->height = even_height;
+    const auto even_out = convert_to_rgb24(even.get());
+    ASSERT_NE(even_out, nullptr);
+    EXPECT_EQ(
+        crop_rgb24(hyp, width, even_width, even_height),
+        get_rgb24_bytes(even_out.get()));
+  }
+}
+
+TEST(DirectConverterTest, OddSizeVideoTakesTheKernel) {
+  // The frames of an 8-bit 4:2:0 video with an odd size are converted
+  // directly, on the worker or not, with the nearest chroma sample.
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT601, ColorRange::Limited), 8);
+  for (const auto& [width, height] : kOddSizes) {
+    SCOPED_TRACE(std::to_string(width) + "x" + std::to_string(height));
+    std::vector<AVFramePtr> frames;
+    std::vector<uint8_t> expected;
+    for (int i = 0; i < 2; ++i) {
+      frames.push_back(
+          make_jpeg_frame(AV_PIX_FMT_YUV420P, AVCOL_RANGE_MPEG, width, height));
+      frames.back()->pts = i;
+      const auto ref = nearest_chroma_reference(frames.back().get(), c);
+      expected.insert(expected.end(), ref.begin(), ref.end());
+    }
+    const auto desc = get_rgb24_filter_desc(
+        AV_PIX_FMT_YUV420P, width, height, AVCOL_RANGE_MPEG);
+    for (const bool async : {false, true}) {
+      auto converter = DirectConverter::create(desc, async);
+      ASSERT_NE(converter, nullptr);
+      EXPECT_EQ(convert(*converter, frames), expected);
+      EXPECT_EQ(converter->num_direct(), frames.size());
     }
   }
 }

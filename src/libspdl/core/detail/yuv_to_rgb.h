@@ -137,7 +137,11 @@ std::string_view to_string(YuvToRgbImpl impl);
 /// Convert rows `[row_begin, row_end)` of `src` to interleaved 8-bit RGB (or
 /// BGR) at `dst` (the start of row 0; rows `dst_linesize` bytes apart).
 /// The chroma of a 2x2 (4:2:0) or 2x1 (4:2:2) block applies to each of its
-/// pixels, or with 10-bit 4:2:0 samples, follows `src.chroma`. The result is
+/// pixels, or with 10-bit 4:2:0 samples, follows `src.chroma`. With an odd
+/// width or height, the subsampled chroma planes are `ceil(width / 2)` wide
+/// and `ceil(height / 2)` high, and the last column or row takes the last
+/// chroma sample (pixel `(x, y)` of 4:2:0 takes the chroma sample
+/// `(x / 2, y / 2)`). The result is
 /// the same with every implementation (see `YuvToRgbCoefficients` and
 /// `kChromaTermBits`).
 /// @throws std::invalid_argument If `impl` is not available, the samples are

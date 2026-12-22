@@ -142,7 +142,8 @@ std::optional<Layout> get_layout(int format, bool ten_bit) {
 
 // Whether a dimension that the chroma subsampling halves is odd. With such
 // 10-bit frames, the filter graph's `swscale` scales the chroma to the luma
-// size, which the kernel does not do.
+// size, which the bicubic chroma rows of the kernel do not do. (8-bit frames
+// of any size take the nearest chroma sample.)
 bool has_odd_chroma_size(YuvSubsampling subsampling, const AVFrame* frame) {
   switch (subsampling) {
     case YuvSubsampling::S420:
@@ -234,23 +235,12 @@ void convert(
 }
 } // namespace
 
-namespace {
-// The kernel of `convert_to_rgb24`, if any.
-std::optional<Kernel> make_rgb24_kernel(const AVFrame* frame) {
-  auto kernel = make_kernel(frame, is_10bit_conversion_enabled());
-  if (kernel && has_odd_chroma_size(kernel->subsampling, frame)) {
-    return std::nullopt;
-  }
-  return kernel;
-}
-} // namespace
-
 bool can_convert_to_rgb24(const AVFrame* frame) {
-  return make_rgb24_kernel(frame).has_value();
+  return make_kernel(frame, is_10bit_conversion_enabled()).has_value();
 }
 
 void convert_to_rgb24(const AVFrame* frame, uint8_t* dst, ptrdiff_t linesize) {
-  const auto kernel = make_rgb24_kernel(frame);
+  const auto kernel = make_kernel(frame, is_10bit_conversion_enabled());
   if (!kernel) {
     SPDL_FAIL_INTERNAL("The frame cannot be converted to RGB24 directly.");
   }
