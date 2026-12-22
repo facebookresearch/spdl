@@ -12,13 +12,17 @@
 
 #include <nanobind/nanobind.h>
 #include <nanobind/ndarray.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <cstdint>
 #include <memory>
+#include <optional>
+#include <tuple>
 
 namespace nb = nanobind;
 
@@ -105,6 +109,23 @@ std::shared_ptr<CPUStorage> memoryview_storage(const nb::memoryview& view) {
   }
 }
 
+// The address and the size of the memory of a contiguous buffer, or
+// `std::nullopt` if the object is not one.
+std::optional<std::tuple<uintptr_t, size_t>> buffer_range(nb::handle obj) {
+  if (!PyObject_CheckBuffer(obj.ptr())) {
+    return std::nullopt;
+  }
+  Py_buffer view;
+  if (PyObject_GetBuffer(obj.ptr(), &view, PyBUF_SIMPLE) != 0) {
+    PyErr_Clear();
+    return std::nullopt;
+  }
+  const auto ret = std::tuple{
+      reinterpret_cast<uintptr_t>(view.buf), static_cast<size_t>(view.len)};
+  PyBuffer_Release(&view);
+  return ret;
+}
+
 CPUBufferPtr convert_array(
     const int_array& vals,
     std::shared_ptr<CPUStorage> storage) {
@@ -186,6 +207,13 @@ void register_conversion(nb::module_& m) {
       "A storage on the memory of a writable, C-contiguous ``memoryview``. "
       "It does not own the memory, and keeps the ``memoryview`` exported "
       "while it exists.");
+
+  m.def(
+      "_buffer_range",
+      &buffer_range,
+      nb::arg("obj"),
+      "The address and the size of the memory of a contiguous buffer, or "
+      "``None`` if ``obj`` is not one.");
 
   ////////////////////////////////////////////////////////////////////////////////
   // Conversion from tensor to AVFrames

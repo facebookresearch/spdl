@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import cast, overload, TYPE_CHECKING
 
 from . import _config, _core, _cuda_decoders, _fuse, _preprocessing, _sampling
-from ._common import _resolve_src
+from ._common import _check_no_overlap, _resolve_src
 from ._core import _FILTER_DESC_DEFAULT, TimeWindow
 from .lib import _libspdl, _libspdl_cuda
 
@@ -168,6 +168,7 @@ def load_audio(
         - :doc:`../io/filtering` - Customizing output with filters
     """
     _core.log_api_usage_once("spdl.io.load_audio")
+    _check_no_overlap([src], storage)
 
     packets = _core.demux_audio(
         src, timestamp=timestamp, demux_config=demux_config, name=name
@@ -285,6 +286,7 @@ def load_video(
         - :doc:`./benchmark_video` - Benchmark for thread configuration
     """
     _core.log_api_usage_once("spdl.io.load_video")
+    _check_no_overlap([src], storage)
 
     packets = _core.demux_video(
         src, timestamp=timestamp, demux_config=demux_config, name=name
@@ -381,6 +383,7 @@ def load_image(
         - :doc:`../io/filtering` - Customizing output with filters
     """
     _core.log_api_usage_once("spdl.io.load_image")
+    _check_no_overlap([src], storage)
 
     packets = _core.demux_image(src, demux_config=demux_config, name=name)
     return _load_packets(
@@ -583,6 +586,7 @@ def load_image_batch(
             pix_fmt=pix_fmt,
         )
 
+    _check_no_overlap(srcs, storage)
     storage = _core._resolve_storage(storage)
     # The default filter gives the size of the buffer.
     if sized and (frame_bytes := _frame_bytes(width, height, pix_fmt)) is not None:

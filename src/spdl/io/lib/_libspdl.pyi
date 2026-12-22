@@ -723,11 +723,11 @@ class FusedPlan:
 
     def add_bsf(self, media: str, src: int, out: int, *, bsf: str) -> None: ...
 
-    def add_decode(self, media: str, src: int, out: int, *, filter_desc: str | None = None, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, num_frames: int = -1, to_buffer: bool = False, storage: spdl.io.lib._spdl_core.CPUStorage | None = None) -> None: ...
+    def add_decode(self, media: str, src: int, out: int, *, filter_desc: str | None = None, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, num_frames: int = -1, to_buffer: bool = False, storage: spdl.io.lib._spdl_core.CPUStorage | None = None, dest: int | None = None) -> None: ...
 
-    def add_sample_decode(self, src: int, outs: Sequence[int], *, kind: str, indices: Sequence[int] = [], timestamps: Sequence[float] = [], clips: tuple[int, int, int, bool, int | None] | None = None, frame_rate: tuple[int, int] | None = None, frame_selection: str = 'displayed', start: float | None = None, end: float | None = None, filter_desc: str | None = None, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, optimized: bool = True, to_buffer: bool = False, num_frames: int = 0, as_video: bool = False, storage: spdl.io.lib._spdl_core.CPUStorage | None = None) -> None: ...
+    def add_sample_decode(self, src: int, outs: Sequence[int], *, kind: str, indices: Sequence[int] = [], timestamps: Sequence[float] = [], clips: tuple[int, int, int, bool, int | None] | None = None, frame_rate: tuple[int, int] | None = None, frame_selection: str = 'displayed', start: float | None = None, end: float | None = None, filter_desc: str | None = None, decode_config: spdl.io.lib._spdl_core.DecodeConfig | None = None, optimized: bool = True, to_buffer: bool = False, num_frames: int = 0, as_video: bool = False, storage: spdl.io.lib._spdl_core.CPUStorage | None = None, dest: int | None = None) -> None: ...
 
-    def add_convert(self, media: str, srcs: Sequence[int], out: int, *, batch: bool, storage: spdl.io.lib._spdl_core.CPUStorage | None = None, per_frame_metadata: bool = False) -> None: ...
+    def add_convert(self, media: str, srcs: Sequence[int], out: int, *, batch: bool, storage: spdl.io.lib._spdl_core.CPUStorage | None = None, dest: int | None = None, per_frame_metadata: bool = False) -> None: ...
 
     def add_external(self, op: object, srcs: Sequence[int], out: int) -> None: ...
 
@@ -805,6 +805,11 @@ def _decode_selected_frames(packets: spdl.io.lib._spdl_core.VideoPackets, frame_
 def _memoryview_storage(view: memoryview) -> spdl.io.lib._spdl_core.CPUStorage:
     """
     A storage on the memory of a writable, C-contiguous ``memoryview``. It does not own the memory, and keeps the ``memoryview`` exported while it exists.
+    """
+
+def _buffer_range(obj: object) -> tuple[int, int] | None:
+    """
+    The address and the size of the memory of a contiguous buffer, or ``None`` if ``obj`` is not one.
     """
 
 @overload
