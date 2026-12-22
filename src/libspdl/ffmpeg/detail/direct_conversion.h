@@ -35,11 +35,14 @@ bool is_rgb24_conversion(const std::string& filter_desc);
 
 // Whether `convert_to_rgb24` converts `frame`: a decoded YUV frame that
 // `DirectConverter` converts directly (the same pixel formats, color
-// matrices, ranges and sizes).
+// matrices, ranges and sizes), or a frame of the PNG decoder's RGBA, PAL8 or
+// gray (8-bit, with alpha, or 16-bit big-endian; not limited range) formats,
+// which `swscale` converts without interpolation or dithering.
 bool can_convert_to_rgb24(const AVFrame* frame);
 
 // Convert `frame` to RGB24 with `yuv_to_rgb`, as `DirectConverter` converts
-// it, into `dst` (rows `linesize` bytes apart).
+// it, or for the PNG decoder's formats, as `swscale` converts it, into `dst`
+// (rows `linesize` bytes apart).
 // Throws if `can_convert_to_rgb24` is false.
 void convert_to_rgb24(const AVFrame* frame, uint8_t* dst, ptrdiff_t linesize);
 

@@ -235,11 +235,106 @@ void convert(
 }
 } // namespace
 
+namespace {
+// Converts one row of `width` pixels to RGB24. `palette` is the palette of
+// `PAL8` frames.
+using RowConverter = void (*)(
+    const uint8_t* src,
+    const uint8_t* palette,
+    int width,
+    uint8_t* dst);
+
+void rgba_to_rgb24(
+    const uint8_t* src,
+    const uint8_t*,
+    int width,
+    uint8_t* dst) {
+  for (int x = 0; x < width; ++x, src += 4, dst += 3) {
+    dst[0] = src[0];
+    dst[1] = src[1];
+    dst[2] = src[2];
+  }
+}
+
+// The palette entries are native-endian ARGB.
+void pal8_to_rgb24(
+    const uint8_t* src,
+    const uint8_t* palette,
+    int width,
+    uint8_t* dst) {
+  const auto* entries = reinterpret_cast<const uint32_t*>(palette);
+  for (int x = 0; x < width; ++x, dst += 3) {
+    const uint32_t p = entries[src[x]];
+    dst[0] = static_cast<uint8_t>(p >> 16);
+    dst[1] = static_cast<uint8_t>(p >> 8);
+    dst[2] = static_cast<uint8_t>(p);
+  }
+}
+
+template <int Step>
+void gray8_to_rgb24(
+    const uint8_t* src,
+    const uint8_t*,
+    int width,
+    uint8_t* dst) {
+  for (int x = 0; x < width; ++x, src += Step, dst += 3) {
+    dst[0] = dst[1] = dst[2] = src[0];
+  }
+}
+
+void gray16be_to_rgb24(
+    const uint8_t* src,
+    const uint8_t*,
+    int width,
+    uint8_t* dst) {
+  for (int x = 0; x < width; ++x, src += 2, dst += 3) {
+    const int v = (src[0] << 8) | src[1];
+    dst[0] = dst[1] = dst[2] =
+        static_cast<uint8_t>((std::min)((v + 128) >> 8, 255));
+  }
+}
+
+// The row converter of the packed RGB and gray formats of the PNG decoder,
+// which give the same output as the filter graph's `swscale`: it drops the
+// alpha (of the pixels and of the palette), and replicates full-range gray.
+// It rounds 16-bit gray to 8 bits. Limited-range gray, which `swscale`
+// expands, takes the filter graph.
+// NOLINTNEXTLINE(facebook-hte-NullableReturn): libspdl is built without folly
+RowConverter get_row_converter(const AVFrame* frame) {
+  const bool full_range = frame->color_range != AVCOL_RANGE_MPEG;
+  switch (static_cast<AVPixelFormat>(frame->format)) {
+    case AV_PIX_FMT_RGBA:
+      return rgba_to_rgb24;
+    case AV_PIX_FMT_PAL8:
+      return pal8_to_rgb24;
+    case AV_PIX_FMT_GRAY8:
+      return full_range ? gray8_to_rgb24<1> : nullptr;
+    case AV_PIX_FMT_YA8:
+      return full_range ? gray8_to_rgb24<2> : nullptr;
+    case AV_PIX_FMT_GRAY16BE:
+      return full_range ? gray16be_to_rgb24 : nullptr;
+    default:
+      return nullptr;
+  }
+}
+} // namespace
+
 bool can_convert_to_rgb24(const AVFrame* frame) {
-  return make_kernel(frame, is_10bit_conversion_enabled()).has_value();
+  return get_row_converter(frame) ||
+      make_kernel(frame, is_10bit_conversion_enabled()).has_value();
 }
 
 void convert_to_rgb24(const AVFrame* frame, uint8_t* dst, ptrdiff_t linesize) {
+  if (const auto convert_row = get_row_converter(frame)) {
+    for (int y = 0; y < frame->height; ++y) {
+      convert_row(
+          frame->data[0] + ptrdiff_t{y} * frame->linesize[0],
+          frame->data[1],
+          frame->width,
+          dst + y * linesize);
+    }
+    return;
+  }
   const auto kernel = make_kernel(frame, is_10bit_conversion_enabled());
   if (!kernel) {
     SPDL_FAIL_INTERNAL("The frame cannot be converted to RGB24 directly.");
