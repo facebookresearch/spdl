@@ -12,7 +12,6 @@
 # Use spdl/io/lib/stubgen.py to generate stubs.
 
 
-from typing import Any
 
 
 class WAVHeader:
@@ -50,24 +49,7 @@ class WAVHeader:
     def data_size(self) -> int:
         """Size of audio data in bytes"""
 
-class WAVArray:
-    """
-    Audio samples that :py:func:`load_wav` returns.
-
-    The samples are exposed through the buffer protocol and the array
-    interface protocol.
-    """
-
-    def __buffer__(self, flags, /):
-        """
-        Return a buffer object that exposes the underlying memory of the object.
-        """
-
-    @property
-    def __array_interface__(self) -> dict[str, Any]:
-        """See https://numpy.org/doc/stable/reference/arrays.interface.html."""
-
-def load_wav(data: object, time_offset_seconds: float | None = None, duration_seconds: float | None = None, sample_fmt: str | None = None, storage: memoryview | None = None) -> WAVArray:
+def load_wav(data: memoryview, *, time_offset_seconds: float | None = None, duration_seconds: float | None = None, sample_fmt: str | None = None, storage: memoryview | None = None) -> dict:
     """
     Extract audio samples from WAV data.
 
@@ -82,9 +64,14 @@ def load_wav(data: object, time_offset_seconds: float | None = None, duration_se
             float32 samples to, from its first byte. Needs sample_fmt.
 
     Returns:
-        WAVArray: The samples, with shape (num_samples, num_channels), or
-            (num_channels, num_samples) for "fltp". Without sample_fmt,
-            it is a view of the input, and it keeps the input exported.
+        dict: Dictionary compliant with Array Interface Protocol containing:
+            - version: Protocol version (3)
+            - shape: Tuple of (num_samples, num_channels), or
+              (num_channels, num_samples) for "fltp"
+            - typestr: Data type string
+            - data: Tuple of (data_pointer, read_only_flag)
+            - owner: Object owning the data buffer: the input for a view,
+              or storage, or a new bytearray for float32 samples
 
     Raises:
         WAVParseError: If the WAV data is invalid or time range is out of bounds

@@ -12,7 +12,7 @@ __all__ = [
     "parse_wav",
 ]
 
-from typing import TYPE_CHECKING, TypeAlias
+from typing import Any, TYPE_CHECKING, TypeAlias
 
 # Importing `spdl.io.lib` instead of `spdl.io.lilb._archive`
 # so as to delay the import of C++ extension module
@@ -29,6 +29,42 @@ _Buffer: TypeAlias = bytes | bytearray | memoryview
 
 def __dir__() -> list[str]:
     return __all__
+
+
+class _WAVArrayInterface(ArrayInterface):
+    """Wrapper class that exposes WAV data through the Array Interface Protocol.
+
+    This class holds the array interface dictionary returned by the C++ binding
+    and exposes it through the __array_interface__ property, making it compatible
+    with NumPy and other libraries that support the array interface protocol.
+    """
+
+    def __init__(self, array_interface_dict: dict[str, Any]) -> None:
+        """Initialize with an array interface dictionary.
+
+        Args:
+            array_interface_dict: Dictionary containing array interface metadata
+                from the C++ binding, including version, shape, typestr, data, and owner.
+        """
+        self._array_interface = array_interface_dict
+        # The C++ dictionary exposes its owner for introspection. Keep a
+        # separate export so releasing that public memoryview cannot allow a
+        # mutable source to resize while this object still exposes its pointer.
+        self._owner = memoryview(array_interface_dict["owner"])
+
+    @property
+    def __array_interface__(self) -> dict[str, Any]:
+        """Return the array interface dictionary for NumPy compatibility.
+
+        Returns:
+            Dictionary containing array interface metadata:
+                - version: Protocol version (3)
+                - shape: Tuple of array dimensions
+                - typestr: Data type string
+                - data: Tuple of (data_pointer, read_only_flag)
+                - owner: Object owning the data buffer
+        """
+        return self._array_interface
 
 
 def load_wav(
@@ -115,11 +151,15 @@ def load_wav(
           A benchmark script that compares the performance of ``load_wav`` function with
           :py:func:`load_audio` and ``libsoundfile``.
     """
-    if storage is not None:
-        storage = _get_memoryview(storage)
-    return _libspdl._wav.load_wav(
-        data, time_offset_seconds, duration_seconds, sample_fmt, storage
+    mv = memoryview(data)
+    array_interface_dict = _libspdl._wav.load_wav(
+        mv,
+        time_offset_seconds=time_offset_seconds,
+        duration_seconds=duration_seconds,
+        sample_fmt=sample_fmt,
+        storage=_get_memoryview(storage),
     )
+    return _WAVArrayInterface(array_interface_dict)
 
 
 def _get_memoryview(
