@@ -833,6 +833,7 @@ def _decode_packets_to_buffer(
     packets: "AudioPackets | VideoPackets | ImagePackets",
     decode_config: "DecodeConfig | None",
     filter_desc: str | None,
+    storage: "CPUStorage | None" = None,
 ) -> "CPUBuffer":
     """``convert_frames(decode_packets(packets, ...))`` for audio, video and
     images, copying each frame into the buffer as it is decoded instead of
@@ -846,6 +847,7 @@ def _decode_packets_to_buffer(
         packets,  # pyre-ignore[6]
         decode_config=decode_config,
         filter_desc=filter_desc,
+        storage=storage,
     )
 
 
@@ -1235,6 +1237,15 @@ def _resolve_storage(storage: "CPUStorage | memoryview | None") -> "CPUStorage |
             f"Found: shape={storage.shape}, strides={storage.strides}."
         )
     return _libspdl._memoryview_storage(storage)
+
+
+def _check_storage_size(storage: "CPUStorage | None", needed: int) -> None:
+    """Raise the error of a too small storage, before decoding."""
+    if storage is not None and storage.size < needed:
+        raise ValueError(
+            f"storage is too small: the output needs {needed} bytes, "
+            f"but storage has {storage.size} bytes"
+        )
 
 
 def convert_frames(

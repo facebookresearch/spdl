@@ -302,6 +302,14 @@ class CPUStorage:
     See the factory function :py:func:`~spdl.io.cpu_storage`.
     """
 
+    @property
+    def size(self) -> int:
+        """
+        The size of the storage in bytes.
+
+        .. versionadded:: 0.10.0
+        """
+
 def cpu_storage(size: int) -> CPUStorage: ...
 
 class AudioCodec:
