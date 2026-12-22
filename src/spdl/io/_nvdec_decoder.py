@@ -87,6 +87,18 @@ class NvDecDecoder:
        - The decoder keeps the underlying decoders of recently used codecs and
          reconfigures them for new resolutions, instead of re-creating them.
 
+    .. versionchanged:: 0.10.0
+
+       - ``NvDecDecoder`` is a Python class with the same methods. It decodes
+         on the decoders of the GPU that :py:func:`cuda_decoders` uses.
+       - A stream that the GPU cannot decode raises
+         :py:class:`NvDecUnsupportedStreamError`, a subclass of
+         ``RuntimeError``.
+       - :py:meth:`streaming_decode_packets` can yield a batch one call
+         earlier or later. The sequence of batches does not change.
+       - The frames of decode-only packets (for example, at the start of an
+         MP4 file cut with stream copy) are not output.
+
     .. seealso::
 
        - :py:func:`decode_packets_nvdec`: Decode video packets using NVDEC
@@ -153,6 +165,8 @@ class NvDecDecoder:
                 drops the last column or row; ``"error"`` raises
                 ``RuntimeError``. Before this option, odd sizes were output
                 with a corrupted last row and column.
+
+                .. versionadded:: 0.10.0
         """
         options: dict[str, Any] = {
             "crop_left": crop_left,

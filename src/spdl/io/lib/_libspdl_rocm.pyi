@@ -25,6 +25,8 @@ class ROCmConfig:
     Specify the AMD GPU, the stream and memory management.
 
     See the factory function :py:func:`~spdl.io.rocm_config`.
+
+    .. versionadded:: 0.10.0
     """
 
     @property
@@ -85,6 +87,8 @@ class ROCmBuffer:
 class RocDecUnsupportedStreamError(RuntimeError):
     """
     Raised for a stream the AMD GPU's video decoder cannot decode, such as 4:2:2 or 4:4:4 chroma, 12-bit, 10-bit H.264, H.264 above 4096 pixels, MPEG-2, MPEG-4 Part 2 or VC-1. Decode such clips on the CPU.
+
+    .. versionadded:: 0.10.0
     """
 
 def init(va_search_dirs: Sequence[str] = [], rocdecode_search_dirs: Sequence[str] = []) -> None: ...

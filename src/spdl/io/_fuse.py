@@ -2128,6 +2128,8 @@ def fuse(
             Here ``src`` is always an input of the program, and each
             ``filter_desc`` value gets its own cached program.
 
+            .. versionadded:: 0.10.0
+
     Returns:
         A function with the same signature as ``fn``.
         (If ``fn`` is omitted, a decorator.)

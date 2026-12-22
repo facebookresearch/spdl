@@ -23,6 +23,12 @@ def built_with_cuda() -> bool:
 
     Returns:
         True if SPDL is compiled with CUDA support.
+
+    .. versionchanged:: 0.10.0
+       The result comes from the build options. The function does not load
+       the CUDA extension. Before, it loaded the CUDA extension, and returned
+       ``False`` when the extension or the libraries that it links did not
+       load.
     """
     from spdl.io.lib import _spdl_core
 
@@ -36,6 +42,12 @@ def built_with_nvcodec() -> bool:
 
     Returns:
         True if SPDL is compiled with NVCODEC support.
+
+    .. versionchanged:: 0.10.0
+       The result comes from the build options. The function does not load
+       the CUDA extension. Before, it loaded the CUDA extension, and returned
+       ``False`` when the extension or the libraries that it links did not
+       load.
     """
     from spdl.io.lib import _spdl_core
 
@@ -49,6 +61,12 @@ def built_with_nvjpeg() -> bool:
 
     Returns:
         True if SPDL is compiled with NVJPEG support.
+
+    .. versionchanged:: 0.10.0
+       The result comes from the build options. The function does not load
+       the CUDA extension. Before, it loaded the CUDA extension, and returned
+       ``False`` when the extension or the libraries that it links did not
+       load.
     """
     from spdl.io.lib import _spdl_core
 

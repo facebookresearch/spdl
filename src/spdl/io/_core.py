@@ -929,13 +929,19 @@ def decode_packets_nvdec(
             ``RuntimeError``. Before this option, odd sizes were output with
             a corrupted last row and column.
 
+            .. versionadded:: 0.10.0
+
         color_matrix (str): *Optional:* The matrix of the RGB/BGR conversion:
             ``"auto"`` (default), ``"bt601"``, ``"bt709"`` or ``"bt2020"``.
             See :py:meth:`CudaDecoders.decode`.
 
+            .. versionadded:: 0.10.0
+
         color_range (str): *Optional:* The range of the YUV samples:
             ``"auto"`` (default), ``"limited"`` or ``"full"``.
             See :py:meth:`CudaDecoders.decode`.
+
+            .. versionadded:: 0.10.0
 
     Returns:
         A CUDABuffer object with shape [num_frames, 3, height, width].
@@ -1152,6 +1158,8 @@ def nvdec_decoder(
 
         odd_size (str): *Optional:* What to do when the size after cropping,
             without resizing, is odd. See :py:meth:`NvDecDecoder.init_decoder`.
+
+            .. versionadded:: 0.10.0
 
     .. versionchanged:: 0.2.0
 
@@ -1497,22 +1505,33 @@ def nv12_to_rgb(
         device_config: Specifies the target CUDA device, and stream to use.
         color_matrix: ``"bt601"``, ``"bt709"`` (``None``, the default) or
             ``"bt2020"`` (non-constant luminance).
+
+            .. versionadded:: 0.10.0
+
         color_range: ``"limited"`` (``None``, the default; 16-235) or
             ``"full"`` (0-255).
+
+            .. versionadded:: 0.10.0
+
         coeff: *Deprecated:* use ``color_matrix``. The H.273 code of the
             matrix: ``1``, ``2`` and ``3`` (BT.709, as before), ``5`` and
             ``6`` (BT.601), ``9`` and ``10`` (BT.2020), with limited range.
             Other values, or giving ``color_matrix`` or ``color_range`` too,
             raise ``ValueError``. Warns with ``DeprecationWarning``.
+
+            .. deprecated:: 0.10.0
+               Use ``color_matrix`` and ``color_range`` instead.
+
         sync: If True, the function waits for the completion after launching the kernel.
 
     Returns:
         A CUDA buffer object with the shape ``(num_frames, 3, height, width)``.
 
     .. versionchanged:: 0.10.0
-       Added ``color_matrix`` and ``color_range``, and deprecated ``coeff``.
        The chroma of the conversion was scaled slightly too much, so the
-       output of saturated colors changes slightly.
+       output of saturated colors changes slightly. ``coeff`` values other
+       than ``1``, ``2``, ``3``, ``5``, ``6``, ``9`` and ``10`` raise
+       ``ValueError``.
     """
     return _nv12_convert(
         buffers, device_config, False, coeff, color_matrix, color_range, sync
@@ -1528,7 +1547,19 @@ def nv12_to_bgr(
     coeff: int | None = None,
     sync: bool = False,
 ) -> "CUDABuffer":
-    """Same as :py:func:`nv12_to_rgb`, but the order of the color channel is BGR."""
+    """Same as :py:func:`nv12_to_rgb`, but the order of the color channel is BGR.
+
+    .. versionadded:: 0.10.0
+       The ``color_matrix`` and ``color_range`` arguments.
+
+    .. deprecated:: 0.10.0
+       The ``coeff`` argument. Use ``color_matrix`` and ``color_range``
+       instead.
+
+    .. versionchanged:: 0.10.0
+       The output changes in the same way as the output of
+       :py:func:`nv12_to_rgb`.
+    """
     return _nv12_convert(
         buffers, device_config, True, coeff, color_matrix, color_range, sync
     )
