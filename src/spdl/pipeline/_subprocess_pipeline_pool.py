@@ -42,10 +42,13 @@ break across the process boundary.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import os
 import queue as _queue
+import struct
 import threading
+import time
 import traceback
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
@@ -53,6 +56,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from functools import partial
 from importlib import import_module
+from multiprocessing.connection import Connection
 from multiprocessing.reduction import ForkingPickler
 from typing import Any, cast, Protocol
 
@@ -126,6 +130,23 @@ _MAX_CONCURRENT_STOPS: int = 32
 # force-killed, so try a little harder than a non-blocking put to deliver the
 # marker, while still capping teardown.
 _INTERPRETER_SHUTDOWN_PUT_TIMEOUT: float = 1.0
+
+# How long a shutdown read of a worker queue waits for more bytes before it checks whether to
+# stop, and how much it reads at once.
+_DISCARD_POLL_INTERVAL: float = 0.05
+_DISCARD_READ_SIZE: int = 1 << 20
+
+# How long the shutdown marker waits for the messages queued ahead of it to be discarded.
+_INPUT_DISCARD_TIMEOUT: float = 1.0
+
+# How long a stopping read waits for the rest of a message it has started. A writer that sends
+# nothing for this long has died partway through the message.
+_DISCARD_STALL_TIMEOUT: float = 1.0
+
+# The frame header ``multiprocessing.connection.Connection`` writes before each message: a
+# signed size, or -1 followed by an unsigned 64-bit size for a message over 2 GiB.
+_FRAME_SIZE = struct.Struct("!i")
+_LONG_FRAME_SIZE = struct.Struct("!Q")
 
 # Keep queue-feeder diagnostics bounded: exception text is user-controlled and
 # this error must itself remain cheap to pickle and relay through a bounded queue.
@@ -904,6 +925,10 @@ class _PoolBackend:
             else:
                 yield worker, None
 
+    def discard_output(self, q: Any) -> contextlib.AbstractContextManager[None]:
+        """Drop the results workers write to ``q`` while they are being stopped."""
+        return contextlib.nullcontext()
+
     def try_put_shutdown(self, q: Any) -> None:
         """Best-effort put of a ``_POOL_SHUTDOWN`` marker onto ``q``.
 
@@ -915,6 +940,140 @@ class _PoolBackend:
     def close_queue(self, q: Any) -> None:
         """Release this process's handle to ``q`` (a no-op where not applicable)."""
         raise NotImplementedError
+
+
+class _QueueDiscard:
+    """Reads and drops whole messages from a ``multiprocessing.Queue`` at shutdown.
+
+    It reads the queue's pipe as raw bytes and follows the message frames in them, rather
+    than calling ``get``. That way the owner never unpickles worker results, and a read
+    never blocks on a message whose writer was terminated before it finished writing.
+    Each message dropped frees one place in the queue, as ``get`` does, so a worker
+    blocked putting onto the full queue goes on.
+    """
+
+    def __init__(self, q: Any, reader: Connection) -> None:
+        self._q = q
+        self._reader = reader
+        self._header = bytearray()
+        self._remaining = 0
+
+    @classmethod
+    def of(cls, q: Any) -> _QueueDiscard | None:
+        """Return a discard for ``q``, or ``None`` when ``q`` is not a pipe-based queue."""
+        reader = getattr(q, "_reader", None)
+        if not isinstance(reader, Connection) or not all(
+            hasattr(q, name) for name in ("_rlock", "_sem")
+        ):
+            return None
+        return cls(q, reader)
+
+    @property
+    def at_message_boundary(self) -> bool:
+        return not self._header and not self._remaining
+
+    def run(
+        self, should_stop: Callable[[], bool], lock_timeout: float, until_idle: bool
+    ) -> bool:
+        """Drop messages until ``should_stop()``, or with ``until_idle`` until none arrive.
+
+        It stops only between messages and never reads past the message it is in, so
+        the queue stays usable by its other readers. The one exception is a message
+        whose writer sends nothing more for ``_DISCARD_STALL_TIMEOUT`` once stopping is
+        requested: that writer died partway through it, so no reader can parse the
+        queue any more. Returns whether reading ended at a message boundary. Returns
+        ``False`` at once if the read lock stays held for ``lock_timeout``.
+        """
+        if not self._q._rlock.acquire(timeout=lock_timeout):
+            return False
+        try:
+            stalled_since: float | None = None
+            while not (self.at_message_boundary and should_stop()):
+                if not self._reader.poll(_DISCARD_POLL_INTERVAL):
+                    if self.at_message_boundary:
+                        if until_idle:
+                            break
+                        continue
+                    now = time.monotonic()
+                    if stalled_since is None:
+                        stalled_since = now
+                    if should_stop() and now - stalled_since >= _DISCARD_STALL_TIMEOUT:
+                        break
+                    continue
+                stalled_since = None
+                data = os.read(self._reader.fileno(), self._next_read_size())
+                if not data:
+                    break
+                self._skip(memoryview(data))
+        except (EOFError, OSError, ValueError):
+            return False
+        finally:
+            self._q._rlock.release()
+        return self.at_message_boundary
+
+    def _next_read_size(self) -> int:
+        """The bytes left in the current header or payload, so a read ends on a boundary."""
+        if self._remaining:
+            return min(self._remaining, _DISCARD_READ_SIZE)
+        header = self._header
+        needed = _FRAME_SIZE.size
+        if len(header) >= needed and _FRAME_SIZE.unpack_from(header)[0] == -1:
+            needed += _LONG_FRAME_SIZE.size
+        return needed - len(header)
+
+    def _skip(self, data: memoryview) -> None:
+        while data:
+            if self._remaining:
+                n = min(self._remaining, len(data))
+                self._remaining -= n
+                data = data[n:]
+                continue
+            header = self._header
+            take = self._next_read_size()
+            header += data[:take]
+            data = data[take:]
+            if self._next_read_size():
+                continue
+            (size,) = _FRAME_SIZE.unpack_from(header)
+            if size == -1:
+                (size,) = _LONG_FRAME_SIZE.unpack_from(header, _FRAME_SIZE.size)
+            header.clear()
+            self._remaining = size
+            try:
+                self._q._sem.release()
+            except ValueError:
+                pass
+
+
+@contextlib.contextmanager
+def _discarding(q: Any) -> Iterator[None]:
+    """Drop every message written to ``q`` while the ``with`` block runs."""
+    discard = _QueueDiscard.of(q)
+    if discard is None:
+        yield
+        return
+    stop = threading.Event()
+
+    def run() -> None:
+        while not stop.is_set():
+            discard.run(stop.is_set, _DISCARD_POLL_INTERVAL, until_idle=False)
+            # Returned before ``stop``: the lock was held, or the pipe closed or failed.
+            stop.wait(_DISCARD_POLL_INTERVAL)
+
+    thread = threading.Thread(
+        target=run, name="spdl_region_output_discard", daemon=True
+    )
+    try:
+        thread.start()
+    except RuntimeError:
+        # Interpreter exit: no thread can start, so the workers are stopped as before.
+        yield
+        return
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join()
 
 
 class _ProcessWorker(_Worker):
@@ -1062,10 +1221,35 @@ class _ProcessBackend(_PoolBackend):
             lock.release()
         try:
             q.put_nowait((_POOL_SHUTDOWN, None))
-        except Exception:
-            # Expected when the queue is saturated (``queue.Full``) or otherwise unavailable;
-            # the worker that misses the marker is reaped by ``stop`` regardless.
+            return
+        except _queue.Full:
             pass
+        except Exception:
+            # The queue is otherwise unavailable; the worker that misses the marker is
+            # reaped by ``stop`` regardless.
+            return
+        # The input the worker has not read yet will never be needed. Drop it so the marker
+        # fits and the worker reads it next, instead of being terminated after its join.
+        discard = _QueueDiscard.of(q)
+        if discard is None:
+            return
+        deadline = time.monotonic() + _INPUT_DISCARD_TIMEOUT
+        if not discard.run(
+            lambda: time.monotonic() >= deadline,
+            _INPUT_DISCARD_TIMEOUT,
+            until_idle=True,
+        ):
+            return
+        try:
+            q.put_nowait((_POOL_SHUTDOWN, None))
+        except Exception:
+            pass
+
+    def discard_output(self, q: Any) -> contextlib.AbstractContextManager[None]:
+        # A worker blocked putting a result onto the full output queue never reads its
+        # shutdown marker. Dropping the results lets it finish the items it already
+        # holds, read the marker and exit.
+        return _discarding(q)
 
     def close_queue(self, q: Any) -> None:
         # Workers are already reaped, so items still buffered in this process's feeder threads
@@ -1383,7 +1567,11 @@ class _SubprocessPipelinePool:
             _retain_pool_cleanup(self)
             self._closed = True
             errors = self._broadcast_shutdown() if self._workers else []
-            errors.extend(self._reap())
+            if self._workers and self._out_q is not None:
+                with self._backend.discard_output(self._out_q):
+                    errors.extend(self._reap())
+            else:
+                errors.extend(self._reap())
             if not self._workers:
                 errors.extend(self._close_queues())
             if errors:
