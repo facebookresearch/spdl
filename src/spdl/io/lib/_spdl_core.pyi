@@ -12,7 +12,7 @@
 # Use spdl/io/lib/stubgen.py to generate stubs.
 
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import overload
 
 
@@ -25,7 +25,8 @@ class FramesMetadata:
     copy of the raw values only; the Python values of its attributes are built on
     first access, and later accesses return the same objects, so do not modify
     them (copy them first, e.g. ``list(meta.pts)``). More fields may be added in
-    later versions; a field that the producer does not know is empty.
+    later versions; a field that the producer does not know is empty. It can be
+    pickled and copied.
 
     .. versionadded:: 0.10.0
     """
@@ -53,6 +54,10 @@ class FramesMetadata:
         """
 
     def __bool__(self) -> bool: ...
+
+    def __getstate__(self) -> tuple[list[int], tuple[int, int], list[tuple[str, str]]]: ...
+
+    def __setstate__(self, arg: tuple[Sequence[int], tuple[int, int], Sequence[tuple[str, str]]], /) -> None: ...
 
     def __repr__(self) -> str: ...
 

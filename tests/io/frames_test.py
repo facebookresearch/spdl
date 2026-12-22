@@ -5,7 +5,9 @@
 # LICENSE file in the root directory of this source tree.
 
 
+import copy
 import math
+import pickle
 import unittest
 import warnings
 from collections.abc import Callable
@@ -204,6 +206,31 @@ class TestFramesMetadata(unittest.TestCase):
             warnings.simplefilter("error", DeprecationWarning)
             self.assertEqual(meta, meta)
             self.assertTrue(meta)
+
+    def test_pickle(self) -> None:
+        """`FramesMetadata` can be pickled and copied, like the former `dict`."""
+        sample = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc -frames:v 1 sample.png"
+        )
+        meta = spdl.io.decode_packets(
+            spdl.io.demux_image(sample.path),
+            filter_desc="metadata=mode=add:key=spdl:value=1",
+        ).metadata
+        # The attributes built on first access are not part of the state.
+        self.assertEqual(meta.tags, {"spdl": "1"})
+        for name, clone in [
+            ("pickle", lambda: pickle.loads(pickle.dumps(meta))),
+            ("copy", lambda: copy.copy(meta)),
+            ("deepcopy", lambda: copy.deepcopy(meta)),
+        ]:
+            with self.subTest(name):
+                restored = clone()
+                self.assertIsInstance(restored, spdl.io.FramesMetadata)
+                self.assertIsNot(restored, meta)
+                self.assertEqual(restored, meta)
+                self.assertEqual(restored.pts, meta.pts)
+                self.assertEqual(restored.time_base, meta.time_base)
+                self.assertEqual(restored.tags, {"spdl": "1"})
 
 
 class TestDeprecatedTimingAccessors(unittest.TestCase):
