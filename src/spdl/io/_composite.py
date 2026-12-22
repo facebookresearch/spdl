@@ -510,7 +510,9 @@ def load_image_batch(
        the images that fail to decode can be skipped.
 
        A ``storage`` that is too small raises ``ValueError`` (was
-       ``RuntimeError``).
+       ``RuntimeError``). When the arguments give the size of the buffer,
+       the size of ``storage`` is checked before decoding (see
+       ``storage``). Before, it was checked after decoding all the images.
 
        ``storage`` also takes a writable ``memoryview``.
 
@@ -551,11 +553,24 @@ def load_image_batch(
             other bytes of the storage do not change. A storage that is
             smaller than the buffer raises ``ValueError``.
 
+            The size is checked before decoding when the arguments give the
+            size of the buffer: the default ``filter_desc``, ``width`` and
+            ``height``, and one of these ``pix_fmt`` values: ``"rgb24"``,
+            ``"rgba"``, ``"gray"``, ``"gray16le"``, ``"gray16be"``,
+            ``"yuv444p"``, ``"yuv420p"``, ``"nv12"`` or ``"yuv422p"``. The
+            buffer then needs ``len(srcs) * width * height * B`` bytes,
+            where ``B`` is the number of bytes per pixel of ``pix_fmt``.
+            Otherwise, the size is checked after decoding.
+
         strict:
             *Optional:* If True, raise an error if any of the images failed to load.
 
     Returns:
         A buffer object.
+
+    Raises:
+        ValueError: ``srcs`` is empty, or ``storage`` is smaller than the
+            buffer.
 
     .. admonition: Example
 
@@ -1125,14 +1140,25 @@ def sample_decode_video(
 
     Raises:
         ValueError: Neither ``sampling_config`` nor ``indices`` is given, or
-            both are; or the selection is invalid (an empty or decreasing
-            list, a non-finite time, a timeline with no frame or too short for
-            a clip).
+            both are; or the selection is invalid (an empty list, a
+            non-finite time, a timeline with no frame or too short for a
+            clip).
         IndexError: An index is beyond the timeline, or a time is outside of
             it.
 
     .. versionchanged:: 0.10.0
-       An index can repeat.
+       Indices can be in any order and can repeat, and the frames are output
+       in the order of the selection. Before, the indices had to be unique
+       and in ascending order.
+
+       Only the selected frames go through ``filter_desc``. Before, the
+       filter received all the decoded frames of each decoding group. Thus,
+       the output of a filter that does not process each frame on its own
+       can change.
+
+       Decode-only packets (for example, at the start of an MP4 file cut
+       with stream copy) do not count as frames. Before, each packet counted
+       as a frame, so in such files an index selected a different frame.
     """
     _core.log_api_usage_once("spdl.io.sample_decode_video")
     if indices is not None:

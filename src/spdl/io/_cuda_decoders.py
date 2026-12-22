@@ -560,9 +560,9 @@ class CudaDecoders:
 
         Raises:
             NvDecUnsupportedStreamError: The GPU does not support the stream.
-            ValueError: The selection is invalid (an empty or decreasing list,
-                a non-finite time, a video too short for a clip), or the
-                options are invalid (see :py:meth:`decode`).
+            ValueError: The selection is invalid (an empty list, a non-finite
+                time, a video too short for a clip), or the options are
+                invalid (see :py:meth:`decode`).
             IndexError: An index is beyond the frames of the time window, or a
                 time is before its first frame, or at or after the end of its
                 last frame.
