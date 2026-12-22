@@ -109,7 +109,11 @@ class CUDABuffer:
         """The device index."""
 
 class NvDecUnsupportedStreamError(RuntimeError):
-    pass
+    """
+    Raised for a stream that the GPU's video decoder (NVDEC) cannot decode: a codec, profile, chroma format, bit depth or size that it does not support. Decode such clips on the CPU.
+
+    .. versionadded:: 0.10.0
+    """
 
 @overload
 def decode_image_nvjpeg(data: memoryview, *, device_config: CUDAConfig, scale_width: int = -1, scale_height: int = -1, pix_fmt: str = 'rgb', sync: bool = True) -> CUDABuffer: ...

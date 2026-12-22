@@ -673,6 +673,13 @@ def streaming_load_video_nvdec(
        The return type was changed from a list of CUDABuffer (single frames) to
        a single CUDABuffer (a batch of frames).
 
+    .. versionchanged:: 0.10.0
+
+       The decoding runs on the decoders of the GPU that
+       :py:func:`cuda_decoders` uses. ``use_cache`` has no effect.
+       ``post_processing_params`` accepts ``odd_size``. The frames of
+       decode-only packets (for example, at the start of an MP4 file cut with
+       stream copy) are not output.
     """
     _core.log_api_usage_once("spdl.io.streaming_load_video_nvdec")
 
@@ -988,12 +995,19 @@ def sample_decode_video(
         packets: The input video packets.
         indices: *Deprecated:* use ``sampling_config``. Indices of the frames
             to decode, as :py:class:`IndexSampling`.
+
+            .. deprecated:: 0.10.0
+               Use ``sampling_config`` instead.
+
         sampling_config: The frames to decode (keyword only):
             :py:class:`AllFrames`, :py:class:`IndexSampling`,
             :py:class:`TimestampSampling`, :py:class:`ClipSampling`, or a
             sequence of frame indices. Each frame is decoded once; a frame
             output several times (a repeated index or time, overlapping
             clips, a tick rate above the frame rate) is a copy.
+
+            .. versionadded:: 0.10.0
+
         decode_config:
             *Optional:* Decode config.
             See :py:func:`~spdl.io.decode_config`.
@@ -1015,8 +1029,7 @@ def sample_decode_video(
             it.
 
     .. versionchanged:: 0.10.0
-       Added ``sampling_config``, and deprecated ``indices``. An index can
-       repeat.
+       An index can repeat.
     """
     _core.log_api_usage_once("spdl.io.sample_decode_video")
     if indices is not None:

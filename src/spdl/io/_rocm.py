@@ -46,7 +46,10 @@ DEFAULT_SIZE_BUCKETS: tuple[tuple[int, int], ...] = (
     (2160, 3840),
 )
 """The default surface sizes ``(width, height)`` of :py:func:`rocm_decoders`:
-both orientations of the common video sizes."""
+both orientations of the common video sizes.
+
+.. versionadded:: 0.10.0
+"""
 
 
 def rocm_config(

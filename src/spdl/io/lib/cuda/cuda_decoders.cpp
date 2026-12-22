@@ -38,6 +38,14 @@
 namespace nb = nanobind;
 
 namespace spdl::cuda {
+namespace {
+constexpr const char* kNvDecUnsupportedStreamErrorDoc =
+    "Raised for a stream that the GPU's video decoder (NVDEC) cannot decode: "
+    "a codec, profile, chroma format, bit depth or size that it does not "
+    "support. Decode such clips on the CPU.\n\n"
+    ".. versionadded:: 0.10.0";
+} // namespace
+
 #ifdef SPDL_USE_NVCODEC
 namespace {
 NvDecOutputFormat to_output_format(const std::string& pix_fmt) {
@@ -95,7 +103,8 @@ CudaDecodeOptions to_options(
 
 void register_cuda_decoders(nb::module_& m) {
   nb::exception<NvDecUnsupportedStreamError>(
-      m, "NvDecUnsupportedStreamError", PyExc_RuntimeError);
+      m, "NvDecUnsupportedStreamError", PyExc_RuntimeError)
+      .doc() = kNvDecUnsupportedStreamErrorDoc;
 
   spdl::async_decoders::bind_future<CUDABuffer>(m, "_CudaFuture", &get_frames);
   spdl::async_decoders::bind_future<
@@ -308,7 +317,8 @@ class NvDecUnsupportedStreamError : public std::runtime_error {
 
 void register_cuda_decoders(nb::module_& m) {
   nb::exception<NvDecUnsupportedStreamError>(
-      m, "NvDecUnsupportedStreamError", PyExc_RuntimeError);
+      m, "NvDecUnsupportedStreamError", PyExc_RuntimeError)
+      .doc() = kNvDecUnsupportedStreamErrorDoc;
 }
 #endif
 } // namespace spdl::cuda

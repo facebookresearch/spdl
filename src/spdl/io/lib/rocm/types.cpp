@@ -23,7 +23,8 @@ void register_types(nb::module_& m) {
       m,
       "ROCmConfig",
       "Specify the AMD GPU, the stream and memory management.\n\n"
-      "See the factory function :py:func:`~spdl.io.rocm_config`.")
+      "See the factory function :py:func:`~spdl.io.rocm_config`.\n\n"
+      ".. versionadded:: 0.10.0")
       .def_prop_ro(
           "device_index",
           [](const ROCmConfig& self) { return self.device_index; })

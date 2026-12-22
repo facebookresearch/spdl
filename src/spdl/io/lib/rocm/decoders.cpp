@@ -72,7 +72,8 @@ void register_decoders(nb::module_& m) {
   unsupported.doc() =
       "Raised for a stream the AMD GPU's video decoder cannot decode, such as "
       "4:2:2 or 4:4:4 chroma, 12-bit, 10-bit H.264, H.264 above 4096 pixels, "
-      "MPEG-2, MPEG-4 Part 2 or VC-1. Decode such clips on the CPU.";
+      "MPEG-2, MPEG-4 Part 2 or VC-1. Decode such clips on the CPU.\n\n"
+      ".. versionadded:: 0.10.0";
 
   spdl::async_decoders::bind_future<ROCmBuffer>(m, "_RocmFuture", &get_frames);
 

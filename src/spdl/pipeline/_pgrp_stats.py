@@ -501,7 +501,7 @@ class ProcessGroupStatsMonitor(BackgroundTask):
         in the process that runs the monitor, rather than where it was
         constructed, so a monitor inherited by a forked child is skipped too.
 
-        .. versionchanged:: 0.9.0
+        .. versionchanged:: 0.10.0
            Processes that are not the process-group leader skip the monitor.
         """
         if multiprocessing.current_process().daemon:
