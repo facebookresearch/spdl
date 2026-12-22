@@ -5,6 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 
+import ctypes
 import io
 import math
 import struct
@@ -15,6 +16,45 @@ import wave
 import numpy as np
 import spdl.io
 from parameterized import parameterized
+
+
+class _PyBuffer(ctypes.Structure):
+    _fields_ = [
+        ("buf", ctypes.c_void_p),
+        ("obj", ctypes.c_void_p),
+        ("len", ctypes.c_ssize_t),
+        ("itemsize", ctypes.c_ssize_t),
+        ("readonly", ctypes.c_int),
+        ("ndim", ctypes.c_int),
+        ("format", ctypes.c_char_p),
+        ("shape", ctypes.POINTER(ctypes.c_ssize_t)),
+        ("strides", ctypes.POINTER(ctypes.c_ssize_t)),
+        ("suboffsets", ctypes.POINTER(ctypes.c_ssize_t)),
+        ("internal", ctypes.c_void_p),
+    ]
+
+
+_PyBUF_WRITABLE = 0x0001
+_PyBUF_FORMAT = 0x0004
+_PyBUF_STRIDES = 0x0010 | 0x0008
+_PyBUF_C_CONTIGUOUS = 0x0020 | _PyBUF_STRIDES
+_PyBUF_F_CONTIGUOUS = 0x0040 | _PyBUF_STRIDES
+_PyBUF_ANY_CONTIGUOUS = 0x0080 | _PyBUF_STRIDES
+
+
+def _export_buffer(obj: object, flags: int) -> None:
+    """Export the buffer of ``obj`` with ``flags`` and release it.
+
+    Raises the error of the export, e.g. ``BufferError``.
+    """
+    pointer = ctypes.POINTER(_PyBuffer)
+    get = ctypes.PYFUNCTYPE(ctypes.c_int, ctypes.py_object, pointer, ctypes.c_int)(
+        ("PyObject_GetBuffer", ctypes.pythonapi)
+    )
+    release = ctypes.PYFUNCTYPE(None, pointer)(("PyBuffer_Release", ctypes.pythonapi))
+    view = _PyBuffer()
+    get(obj, ctypes.byref(view), flags)
+    release(ctypes.byref(view))
 
 
 def create_wav_data(
@@ -224,6 +264,54 @@ class WAVUtilsTest(unittest.TestCase):
 
         samples = spdl.io.to_numpy(wav)
         self.assertEqual(samples.shape, (100, 2))
+
+    @parameterized.expand([(None,), ("fltp",)])
+    def test_buffer_protocol_matches_array_interface(
+        self, sample_fmt: str | None
+    ) -> None:
+        """The buffer export and the array interface expose the same array."""
+        wav_data, _ = create_wav_data(num_samples=100)
+        wav = spdl.io.load_wav(wav_data, sample_fmt=sample_fmt)
+
+        view = memoryview(wav)  # type: ignore[arg-type]
+        interface = wav.__array_interface__
+
+        self.assertEqual(view.shape, interface["shape"])
+        self.assertEqual(np.dtype(view.format), np.dtype(interface["typestr"]))
+        self.assertEqual(view.readonly, interface["data"][1])
+        np.testing.assert_array_equal(
+            np.asarray(view), np.asarray(_ArrayInterfaceOnly(interface))
+        )
+
+    @parameterized.expand(
+        [
+            ("stereo_f_contiguous", 2, _PyBUF_F_CONTIGUOUS, False),
+            ("stereo_c_contiguous", 2, _PyBUF_C_CONTIGUOUS, True),
+            ("stereo_any_contiguous", 2, _PyBUF_ANY_CONTIGUOUS, True),
+            ("mono_f_contiguous", 1, _PyBUF_F_CONTIGUOUS, True),
+            ("read_only_source_writable", 2, _PyBUF_WRITABLE, False),
+            ("format_without_shape", 2, _PyBUF_FORMAT, False),
+        ]
+    )
+    def test_buffer_request_flags(
+        self, name: str, num_channels: int, flags: int, exportable: bool
+    ) -> None:
+        """The buffer export follows the contiguity and writability requests."""
+        wav_data, _ = create_wav_data(num_channels=num_channels, num_samples=100)
+        wav = spdl.io.load_wav(wav_data)
+
+        if exportable:
+            _export_buffer(wav, flags)
+        else:
+            with self.assertRaises(BufferError):
+                _export_buffer(wav, flags)
+
+
+class _ArrayInterfaceOnly:
+    """Expose only the array interface, so NumPy does not use the buffer."""
+
+    def __init__(self, interface: dict[str, object]) -> None:
+        self.__array_interface__ = interface
 
 
 class ParseWAVTest(unittest.TestCase):
