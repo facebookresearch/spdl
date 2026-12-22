@@ -62,6 +62,15 @@ TEST(CodecTest, PropertiesAreReadFromParameters) {
   EXPECT_EQ(codec.get_height(), 360);
 }
 
+TEST(CodecTest, UnknownPixelFormatIsNone) {
+  // The parameters have no pixel format, for example when the stream
+  // information of a truncated image cannot be found.
+  const VideoCodec codec =
+      make_codec(640, Rational{1, 90'000}, Rational{30, 1});
+
+  EXPECT_EQ(codec.get_pix_fmt(), "none");
+}
+
 TEST(CodecTest, DefaultAndMovedFromCodecsCanBeCopiedSafely) {
   VideoCodec empty;
   EXPECT_EQ(detail::get_codecpar(empty), nullptr);

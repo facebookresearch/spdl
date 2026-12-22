@@ -384,6 +384,23 @@ class TestDecodeImage(unittest.TestCase):
         # Image.fromarray(hyp[0]-ref[0]).save("diff.png")
         np.testing.assert_array_equal(hyp, ref, strict=True)
 
+    def test_truncated_header(self) -> None:
+        """An image whose header is cut has the pixel format "none", and
+        loading it fails because no frame is decoded."""
+        for ext in ("jpg", "png"):
+            sample = get_sample(
+                f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size=64x48 "
+                f"-frames:v 1 sample.{ext}"
+            )
+            with open(sample.path, "rb") as f:
+                data = f.read(20)
+            with self.subTest(ext=ext):
+                codec = spdl.io.demux_image(data).codec
+                assert codec is not None
+                self.assertEqual(codec.pix_fmt, "none")
+                with self.assertRaisesRegex(RuntimeError, "No frame"):
+                    spdl.io.load_image(data)
+
 
 ################################################################################
 # Batch decoding

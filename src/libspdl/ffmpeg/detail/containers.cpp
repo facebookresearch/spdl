@@ -149,14 +149,13 @@ Codec<media> ContainerAccess::make_codec(
   } else {
     props.width = codecpar->width;
     props.height = codecpar->height;
-    props.pix_fmt =
+    const char* fmt =
         av_get_pix_fmt_name(static_cast<AVPixelFormat>(codecpar->format));
+    props.pix_fmt = fmt ? fmt : "none";
     props.sample_aspect_ratio = Rational{
         codecpar->sample_aspect_ratio.num, codecpar->sample_aspect_ratio.den};
     // The deprecated YUVJ formats are full range.
-    const bool yuvj =
-        std::string_view{props.pix_fmt ? props.pix_fmt : ""}.starts_with(
-            "yuvj");
+    const bool yuvj = std::string_view{props.pix_fmt}.starts_with("yuvj");
     props.color_tags = {
         .matrix = codecpar->color_space,
         .range = codecpar->color_range == AVCOL_RANGE_UNSPECIFIED && yuvj
