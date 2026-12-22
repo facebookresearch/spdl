@@ -488,15 +488,7 @@ def _image(name: str) -> str:
 
 
 class TestDecodeImageToBuffer(unittest.TestCase):
-    @parameterized.expand(
-        # `convert_frames` does not support the native frames of odd sizes.
-        [
-            (i, f)
-            for i in _IMAGES
-            for f in _IMAGE_FILTERS
-            if not (i == "yuvj420p_odd" and f == "native")
-        ]
-    )
+    @parameterized.expand([(i, f) for i in _IMAGES for f in _IMAGE_FILTERS])
     def test_same_as_convert_frames(self, image: str, filter_name: str) -> None:
         """The buffer of an image, its shape and its metadata equal converting
         the decoded frame: JPEG images that are converted straight into the

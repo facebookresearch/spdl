@@ -1267,11 +1267,19 @@ def convert_frames(
             - ``W``: width
             - ``H``: height
 
+            Frames in ``yuv420p``, ``yuv422p`` or ``nv12`` format (or their
+            ``yuvj`` versions) have one channel. It holds the planes one after
+            another, in rows of width ``W``. Zeros fill the last row.
+
     .. versionchanged:: 0.10.0
        A ``storage`` that is too small raises ``ValueError`` (was
        ``RuntimeError``).
 
        ``storage`` also takes a writable ``memoryview``.
+
+       Frames in ``yuv420p``, ``yuv422p`` or ``nv12`` format (or their
+       ``yuvj`` versions) of an odd width, and 4:2:0 frames of an odd height,
+       are converted. They raised ``RuntimeError``.
     """
     frames_ = _fuse._unwrap_frames(frames)
     if _fuse._is_traced(frames_):

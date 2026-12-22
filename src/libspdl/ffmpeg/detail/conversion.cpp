@@ -229,11 +229,15 @@ FrameLayout get_frame_layout(AVPixelFormat pix_fmt, size_t w, size_t h) {
     case AV_PIX_FMT_YUVJ420P:
     case AV_PIX_FMT_YUV420P:
     case AV_PIX_FMT_NV12:
-      assert(h % 2 == 0 && w % 2 == 0);
-      return {.shape = {1, h + h / 2, w}};
     case AV_PIX_FMT_YUVJ422P:
-    case AV_PIX_FMT_YUV422P:
-      return {.shape = {1, h + h, w}};
+    case AV_PIX_FMT_YUV422P: {
+      // The planes one after another, in rows of the image width. With an odd
+      // chroma width, zeros fill the last row.
+      const int size = av_image_get_buffer_size(
+          pix_fmt, static_cast<int>(w), static_cast<int>(h), 1);
+      CHECK_AVERROR_NUM(size, "Failed to compute the image size.")
+      return {.shape = {1, (static_cast<size_t>(size) + w - 1) / w, w}};
+    }
     default:
       SPDL_FAIL(
           detail::format(
@@ -249,17 +253,18 @@ FrameLayout get_frame_layout(const AVFrame* frame) {
 }
 
 void copy_frame(const AVFrame* f, uint8_t* dst, const FrameLayout& layout) {
-  CHECK_AVERROR(
-      av_image_copy_to_buffer(
-          dst,
-          static_cast<int>(layout.bytes()),
-          f->data,
-          f->linesize,
-          static_cast<AVPixelFormat>(f->format),
-          f->width,
-          f->height,
-          layout.depth),
-      "Failed to copy image data.")
+  const auto size = layout.bytes();
+  const int copied = av_image_copy_to_buffer(
+      dst,
+      static_cast<int>(size),
+      f->data,
+      f->linesize,
+      static_cast<AVPixelFormat>(f->format),
+      f->width,
+      f->height,
+      layout.depth);
+  CHECK_AVERROR_NUM(copied, "Failed to copy image data.")
+  std::memset(dst + copied, 0, size - static_cast<size_t>(copied));
 }
 
 template <MediaType media>
