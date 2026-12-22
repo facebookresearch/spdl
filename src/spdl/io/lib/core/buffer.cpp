@@ -12,6 +12,10 @@
 
 #include "libspdl/core/detail/format.h"
 
+#include <algorithm>
+#include <new>
+#include <vector>
+
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/string.h>
@@ -54,6 +58,111 @@ nb::dict get_array_interface(CPUBuffer& b) {
       std::vector<std::tuple<std::string, std::string>>{{"", typestr}};
   return ret;
 }
+
+// The format of the buffer protocol, or `nullptr` if it has none.
+const char* get_format(const ElemClass elem_class, size_t depth) {
+  switch (elem_class) {
+    case ElemClass::UInt:
+      return depth == 1 ? "B"
+          : depth == 2  ? "H"
+          : depth == 4  ? "I"
+          : depth == 8  ? "Q"
+                        : nullptr;
+    case ElemClass::Int:
+      return depth == 1 ? "b"
+          : depth == 2  ? "h"
+          : depth == 4  ? "i"
+          : depth == 8  ? "q"
+                        : nullptr;
+    case ElemClass::Float:
+      return depth == 2 ? "e" : depth == 4 ? "f" : depth == 8 ? "d" : nullptr;
+    default:
+      return nullptr;
+  }
+}
+
+// Export the memory of a buffer with the buffer protocol. NumPy reads the
+// buffer protocol before the array interface, and it takes less time than
+// reading the array interface dictionary.
+// The buffer is C-contiguous. It is also Fortran-contiguous when it has no
+// element, or when at most one dimension has more than one element.
+bool is_f_contiguous(const std::vector<size_t>& shape) {
+  if (std::find(shape.begin(), shape.end(), size_t{0}) != shape.end()) {
+    return true;
+  }
+  return std::count_if(
+             shape.begin(), shape.end(), [](size_t s) { return s > 1; }) <= 1;
+}
+
+bool buffer_error(const char* message) {
+  PyErr_SetString(PyExc_BufferError, message);
+  return false;
+}
+
+// Whether the buffer can be exported for the flags. If not, it sets
+// `BufferError`.
+bool check_flags(const CPUBuffer& b, int flags) {
+  if ((flags & PyBUF_F_CONTIGUOUS) == PyBUF_F_CONTIGUOUS &&
+      !is_f_contiguous(b.shape)) {
+    return buffer_error("The buffer is not Fortran-contiguous.");
+  }
+  if ((flags & PyBUF_ND) != PyBUF_ND &&
+      (flags & PyBUF_FORMAT) == PyBUF_FORMAT) {
+    return buffer_error("The format cannot be given without the shape.");
+  }
+  if (!get_format(b.elem_class, b.depth)) {
+    return buffer_error("The element type has no format.");
+  }
+  return true;
+}
+
+int get_buffer(PyObject* self, Py_buffer* view, int flags) {
+  view->obj = nullptr;
+  const auto* b = nb::inst_ptr<CPUBuffer>(self);
+  if (!check_flags(*b, flags)) {
+    return -1;
+  }
+  const char* format = get_format(b->elem_class, b->depth);
+  const auto ndim = b->shape.size();
+  // The shape, then the strides.
+  auto* dims = new (std::nothrow) Py_ssize_t[2 * ndim + 1];
+  if (!dims) {
+    PyErr_NoMemory();
+    return -1;
+  }
+  auto stride = static_cast<Py_ssize_t>(b->depth);
+  for (size_t i = ndim; i-- > 0;) {
+    dims[i] = static_cast<Py_ssize_t>(b->shape[i]);
+    dims[ndim + i] = stride;
+    stride *= dims[i];
+  }
+  const bool nd = (flags & PyBUF_ND) == PyBUF_ND;
+  view->buf = b->data();
+  view->obj = self;
+  Py_INCREF(self);
+  view->len = stride;
+  view->readonly = 0;
+  view->itemsize = static_cast<Py_ssize_t>(b->depth);
+  view->format = (flags & PyBUF_FORMAT) == PyBUF_FORMAT
+      ? const_cast<char*>(format)
+      : nullptr;
+  view->ndim = nd ? static_cast<int>(ndim) : 1;
+  view->shape = nd ? dims : nullptr;
+  view->strides =
+      (flags & PyBUF_STRIDES) == PyBUF_STRIDES ? dims + ndim : nullptr;
+  view->suboffsets = nullptr;
+  view->internal = dims;
+  return 0;
+}
+
+void release_buffer(PyObject*, Py_buffer* view) {
+  delete[] static_cast<Py_ssize_t*>(view->internal);
+}
+
+const PyType_Slot buffer_slots[] = {
+    {Py_bf_getbuffer, reinterpret_cast<void*>(get_buffer)},
+    {Py_bf_releasebuffer, reinterpret_cast<void*>(release_buffer)},
+    {0, nullptr}};
 } // namespace
 
 namespace ext {
@@ -61,7 +170,8 @@ void register_buffers(nb::module_& m) {
   nb::class_<CPUBuffer>(
       m,
       "CPUBuffer",
-      "Buffer implements array interface.\n\n"
+      nb::type_slots(buffer_slots),
+      "Buffer implements array interface and buffer protocol.\n\n"
       "To be passed to casting functions like :py:func:`~spdl.io.to_numpy`,\n"
       ":py:func:`~spdl.io.to_torch` and :py:func:`~spdl.io.to_numba`.")
       .def_prop_ro(

@@ -277,7 +277,7 @@ def trace_event_end() -> None: ...
 
 class CPUBuffer:
     """
-    Buffer implements array interface.
+    Buffer implements array interface and buffer protocol.
 
     To be passed to casting functions like :py:func:`~spdl.io.to_numpy`,
     :py:func:`~spdl.io.to_torch` and :py:func:`~spdl.io.to_numba`.
