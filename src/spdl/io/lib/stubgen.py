@@ -68,6 +68,21 @@ def _deprecated_patterns() -> list[ReplacePattern]:
     ]
 
 
+def _buffer_protocol_patterns() -> list[ReplacePattern]:
+    """Patterns that leave the buffer protocol methods out of the stubs.
+
+    The buffer protocol of a native class is a C-level slot. Python 3.12 and
+    newer expose it as `__buffer__` and `__release_buffer__` methods, which
+    stubgen emits only there. Leaving them out keeps the stubs the same on all
+    supported Python versions.
+    """
+    return [
+        ReplacePattern(
+            query=re.compile(r"\.__(release_)?buffer__$"), lines=[], matches=0
+        )
+    ]
+
+
 def _check_deprecated(
     modules: list[ModuleType], patterns: list[ReplacePattern]
 ) -> None:
@@ -204,7 +219,9 @@ def run(output_dir: Path) -> None:
     patterns = _deprecated_patterns()
     for module, output_name in modules:
         stub_content = generate_stub_content(
-            module, patterns, private_functions=output_name == "_libspdl"
+            module,
+            patterns + _buffer_protocol_patterns(),
+            private_functions=output_name == "_libspdl",
         )
         stub_content = re.sub(r"_spdl_ffmpeg\d?", "_libspdl", stub_content)
         # Nanobind emits C++ names for internal/unregistered types with no Python
