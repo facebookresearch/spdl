@@ -213,31 +213,22 @@ nb::dict load_wav_impl(
         "storage needs sample_fmt. Without sample_fmt, the output is a view "
         "of the input, and nothing is written to storage.");
   }
+  // The parse reads only the headers of the chunks, so it holds the GIL. A GIL
+  // hand-off between threads takes more time than the parse. Then the
+  // conversion releases the GIL at most once.
+  const auto w = extract_samples(p, s, time_offset_seconds, duration_seconds);
   if (!layout) {
-    WAVSamples w{};
-    {
-      nb::gil_scoped_release _{};
-      w = extract_samples(p, s, time_offset_seconds, duration_seconds);
-    }
     return view_samples(w, read_only, owner);
   }
-  // The parse is short, so it holds the GIL. Then the conversion releases the
-  // GIL at most once.
-  const auto w = extract_samples(p, s, time_offset_seconds, duration_seconds);
   if (storage.is_valid()) {
     return convert_samples_into(w, *layout, {p, s}, storage);
   }
   return convert_samples(w, *layout);
 }
 
+// The parse is short, so it holds the GIL (see `load_wav_impl`).
 WAVHeader parse_wav_impl(const char* p, size_t s) {
-  WAVHeader header{};
-  {
-    nb::gil_scoped_release _{};
-    std::string_view d{p, s};
-    header = parse_wav_header(d);
-  }
-  return header;
+  return parse_wav_header(std::string_view{p, s});
 }
 
 bool is_read_only(const nb::memoryview& data) {
