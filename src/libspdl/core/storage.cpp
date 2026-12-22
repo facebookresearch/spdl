@@ -145,6 +145,7 @@ CPUStorage::CPUStorage(
   }
   data_ = alloc(size);
 }
+CPUStorage::CPUStorage(void* data, size_t s) noexcept : size(s), data_(data) {}
 CPUStorage::CPUStorage(CPUStorage&& other) noexcept {
   *this = std::move(other);
 }
@@ -160,7 +161,7 @@ CPUStorage& CPUStorage::operator=(CPUStorage&& other) noexcept {
   return *this;
 }
 CPUStorage::~CPUStorage() {
-  if (data_) {
+  if (data_ && deallocator_) {
     TRACE_EVENT(
         "decoding",
         "CPUStorage::~CPUStorage",
