@@ -16,6 +16,7 @@
 #include <nanobind/stl/function.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
@@ -24,6 +25,8 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
+#include <vector>
 
 namespace nb = nanobind;
 
@@ -82,6 +85,12 @@ nb::object deprecated_tags(nb::handle self, const char* member) {
   return tags_map(self);
 }
 
+// The state for pickling: `pts`, `time_base` and `tags`.
+using MetadataState = std::tuple<
+    std::vector<int64_t>,
+    std::tuple<int, int>,
+    std::vector<std::pair<std::string, std::string>>>;
+
 constexpr const char* kDeprecatedDictAccess =
     "Dictionary access to :py:attr:`tags`.\n\n"
     ".. deprecated:: 0.10.0\n\n"
@@ -99,7 +108,8 @@ Read it from the ``metadata`` attribute of frames or of a buffer, e.g.
 copy of the raw values only; the Python values of its attributes are built on
 first access, and later accesses return the same objects, so do not modify
 them (copy them first, e.g. ``list(meta.pts)``). More fields may be added in
-later versions; a field that the producer does not know is empty.
+later versions; a field that the producer does not know is empty. It can be
+pickled and copied.
 
 .. versionadded:: 0.10.0
 )")
@@ -215,6 +225,21 @@ later versions; a field that the producer does not know is empty.
           "compare the tags with a ``dict``.\n\n"
           ".. deprecated:: 0.10.0\n\n"
           "   Comparing with a ``dict``: compare :py:attr:`tags` instead.")
+      .def(
+          "__getstate__",
+          [](const FramesMetadata& self) -> MetadataState {
+            return {
+                self.pts, {self.time_base.num, self.time_base.den}, self.tags};
+          })
+      .def(
+          "__setstate__",
+          [](FramesMetadata& self, const MetadataState& state) {
+            const auto& [pts, time_base, tags] = state;
+            new (&self) FramesMetadata{
+                .pts = pts,
+                .time_base = {std::get<0>(time_base), std::get<1>(time_base)},
+                .tags = tags};
+          })
       .def("__repr__", [](const FramesMetadata& self) {
         return "FramesMetadata(num_frames=" + std::to_string(self.pts.size()) +
             ", time_base=" + std::to_string(self.time_base.num) + "/" +
