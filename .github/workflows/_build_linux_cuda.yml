@@ -373,7 +373,11 @@ jobs:
 
           # Install CUDA
           cuda_dir="/opt/cuda"  # not a good practice outside of one-off testing. don't copy this
-          configure_cuda_toolkit "${cuda_dir}" "${{ inputs.cuda-version }}"
+          # nvJPEG and NPP, so that the nvJPEG extension imports and its stub is
+          # generated.
+          configure_cuda_toolkit "${cuda_dir}" "${{ inputs.cuda-version }}" \
+              --extra-component libnvjpeg \
+              --extra-component libnpp
           cudart_dir="${cuda_dir}/lib"
 
           # Install the HIP runtime (TheRock's rocm-sdk-core), which _spdl_rocm
