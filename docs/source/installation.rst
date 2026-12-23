@@ -43,7 +43,8 @@ Build can be customized through the environment variables;
   integration, i.e. GPU video decoder and direct CUDA memory placement
 - ``SPDL_USE_NVJPEG=1``: Enable GPU JPEG decoding with nvJPEG, and
   ``SPDL_USE_NPPI=1`` to resize the images with NPP. They need the headers of
-  nvJPEG and NPP at build time. On Linux, the libraries are loaded at run time
+  nvJPEG and NPP at build time. They are used by the separate libraries
+  ``libspdl_nvjpeg`` and ``_spdl_nvjpeg``
   (see :ref:`GPU JPEG decoding <installation-nvjpeg>`).
 - ``SPDL_USE_ROCM=1``: Enable the AMD GPU video decoder
   (:py:func:`spdl.io.rocm_video_decoders`). It needs the HIP SDK and rocDecode's
@@ -97,28 +98,18 @@ GPU JPEG decoding (nvJPEG)
 :py:func:`spdl.io.decode_image_nvjpeg`, :py:func:`spdl.io.load_image_batch_nvjpeg`
 and :py:func:`spdl.io.cuda_jpeg_decoders` decode JPEG images on NVIDIA GPUs with
 nvJPEG, and resize them with NPP. The Linux CUDA wheels do not include these
-libraries. SPDL loads them when it decodes the first image, so the other
-functions of SPDL work without them.
+libraries. They are used only by the extension module ``_spdl_nvjpeg``, which
+SPDL imports when it decodes the first image. So the other functions of SPDL
+work without them.
 
 * Install the libraries of the CUDA major version of SPDL:
-  ``pip install nvidia-nvjpeg-cu12 nvidia-npp-cu12`` for CUDA 12, or
-  ``pip install "nvidia-nvjpeg==13.*" "nvidia-npp==13.*"`` for CUDA 13.
-  NPP is necessary only to resize images. The CUDA Toolkit also includes
-  the libraries.
-* SPDL looks for ``libnvjpeg.so.<CUDA major version>`` and
-  ``libnppig.so.<CUDA major version>`` in this order:
-
-  1. ``SPDL_NVJPEG_PATH`` (nvJPEG) and ``SPDL_NPP_PATH`` (NPP), if they are
-     set: the library file, or the directory that contains it. SPDL does not
-     look in other places then.
-  2. NVIDIA's pip packages: next to the CUDA runtime that is loaded, and in
-     the ``site-packages`` directory of SPDL.
-  3. The search path of the dynamic linker (for example, ``LD_LIBRARY_PATH``).
-  4. The CUDA Toolkit: ``$CUDA_HOME/lib64``, ``$CUDA_PATH/lib64`` and
-     ``/usr/local/cuda/lib64``.
-
-* If SPDL does not find a library, the function that needs it raises
-  ``RuntimeError`` with the name of the package to install.
+  ``pip install "nvidia-nvjpeg==13.*" "nvidia-npp==13.*"`` for CUDA 13, or
+  ``pip install nvidia-nvjpeg-cu12 nvidia-npp-cu12`` for CUDA 12.
+  SPDL finds the libraries of these packages in the same ``site-packages``
+  directory. The libraries of the CUDA Toolkit also work, if they are in the
+  search path of the dynamic linker (for example, ``LD_LIBRARY_PATH``).
+* If the libraries are not found, the nvJPEG functions raise ``RuntimeError``
+  with the names of the packages to install.
 
 .. _installation-amd-gpus:
 

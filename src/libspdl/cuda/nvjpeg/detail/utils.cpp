@@ -10,7 +10,6 @@
 #include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
-#include "libspdl/cuda/nvjpeg/detail/api.h"
 
 #include <exception>
 #include <map>
@@ -29,7 +28,7 @@ nvjpegHandle_t get_nvjpeg() {
   std::call_once(flag, []() {
     TRACE_EVENT("decoding", "nvjpegCreateEx");
     CHECK_NVJPEG(
-        nvjpeg_api().nvjpegCreateEx(
+        nvjpegCreateEx(
             NVJPEG_BACKEND_DEFAULT, nullptr, nullptr, NVJPEG_FLAGS_DEFAULT, &h),
         "Failed to create the NVJPEG library handle.");
   });
@@ -42,8 +41,7 @@ nvjpegHandle_t get_nvjpeg() {
 void nvjpeg_state_deleter::operator()(nvjpegJpegState* p) const noexcept {
   TRACE_EVENT("decoding", "nvjpegJpegStateDestroy");
   if (p) {
-    const auto status =
-        destroy ? destroy(p) : nvjpeg_api().nvjpegJpegStateDestroy(p);
+    const auto status = destroy(p);
     if (status != NVJPEG_STATUS_SUCCESS) {
       SPDL_LOG(WARNING) << "Failed to destroy nvjpeg state: "
                         << detail::to_string(status);
@@ -55,7 +53,7 @@ nvjpegStatePtr get_nvjpeg_jpeg_state(nvjpegHandle_t nvjpeg_handle) {
   nvjpegJpegState_t jpeg_state = nullptr;
   TRACE_EVENT("decoding", "nvjpegJpegStateCreate");
   CHECK_NVJPEG(
-      nvjpeg_api().nvjpegJpegStateCreate(nvjpeg_handle, &jpeg_state),
+      nvjpegJpegStateCreate(nvjpeg_handle, &jpeg_state),
       "Failed to create nvjpeg JPEG state.");
   return nvjpegStatePtr(jpeg_state);
 }
@@ -65,7 +63,7 @@ nvjpegStatePtr get_nvjpeg_jpeg_state(nvjpegHandle_t nvjpeg_handle) {
 ////////////////////////////////////////////////////////////////////////////////
 void nvjpeg_stream_deleter::operator()(nvjpegJpegStream* p) const noexcept {
   if (p) {
-    const auto status = nvjpeg_api().nvjpegJpegStreamDestroy(p);
+    const auto status = nvjpegJpegStreamDestroy(p);
     if (status != NVJPEG_STATUS_SUCCESS) {
       SPDL_LOG(WARNING) << "Failed to destroy nvjpeg JPEG stream: "
                         << detail::to_string(status);
@@ -85,8 +83,8 @@ nvjpegHandle_t get_nvjpeg(int device_index, nvjpegBackend_t backend) {
   nvjpegHandle_t h = nullptr;
   {
     TRACE_EVENT("decoding", "nvjpegCreateEx");
-    const auto status = nvjpeg_api().nvjpegCreateEx(
-        backend, nullptr, nullptr, NVJPEG_FLAGS_DEFAULT, &h);
+    const auto status =
+        nvjpegCreateEx(backend, nullptr, nullptr, NVJPEG_FLAGS_DEFAULT, &h);
     if (status != NVJPEG_STATUS_SUCCESS) {
       SPDL_VLOG(1) << "The NVJPEG backend " << to_string(backend)
                    << " is not available on device " << device_index << ". ("
@@ -157,7 +155,7 @@ std::mutex& get_device_mutex(int device_index) {
 nvjpegStreamPtr create_jpeg_stream(nvjpegHandle_t handle) {
   nvjpegJpegStream_t stream = nullptr;
   CHECK_NVJPEG(
-      nvjpeg_api().nvjpegJpegStreamCreate(handle, &stream),
+      nvjpegJpegStreamCreate(handle, &stream),
       "Failed to create nvjpeg JPEG stream.");
   return nvjpegStreamPtr{stream};
 }
@@ -180,7 +178,7 @@ NVJPEGImageInfo NVJPEGBatchedDecoder::inspect(
     std::string_view data,
     size_t index) {
   TRACE_EVENT("decoding", "nvjpegJpegStreamParseHeader");
-  const auto status = nvjpeg_api().nvjpegJpegStreamParseHeader(
+  const auto status = nvjpegJpegStreamParseHeader(
       handle_,
       reinterpret_cast<const unsigned char*>(data.data()),
       data.size(),
@@ -194,13 +192,11 @@ NVJPEGImageInfo NVJPEGBatchedDecoder::inspect(
   }
   unsigned int width = 0, height = 0;
   CHECK_NVJPEG(
-      nvjpeg_api().nvjpegJpegStreamGetComponentDimensions(
-          parser_.get(), 0, &width, &height),
+      nvjpegJpegStreamGetComponentDimensions(parser_.get(), 0, &width, &height),
       "Failed to fetch the image size.");
   int unsupported = 1;
   CHECK_NVJPEG(
-      nvjpeg_api().nvjpegDecodeBatchedSupported(
-          handle_, parser_.get(), &unsupported),
+      nvjpegDecodeBatchedSupported(handle_, parser_.get(), &unsupported),
       "Failed to check if the batched decoder supports the image.");
   return {
       .width = width, .height = height, .batch_supported = unsupported == 0};
@@ -218,14 +214,14 @@ void NVJPEGBatchedDecoder::decode(
     TRACE_EVENT("decoding", "nvjpegDecodeBatchedInitialize");
     batch_size_ = 0;
     CHECK_NVJPEG(
-        nvjpeg_api().nvjpegDecodeBatchedInitialize(
+        nvjpegDecodeBatchedInitialize(
             handle_, state_.get(), batch_size, 1, output_format),
         "Failed to initialize the batched decoder.");
     batch_size_ = batch_size;
     output_format_ = output_format;
   }
   TRACE_EVENT("decoding", "nvjpegDecodeBatched");
-  const auto status = nvjpeg_api().nvjpegDecodeBatched(
+  const auto status = nvjpegDecodeBatched(
       handle_,
       state_.get(),
       data.data(),

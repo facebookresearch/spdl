@@ -71,7 +71,7 @@ except ImportError:
 
 from . import _cuda_video_decoders, _fuse, _nvdec_decoder, _preprocessing
 from ._common import _as_storage, _resolve_src
-from .lib import _libspdl, _libspdl_cuda
+from .lib import _libspdl, _libspdl_cuda, _libspdl_nvjpeg
 
 # The rollback switch of the sample decoding optimizations (IDR-only grouping
 # of H.264, and decoding only the selected frames), read once.
@@ -1115,7 +1115,7 @@ def decode_image_nvjpeg(
     else:
         data = _resolve_src2(src)
     # pyrefly: ignore [no-matching-overload]
-    return _libspdl_cuda.decode_image_nvjpeg(
+    return _libspdl_nvjpeg.decode_image_nvjpeg(
         data,  # pyre-ignore[6]
         device_config=device_config,
         scale_width=scale_width,

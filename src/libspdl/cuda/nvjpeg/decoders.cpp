@@ -15,7 +15,6 @@
 
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
-#include "libspdl/cuda/nvjpeg/detail/api.h"
 #include "libspdl/cuda/nvjpeg/detail/utils.h"
 
 #include <algorithm>
@@ -310,7 +309,7 @@ detail::NVJPEGImageInfo inspect_single(std::string_view data, size_t index) {
   int widths[NVJPEG_MAX_COMPONENT];
   int heights[NVJPEG_MAX_COMPONENT];
   TRACE_EVENT("decoding", "nvjpegGetImageInfo");
-  const auto status = detail::nvjpeg_api().nvjpegGetImageInfo(
+  const auto status = nvjpegGetImageInfo(
       detail::get_nvjpeg(),
       as_bytes(data),
       data.size(),
@@ -482,7 +481,7 @@ class DecoderState {
     auto* state = singles_->acquire();
     TRACE_EVENT("decoding", "nvjpegDecode");
     CHECK_NVJPEG(
-        detail::nvjpeg_api().nvjpegDecode(
+        nvjpegDecode(
             detail::get_nvjpeg(),
             state,
             as_bytes(data),
@@ -872,7 +871,7 @@ CUDABufferPtr CudaJpegDecoders::decode_image(
   {
     TRACE_EVENT("decoding", "nvjpegGetImageInfo");
     CHECK_NVJPEG(
-        detail::nvjpeg_api().nvjpegGetImageInfo(
+        nvjpegGetImageInfo(
             detail::get_nvjpeg(),
             as_bytes(data),
             data.size(),

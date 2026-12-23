@@ -1,0 +1,12 @@
+/* The symbols that libspdl_nvjpeg exports: SPDL's API only. See
+   CMakeLists.txt. */
+{
+  global:
+    extern "C++" {
+      spdl::*;
+      "typeinfo for spdl::*";
+      "typeinfo name for spdl::*";
+      "vtable for spdl::*";
+    };
+  local: *;
+};
