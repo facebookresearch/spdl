@@ -48,14 +48,21 @@ _SAMPLES: dict[str, SrcInfo] = {}
 
 
 def _sample(name: str) -> str:
+    """The path of the sample. Skips the test if the encoder writes another
+    pixel format: an encoder that does not support the format (for example,
+    an 8-bit build of libx265) falls back to an 8-bit format."""
+    codec, pix_fmt, extra = _CLIPS[name]
     if name not in _SAMPLES:
-        codec, pix_fmt, extra = _CLIPS[name]
         _SAMPLES[name] = get_sample(
             f"{FFMPEG_CLI} -hide_banner -y -f lavfi "
             "-i testsrc2=size=320x240:rate=25 -frames:v 10 "
             f"-c:v {codec} -pix_fmt {pix_fmt} {extra} sample.mp4"
         )
-    return _SAMPLES[name].path
+    path = _SAMPLES[name].path
+    actual = spdl.io.Demuxer(path).video_codec.pix_fmt
+    if actual != pix_fmt:
+        raise unittest.SkipTest(f"{codec} encoded {actual}, not {pix_fmt}.")
+    return path
 
 
 def _filter_graph(path: str) -> NDArray[np.uint8]:
@@ -97,7 +104,7 @@ class TestTenBitRgb(unittest.TestCase):
     def test_off_switch(self) -> None:
         """With ``SPDL_YUV_TO_RGB_10BIT=0`` (read once per process), the
         output is the filter graph's."""
-        path = _sample("hevc_main10")
+        path = _sample("h264_high10")
         ctx = multiprocessing.get_context("spawn")
         queue: multiprocessing.Queue[NDArray[np.uint8]] = ctx.Queue()
         with mock.patch.dict(os.environ, {"SPDL_YUV_TO_RGB_10BIT": "0"}):
