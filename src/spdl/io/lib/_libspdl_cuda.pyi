@@ -12,7 +12,7 @@
 # Use spdl/io/lib/stubgen.py to generate stubs.
 
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import Annotated, overload
 
 from numpy.typing import NDArray
@@ -114,12 +114,6 @@ class NvDecUnsupportedStreamError(RuntimeError):
 
     .. versionadded:: 0.10.0
     """
-
-@overload
-def decode_image_nvjpeg(data: memoryview, *, device_config: CUDAConfig, scale_width: int = -1, scale_height: int = -1, pix_fmt: str = 'rgb', sync: bool = True) -> CUDABuffer: ...
-
-@overload
-def decode_image_nvjpeg(data: Sequence[memoryview], *, device_config: CUDAConfig, scale_width: int = -1, scale_height: int = -1, pix_fmt: str = 'rgb', backend: str | None = None, sync: bool = True) -> CUDABuffer: ...
 
 def cpu_storage(size: int) -> spdl.io.lib._spdl_core.CPUStorage: ...
 

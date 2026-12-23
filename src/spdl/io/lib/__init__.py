@@ -33,6 +33,7 @@ _LG: logging.Logger = logging.getLogger(__name__)
 __all__ = [
     "_libspdl",
     "_libspdl_cuda",
+    "_libspdl_nvjpeg",
     "_libspdl_rocm",
     "_archive",
     "_spdl_core",
@@ -54,6 +55,11 @@ def __getattr__(name: str) -> ModuleType:
         from spdl.io._internal.import_utils import _LazilyImportedModule
 
         return _LazilyImportedModule(name, _import_libspdl_cuda)
+
+    if name == "_libspdl_nvjpeg":
+        from spdl.io._internal.import_utils import _LazilyImportedModule
+
+        return _LazilyImportedModule(name, _import_libspdl_nvjpeg)
 
     if name == "_libspdl_rocm":
         from spdl.io._internal.import_utils import _LazilyImportedModule
@@ -213,6 +219,29 @@ def _import_libspdl_cuda() -> ModuleType:
         _LG.debug("Failed to initialize.", exc_info=True)
 
     return ext
+
+
+@_load_once
+def _import_libspdl_nvjpeg() -> ModuleType:
+    # Without nvJPEG support, `_spdl_nvjpeg` is not built. Tell it, instead of
+    # telling to install nvJPEG.
+    if not importlib.import_module(f"{__package__}._spdl_core").built_with_nvjpeg():
+        raise RuntimeError("SPDL is not built with NVJPEG support.")
+    # The nvJPEG extension uses the CUDA types of `_spdl_cuda`.
+    _import_libspdl_cuda()
+    lib = f"{__package__}._spdl_nvjpeg"
+    _LG.debug("Importing %s", lib)
+    try:
+        return importlib.import_module(lib)
+    except Exception as err:
+        _LG.debug("Failed to import %s.", lib, exc_info=True)
+        raise RuntimeError(
+            f'Failed to import libspdl_nvjpeg. "{lib}: {err}" '
+            "GPU JPEG decoding needs nvJPEG of the CUDA major version of SPDL: "
+            '`pip install "nvidia-nvjpeg==13.*"` for CUDA 13 '
+            "(`nvidia-nvjpeg-cu12` for CUDA 12), "
+            "or the CUDA Toolkit in the search path of the dynamic linker."
+        ) from err
 
 
 def _package_dir(name: str) -> str | None:
