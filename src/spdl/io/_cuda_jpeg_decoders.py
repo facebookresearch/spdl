@@ -57,8 +57,20 @@ def _as_memoryview(data: bytes | bytearray | memoryview) -> memoryview:
 class CudaJpegDecoders:
     """CudaJpegDecoders()
 
-    Decodes JPEG images with nvJPEG on one CUDA device. If the device has
-    hardware JPEG decoders, the images are decoded with them.
+    Decodes JPEG images with nvJPEG on one CUDA device, with the hardware JPEG
+    decoders of the device (for example, on A100, H100 and GB300).
+
+    .. note::
+
+       On a GPU without hardware JPEG decoders (for example, T4 and consumer
+       GPUs), the images are decoded with the CUDA implementation of nvJPEG.
+       The decoding runs as CUDA kernels on the GPU, and nvJPEG chooses
+       whether the first step (Huffman decoding) runs on the CPU or on the
+       GPU. The images are decoded one at a time (with ``nvjpegDecode``),
+       which is slower than the hardware JPEG decoders. The pool of decoder
+       states and the stream rule work the same way.
+       :py:attr:`has_hardware` and :py:attr:`backend` tell which decoder is
+       used.
 
     Create one with :py:func:`cuda_jpeg_decoders`, and use one object per GPU,
     shared by threads. Any number of threads can call :py:meth:`decode` at the
@@ -78,6 +90,11 @@ class CudaJpegDecoders:
 
     :py:func:`load_image_batch_nvjpeg` and :py:func:`decode_image_nvjpeg` use
     the decoders that SPDL shares for each device.
+
+    .. seealso::
+
+       :doc:`/notes/gpu_jpeg_decoding`: the design of this class, the stream
+       rule, and benchmark results.
 
     .. versionadded:: 0.10.0
     """
@@ -222,6 +239,13 @@ def cuda_jpeg_decoders(
 ) -> CudaJpegDecoders:
     """**[Experimental]** Create a :py:class:`CudaJpegDecoders` for one GPU.
 
+    The decoders use the hardware JPEG decoders of the GPU. On a GPU without
+    them, the images are decoded with the CUDA implementation of nvJPEG
+    (CUDA kernels on the GPU), one at a time, which is slower. See the note in
+    :py:class:`CudaJpegDecoders`.
+    :py:attr:`CudaJpegDecoders.has_hardware` and
+    :py:attr:`CudaJpegDecoders.backend` tell which is used.
+
     Construction is cheap: nothing is created until the object is entered as
     a context manager or the first image is decoded.
 
@@ -260,6 +284,10 @@ def cuda_jpeg_decoders(
 
     Returns:
         The decoders.
+
+    .. seealso::
+
+       :doc:`/notes/gpu_jpeg_decoding`: the design of the decoders.
 
     .. versionadded:: 0.10.0
     """
