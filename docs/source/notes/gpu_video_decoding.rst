@@ -164,7 +164,7 @@ What this means for the design:
 
 - Keeping one decoder alive works per process: any decoder of the process (another :py:class:`~spdl.io.CudaVideoDecoders`, or an :py:class:`~spdl.io.NvDecDecoder` cache) keeps destroys cheap. In practice the last-decoder cost is paid once, when the process's last decoder goes.
 - Background teardown hides that cost completely: it is a sleep, which costs no CPU or GPU time. Only ``shutdown(wait=True)`` waits for it.
-- Creating decoders for the expected codecs and size buckets before decoding starts would keep those creates, which stall every lane of the process, out of the cold start (see possible future work).
+- Creating decoders for the expected codecs and size buckets before decoding starts would keep those creates, which stall every lane of the process, out of the cold start.
 - Not measured yet: whether the driver threads are per process or per GPU when one process drives several GPUs.
 
 Design
@@ -435,12 +435,3 @@ Compare per engine and per codec, not per GPU.
 - **Codec-dependent per-stream speed.** On the two GPUs measured, the AMD GPU decoded one H.264 stream at 720p and above 12–30% faster than the NVIDIA GPU, and one HEVC or VP9 stream at roughly half its speed. Which backend looks faster on a corpus therefore depends on its codec mix.
 - **Bit-exact output.** Output is bit-exact against FFmpeg's software decoders, and identical between the two backends for 8-bit streams.
 - **End-to-end training.** Whether faster decoding speeds up training depends on whether the model leaves room for it. A GPU-bound model gains nothing from any decoder. Post-processing that runs as GPU kernels (color conversion, resize) then competes with training.
-
-Possible future work
---------------------
-
-- Crop and scale on AMD.
-- Moving the rest of the shared executor machinery (lanes) into ``libspdl_core``; the native futures, the completion queue and the ``AsyncDecoders`` concept already live there.
-- Reimplementing :py:func:`spdl.io.decode_packets_nvdec` on top of :py:class:`~spdl.io.CudaVideoDecoders` once it supports everything that function does.
-- Creating decoders for expected codecs and size buckets up front, so that cold-start creates do not stall the lanes of the same process.
-- A device-neutral layer on top of both, if a use case needs one.
