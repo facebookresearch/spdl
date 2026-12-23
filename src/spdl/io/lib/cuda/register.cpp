@@ -39,7 +39,6 @@ NB_MODULE(SPDL_CUDA_EXT_NAME, m) {
   spdl::cuda::register_types(m);
   spdl::cuda::register_buffers(m);
   spdl::cuda::register_cuda_video_decoders(m);
-  spdl::cuda::register_decoding_nvjpeg(m);
   spdl::cuda::register_storage(m);
   spdl::cuda::register_transfer(m);
   spdl::cuda::register_utils(m);

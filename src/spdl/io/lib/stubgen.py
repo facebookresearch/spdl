@@ -29,6 +29,7 @@ from spdl.io.lib import (  # pyre-ignore[21]
     _archive,
     _libspdl,
     _libspdl_cuda,
+    _libspdl_nvjpeg,
     _libspdl_rocm,
     _wav,
 )
@@ -200,6 +201,7 @@ def run(output_dir: Path) -> None:
     # has no `_spdl_cuda`), and the ROCm library needs the HIP runtime.
     for ext, output_name in [
         (_libspdl_cuda, "_libspdl_cuda"),
+        (_libspdl_nvjpeg, "_libspdl_nvjpeg"),
         (_libspdl_rocm, "_libspdl_rocm"),
     ]:
         gpu = cast(_LazilyImportedModule, ext)
@@ -224,6 +226,13 @@ def run(output_dir: Path) -> None:
             private_functions=output_name == "_libspdl",
         )
         stub_content = re.sub(r"_spdl_ffmpeg\d?", "_libspdl", stub_content)
+        # `_spdl_nvjpeg` uses the CUDA types of `_spdl_cuda`, whose stub is
+        # `_libspdl_cuda`.
+        stub_content = stub_content.replace(
+            "spdl.io.lib._spdl_cuda.", "spdl.io.lib._libspdl_cuda."
+        ).replace(
+            "import spdl.io.lib._spdl_cuda\n", "import spdl.io.lib._libspdl_cuda\n"
+        )
         # Nanobind emits C++ names for internal/unregistered types with no Python
         # equivalent. Preserve those annotations and mark their type-precision gap.
         stub_content = re.sub(

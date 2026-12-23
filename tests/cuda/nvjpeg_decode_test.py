@@ -103,7 +103,7 @@ def _decode_batch(
     pix_fmt: str = "rgb",
     backend: str | None = None,
 ) -> torch.Tensor:
-    buffer = spdl.io.lib._libspdl_cuda.decode_image_nvjpeg(
+    buffer = spdl.io.lib._libspdl_nvjpeg.decode_image_nvjpeg(
         [memoryview(d) for d in data],
         device_config=spdl.io.cuda_config(device_index=DEFAULT_CUDA),
         scale_width=scale_width,
@@ -283,7 +283,7 @@ class TestNvjpegDecode(unittest.TestCase):
         with open(sample.path, "rb") as file:
             data = memoryview(file.read())
 
-        buffer = spdl.io._core._libspdl_cuda.decode_image_nvjpeg(
+        buffer = spdl.io._core._libspdl_nvjpeg.decode_image_nvjpeg(
             data,
             device_config=spdl.io.cuda_config(device_index=DEFAULT_CUDA),
             scale_width=160,
@@ -305,7 +305,7 @@ class TestNvjpegDecode(unittest.TestCase):
             with open(sample.path, "rb") as file:
                 data.append(memoryview(file.read()))
 
-        buffer = spdl.io._core._libspdl_cuda.decode_image_nvjpeg(
+        buffer = spdl.io._core._libspdl_nvjpeg.decode_image_nvjpeg(
             data,
             device_config=spdl.io.cuda_config(device_index=DEFAULT_CUDA),
             scale_width=160,
@@ -608,7 +608,7 @@ class TestNvjpegDecode(unittest.TestCase):
         )
 
         outputs = [
-            spdl.io._core._libspdl_cuda.decode_image_nvjpeg(
+            spdl.io._core._libspdl_nvjpeg.decode_image_nvjpeg(
                 [memoryview(d) for d in data],
                 device_config=device_config,
                 scale_width=96,
