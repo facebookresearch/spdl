@@ -51,8 +51,10 @@ env:
   SPDL_USE_TRACING: 1
   SPDL_USE_CUDA: 1
   SPDL_USE_NVCODEC: "${{ inputs.use-nvdec == 'nvdec' }}"
-  # nvJPEG is loaded at run time, so the build needs only its headers.
+  # GPU JPEG decoding with nvJPEG (`libspdl_nvjpeg`). nvJPEG is linked
+  # statically, so the wheels do not need an nvJPEG package.
   SPDL_USE_NVJPEG: 1
+  SPDL_LINK_STATIC_NVJPEG: 1
   # The AMD GPU decoder, built against the ROCm SDK of TheRock's Python
   # packages. A build is for one ROCm major version (that of PyTorch's ROCm
   # wheels).
@@ -84,9 +86,16 @@ jobs:
           retry_with_backoff dnf --refresh install -qy cmake ninja-build
 
           # Install CUDA
+          # `libnvjpeg` has `libnvjpeg_static.a`. It needs `libculibos.a`, which
+          # is in `cuda_culibos` from CUDA 13 (in `cuda_cudart` before).
           cuda_dir="/opt/cuda"
-          configure_cuda_toolkit "${cuda_dir}" "${{ inputs.cuda-version }}" \
-              --extra-component libnvjpeg
+          cu_major="${{ inputs.cuda-version }}"
+          cu_major="${cu_major%%.*}"  # 13.0.3 -> 13
+          components=(--extra-component libnvjpeg)
+          if (( cu_major >= 13 )); then
+            components+=(--extra-component cuda_culibos)
+          fi
+          configure_cuda_toolkit "${cuda_dir}" "${{ inputs.cuda-version }}" "${components[@]}"
           export PATH="${PATH}:${cuda_dir}/bin"
           export CUDA_PATH="${cuda_dir}"
           # Sanity check
@@ -223,15 +232,8 @@ jobs:
           cu_ver="${cu_ver:0:3}"  # Retain three chars 1241 -> 124
           conda run -n test_env python -m pip install numpy torch --index-url "https://download.pytorch.org/whl/cu${cu_ver}"
 
-          # Install nvJPEG, which SPDL loads when it decodes JPEG.
-          cu_major="${{ inputs.cuda-version }}"
-          cu_major="${cu_major%%.*}"  # 13.0.3 -> 13
-          if (( cu_major >= 13 )); then
-            package="nvidia-nvjpeg==${cu_major}.*"
-          else
-            package="nvidia-nvjpeg-cu${cu_major}"
-          fi
-          conda run -n test_env python -m pip install "${package}"
+          # nvJPEG is linked statically in the wheel, so no nvJPEG package is
+          # installed. `check_gpu.py` checks that nvJPEG decoding works without it.
 
           # Sort out library paths
           # 1. For some reason, the FFmpeg dynamic libraries are not found.
@@ -251,7 +253,7 @@ jobs:
 
           nvidia-smi
 
-          python .github/scripts/check_gpu.py "${{inputs.use-nvdec}}" "${{inputs.use-rocm}}" nvjpeg
+          python .github/scripts/check_gpu.py "${{inputs.use-nvdec}}" "${{inputs.use-rocm}}" nvjpeg nvjpeg-static
           run_python_tests 0 tests/cuda/
           run_python_tests "${{ inputs.test-concurrency }}" tests/io/
 
