@@ -586,9 +586,3 @@ def rocm_video_decoders(
         max_memory_bytes=max_memory_bytes,
         num_lanes=num_lanes,
     )
-
-
-# The earlier names. They are not in ``__all__``, so the documentation shows
-# only the new names.
-RocmDecoders = RocmVideoDecoders
-rocm_decoders = rocm_video_decoders

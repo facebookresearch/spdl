@@ -85,7 +85,4 @@ struct RocmVideoDecodersOptions {
   std::optional<int> num_lanes;
 };
 
-/// The earlier name of `RocmVideoDecodersOptions`.
-using RocmDecodersOptions = RocmVideoDecodersOptions;
-
 } // namespace spdl::rocm
