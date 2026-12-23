@@ -62,6 +62,15 @@ def _get_ext_modules():
     ]
     if _SPDL_USE_CUDA:
         ext_modules.append(Extension("spdl.io.lib.libspdl_cuda", sources=[]))
+    if _SPDL_USE_NVJPEG:
+        # nvJPEG is in its own libraries, so that the CUDA ones load without
+        # nvJPEG.
+        ext_modules.extend(
+            [
+                Extension("spdl.io.lib.libspdl_nvjpeg", sources=[]),
+                Extension("spdl.io.lib._spdl_nvjpeg", sources=[]),
+            ]
+        )
     if _SPDL_USE_ROCM:
         ext_modules.extend(
             [
@@ -209,7 +218,7 @@ class CMakeBuild(build_ext):
         ext_filename = super().get_ext_filename(filename)
 
         # Fix the library name for libspdl (libspdl_core, libspdl_ffmpeg{N},
-        # libspdl_cuda)
+        # libspdl_cuda, libspdl_nvjpeg)
         # linux: spdl/lib/libspdl_ffmpeg4.cpython-310-x86_64-linux-gnu.so -> spdl/lib/libspdl_ffmpeg4.so
         # macOS: spdl/lib/libspdl_ffmpeg4.cpython-310-x86_64-linux-gnu.so -> spdl/lib/libspdl_ffmpeg4.dylib
         # windows: spdl\io\lib\libspdl_ffmpeg4.cp312-win_amd64.pyd -> spdl\io\lib\spdl_ffmpeg4.dll
