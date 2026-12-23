@@ -680,14 +680,20 @@ def load_image_batch_nvjpeg(
 ) -> "CUDABuffer":
     """**[Experimental]** Batch load images with nvJPEG.
 
-    This function decodes images using nvJPEG and resize them with NPP.
-    If the GPU has hardware JPEG decoders, the images are decoded with them.
-    If not, the images are decoded with the CUDA implementation of nvJPEG
+    This function decodes images using nvJPEG and resizes them with a CUDA
+    kernel. If the GPU has hardware JPEG decoders, the images are decoded with
+    them. If not, the images are decoded with the CUDA implementation of nvJPEG
     (CUDA kernels on the GPU), one at a time, which is slower. It uses the :py:class:`CudaJpegDecoders` that SPDL shares for
     each GPU.
 
     .. versionchanged:: 0.10.0
        ``width`` and ``height`` are optional (were required).
+
+    .. versionchanged:: 0.10.0
+       The images are resized with a CUDA kernel of SPDL (was NPP's Lanczos
+       interpolation). An axis that becomes smaller uses area interpolation,
+       and an axis that becomes larger uses linear interpolation. The pixel
+       values are slightly different.
 
     Args:
         srcs: Input images.

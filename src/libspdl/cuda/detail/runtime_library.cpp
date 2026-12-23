@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <stdexcept>
 #include <system_error>
+#include <vector>
 
 namespace spdl::cuda::detail {
 namespace {
@@ -85,19 +86,8 @@ std::vector<fs::path> toolkit_candidates(const RuntimeLibrary& library) {
   return candidates;
 }
 
-// Open the library at `path` (a path, or a name for the dynamic linker). Its
-// dependencies are opened first from the same place.
-void* open_path(
-    const RuntimeLibrary& library,
-    const fs::path& path,
-    std::string& errors) {
-  for (const auto& dep : library.dependencies) {
-    const auto dep_path = path.has_parent_path()
-        ? path.parent_path() / soname(dep)
-        : fs::path{soname(dep)};
-    // If it does not load, the error of the library tells why.
-    ::dlopen(dep_path.c_str(), RTLD_NOW | RTLD_LOCAL);
-  }
+// Open the library at `path` (a path, or a name for the dynamic linker).
+void* open_path(const fs::path& path, std::string& errors) {
   if (void* h = ::dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL)) {
     return h;
   }
@@ -107,17 +97,14 @@ void* open_path(
   return nullptr;
 }
 
-void* open_existing(
-    const RuntimeLibrary& library,
-    const std::vector<fs::path>& paths,
-    std::string& errors) {
+void* open_existing(const std::vector<fs::path>& paths, std::string& errors) {
   for (const auto& path : paths) {
     // A candidate that cannot be checked (e.g. EACCES) is skipped.
     std::error_code ec;
     if (!fs::exists(path, ec)) {
       continue;
     }
-    if (void* h = open_path(library, path, errors)) {
+    if (void* h = open_path(path, errors)) {
       return h;
     }
   }
@@ -132,18 +119,18 @@ void* search(const RuntimeLibrary& library, std::string& errors) {
     if (fs::is_directory(path, ec)) {
       path /= name;
     }
-    return open_path(library, path, errors);
+    return open_path(path, errors);
   }
   if (void* h = ::dlopen(name.c_str(), RTLD_NOW | RTLD_NOLOAD)) {
     return h;
   }
-  if (void* h = open_existing(library, pip_candidates(library), errors)) {
+  if (void* h = open_existing(pip_candidates(library), errors)) {
     return h;
   }
-  if (void* h = open_path(library, name, errors)) {
+  if (void* h = open_path(name, errors)) {
     return h;
   }
-  return open_existing(library, toolkit_candidates(library), errors);
+  return open_existing(toolkit_candidates(library), errors);
 }
 } // namespace
 

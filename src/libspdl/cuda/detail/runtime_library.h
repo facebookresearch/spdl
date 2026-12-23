@@ -12,7 +12,6 @@
 /// @brief Load a CUDA library (e.g. nvJPEG) at run time.
 
 #include <string>
-#include <vector>
 
 namespace spdl::cuda::detail {
 
@@ -21,10 +20,6 @@ struct RuntimeLibrary {
   std::string name;
   // The file name without the version, e.g. "libnvjpeg".
   std::string file;
-  // The libraries that the library links (e.g. "libnppc"). They are loaded
-  // first from the same directory, because CUDA Toolkit libraries do not look
-  // in their own directory.
-  std::vector<std::string> dependencies;
   // The environment variable that tells where the library is, e.g.
   // "SPDL_NVJPEG_PATH": the library file, or the directory with the library.
   std::string env_var;
