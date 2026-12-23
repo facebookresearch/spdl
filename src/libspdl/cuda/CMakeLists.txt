@@ -90,6 +90,13 @@ if (SPDL_USE_NVJPEG)
     nvjpeg/detail/utils.cpp
   )
   set(nvjpeg_deps)
+  # On Windows, the libraries with CUDA code link the CUDA runtime statically
+  # (the default of `CUDA_RUNTIME_LIBRARY`). This library has no CUDA code, so
+  # without this, it links `cudart64_<major>.dll`, which the wheel does not
+  # include. It is before `CUDA::cudart` (of `spdl_cuda`) in the link command.
+  if (WIN32)
+    list(APPEND nvjpeg_deps CUDA::cudart_static)
+  endif()
 
   if (SPDL_LINK_STATIC_NVJPEG)
     list(APPEND nvjpeg_deps CUDA::nvjpeg_static)

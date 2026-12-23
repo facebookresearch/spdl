@@ -12,6 +12,7 @@ it's used by user code.
 """
 
 import copyreg
+import glob
 import hashlib
 import importlib
 import importlib.resources
@@ -24,7 +25,7 @@ import stat
 import sys
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import wraps
 from types import ModuleType
 
@@ -227,6 +228,9 @@ def _import_libspdl_nvjpeg() -> ModuleType:
     # telling to install nvJPEG.
     if not importlib.import_module(f"{__package__}._spdl_core").built_with_nvjpeg():
         raise RuntimeError("SPDL is not built with NVJPEG support.")
+    # Windows has no RPATH, so the directories of the nvJPEG DLL are added to
+    # the DLL search path.
+    _add_nvjpeg_dll_directories()
     # The nvJPEG extension uses the CUDA types of `_spdl_cuda`.
     _import_libspdl_cuda()
     lib = f"{__package__}._spdl_nvjpeg"
@@ -241,7 +245,94 @@ def _import_libspdl_nvjpeg() -> ModuleType:
             '`pip install "nvidia-nvjpeg==13.*"` for CUDA 13 '
             "(`nvidia-nvjpeg-cu12` for CUDA 12), "
             "or the CUDA Toolkit in the search path of the dynamic linker."
+            f"{_NVJPEG_WINDOWS_HINT if sys.platform == 'win32' else ''}"
         ) from err
+
+
+_NVJPEG_DLL_DIR_ENV = "SPDL_NVJPEG_DLL_DIR"
+
+_NVJPEG_WINDOWS_HINT = (
+    " On Windows, SPDL looks for the nvJPEG DLL in the directories of these "
+    r"packages and in `%CUDA_PATH%\bin\x64` and `%CUDA_PATH%\bin` of the CUDA "
+    f"Toolkit, or only in `{_NVJPEG_DLL_DIR_ENV}` if it is set."
+)
+
+# The directories added to the DLL search path for nvJPEG. The handles are
+# kept, because closing a handle removes its directory from the search path.
+_NVJPEG_DLL_DIRECTORIES: dict[str, object] = {}
+
+
+def _site_packages_dirs() -> list[str]:
+    """The ``site-packages`` directories of SPDL and of NVIDIA's pip packages
+    (``nvidia`` is a namespace package, which can be in more than one)."""
+    spdl_dir = os.path.dirname(os.path.dirname(os.path.dirname(__file__)))
+    dirs = [os.path.dirname(spdl_dir)]
+    try:
+        spec = importlib.util.find_spec("nvidia")
+    except (ImportError, ValueError):
+        spec = None
+    if spec is not None:
+        for location in spec.submodule_search_locations or []:
+            d = os.path.dirname(location)
+            if d not in dirs:
+                dirs.append(d)
+    return dirs
+
+
+def _nvjpeg_dll_dirs(site_packages: list[str], environ: Mapping[str, str]) -> list[str]:
+    """The existing directories that can have the nvJPEG DLL on Windows.
+
+    If ``SPDL_NVJPEG_DLL_DIR`` is set, it is the only directory. Otherwise:
+
+    - NVIDIA's pip packages: ``nvidia/cu<major>/bin/x86_64`` (CUDA 13 and
+      later) and ``nvidia/nvjpeg/bin`` (CUDA 12), in ``site_packages``.
+    - The CUDA Toolkit: ``%CUDA_PATH%\\bin\\x64`` (CUDA 13 and later) and
+      ``%CUDA_PATH%\\bin`` (CUDA 12).
+
+    SPDL adds all of them to the DLL search path, where their order is not
+    defined. The file name of the DLL has the CUDA major version
+    (``nvjpeg64_13.dll``), so a directory of another CUDA version does not
+    change the DLL that loads.
+    """
+    if override := environ.get(_NVJPEG_DLL_DIR_ENV):
+        candidates = [override]
+    else:
+        candidates = _nvjpeg_default_dll_dirs(site_packages, environ)
+    # `os.add_dll_directory` needs absolute paths.
+    return [os.path.abspath(d) for d in candidates if os.path.isdir(d)]
+
+
+def _nvjpeg_default_dll_dirs(
+    site_packages: list[str], environ: Mapping[str, str]
+) -> list[str]:
+    candidates = []
+    for site in site_packages:
+        nvidia = os.path.join(site, "nvidia")
+        candidates.extend(
+            sorted(
+                glob.glob(os.path.join(nvidia, "cu*", "bin", "x86_64")), reverse=True
+            )
+        )
+        candidates.append(os.path.join(nvidia, "nvjpeg", "bin"))
+    if cuda_path := environ.get("CUDA_PATH"):
+        candidates.append(os.path.join(cuda_path, "bin", "x64"))
+        candidates.append(os.path.join(cuda_path, "bin"))
+    return candidates
+
+
+def _add_nvjpeg_dll_directories() -> None:
+    if sys.platform != "win32":
+        return
+    for d in _nvjpeg_dll_dirs(_site_packages_dirs(), os.environ):
+        if d in _NVJPEG_DLL_DIRECTORIES:
+            continue
+        _LG.debug("Adding %s to the DLL search path.", d)
+        try:
+            # pyrefly: ignore [missing-attribute]
+            _NVJPEG_DLL_DIRECTORIES[d] = os.add_dll_directory(d)
+        except OSError:
+            # The import of `_spdl_nvjpeg` then tells how to install nvJPEG.
+            _LG.debug("Failed to add %s to the DLL search path.", d, exc_info=True)
 
 
 def _package_dir(name: str) -> str | None:

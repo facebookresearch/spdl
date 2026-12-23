@@ -516,7 +516,7 @@ class DecoderState {
       // A batched call writes the nvJPEG state, so the previous batched call
       // (maybe on another stream) must be complete.
       batched_done_.wait();
-      const auto end = std::min(start + max_batch, supported.size());
+      const auto end = (std::min)(start + max_batch, supported.size());
       std::vector<const unsigned char*> data;
       std::vector<size_t> lengths;
       std::vector<nvjpegImage_t> destinations;

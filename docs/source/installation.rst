@@ -96,9 +96,9 @@ GPU JPEG decoding (nvJPEG)
 
 :py:func:`spdl.io.decode_image_nvjpeg`, :py:func:`spdl.io.load_image_batch_nvjpeg`
 and :py:func:`spdl.io.cuda_jpeg_decoders` decode JPEG images on NVIDIA GPUs with
-nvJPEG. The Linux CUDA wheels do not include nvJPEG. It is used only by the
-extension module ``_spdl_nvjpeg``, which SPDL imports when it decodes the
-first image. So the other functions of SPDL work without it.
+nvJPEG. The Linux and Windows CUDA wheels do not include nvJPEG. It is used
+only by the extension module ``_spdl_nvjpeg``, which SPDL imports when it
+decodes the first image. So the other functions of SPDL work without it.
 
 * Install nvJPEG of the CUDA major version of SPDL:
   ``pip install "nvidia-nvjpeg==13.*"`` for CUDA 13, or
@@ -106,6 +106,16 @@ first image. So the other functions of SPDL work without it.
   SPDL finds the library of this package in the same ``site-packages``
   directory. The library of the CUDA Toolkit also works, if it is in the
   search path of the dynamic linker (for example, ``LD_LIBRARY_PATH``).
+* On Windows, the pip package installs ``nvjpeg64_13.dll`` in
+  ``site-packages\nvidia\cu13\bin\x86_64`` (CUDA 13), and
+  ``nvidia-nvjpeg-cu12`` installs ``nvjpeg64_12.dll`` in
+  ``site-packages\nvidia\nvjpeg\bin`` (CUDA 12). The CUDA Toolkit has the DLL
+  in ``%CUDA_PATH%\bin\x64`` (CUDA 13) or ``%CUDA_PATH%\bin`` (CUDA 12).
+  Windows does not use ``PATH`` to find the DLLs of Python extension modules,
+  so SPDL adds these directories to the DLL search path
+  (``os.add_dll_directory``) before it imports ``_spdl_nvjpeg``.
+  To use the DLL in another directory, set ``SPDL_NVJPEG_DLL_DIR`` to that
+  directory. Then SPDL adds only that directory.
 * If the library is not found, the nvJPEG functions raise ``RuntimeError``
   with the name of the package to install.
 
