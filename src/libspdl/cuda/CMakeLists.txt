@@ -87,18 +87,12 @@ if (SPDL_USE_NVJPEG)
   set(nvjpeg_srcs
     nvjpeg/decoders.cpp
     nvjpeg/decoding.cpp
-    nvjpeg/detail/api.cpp
     nvjpeg/detail/utils.cpp
   )
   set(nvjpeg_deps)
 
   if (SPDL_LINK_STATIC_NVJPEG)
     list(APPEND nvjpeg_deps CUDA::nvjpeg_static)
-  elseif (UNIX)
-    # nvJPEG is loaded when it is used for the first time.
-    set(load_nvjpeg_at_runtime ON)
-    list(APPEND nvjpeg_srcs detail/runtime_library.cpp)
-    list(APPEND nvjpeg_deps ${CMAKE_DL_LIBS})
   else()
     list(APPEND nvjpeg_deps CUDA::nvjpeg)
   endif()
@@ -111,10 +105,21 @@ if (SPDL_USE_NVJPEG)
   message(STATUS "Building ${name}")
   add_library("${name}" SHARED "${nvjpeg_srcs}")
   target_compile_definitions("${name}" PRIVATE "CUDA_API_PER_THREAD_DEFAULT_STREAM")
-  if (load_nvjpeg_at_runtime)
-    target_compile_definitions("${name}" PRIVATE "SPDL_NVJPEG_DLOPEN")
-  endif()
   target_link_libraries("${name}" PUBLIC spdl_cuda PRIVATE "${nvjpeg_deps}")
+
+  # The library is installed in `site-packages/spdl/io/lib`. NVIDIA's pip
+  # packages install nvJPEG in `site-packages/nvidia/cu<major>/lib`
+  # (CUDA 13), or `site-packages/nvidia/nvjpeg/lib` (CUDA 12). It is
+  # not in the search path of the dynamic linker.
+  if (SPDL_BUILD_PYTHON_BINDING AND UNIX AND NOT APPLE)
+    set(site_packages "$ORIGIN/../../..")
+    if (CUDAToolkit_VERSION_MAJOR GREATER_EQUAL 13)
+      set(pip_dirs "${site_packages}/nvidia/cu${CUDAToolkit_VERSION_MAJOR}/lib")
+    else()
+      set(pip_dirs "${site_packages}/nvidia/nvjpeg/lib")
+    endif()
+    set_target_properties("${name}" PROPERTIES INSTALL_RPATH "$ORIGIN;${pip_dirs}")
+  endif()
 
   install(
     TARGETS "${name}"

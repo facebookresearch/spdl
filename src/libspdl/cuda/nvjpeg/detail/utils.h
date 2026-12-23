@@ -39,8 +39,7 @@ nvjpegHandle_t get_nvjpeg();
 struct nvjpeg_state_deleter {
   using DestroyFn = decltype(&nvjpegJpegStateDestroy);
 
-  // `nvjpegJpegStateDestroy` of the loaded nvJPEG if null.
-  DestroyFn destroy = nullptr;
+  DestroyFn destroy = nvjpegJpegStateDestroy;
 
   void operator()(nvjpegJpegState*) const noexcept;
 };
