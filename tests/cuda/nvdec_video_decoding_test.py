@@ -124,7 +124,7 @@ class TestNvdecBasic(unittest.TestCase):
         shared decoders down."""
         h264 = _get_h264_sample()
         num_frames = _decode_video(h264.path).shape[0]
-        spdl.io._cuda_decoders._wait_background_shutdowns()
+        spdl.io._cuda_video_decoders._wait_background_shutdowns()
         self.assertEqual(_decode_video(h264.path).shape[0], num_frames)
 
     def test_nvdec_video_smoke_test(self) -> None:
@@ -1004,7 +1004,7 @@ class TestDecodePacketsNvdecReference(unittest.TestCase):
         )
 
     def test_scale(self) -> None:
-        """Scaled frames are those of `CudaDecoders`, and a size of 0 keeps
+        """Scaled frames are those of `CudaVideoDecoders`, and a size of 0 keeps
         the cropped size."""
         h264 = _get_h264_sample()
         cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
@@ -1014,7 +1014,7 @@ class TestDecodePacketsNvdecReference(unittest.TestCase):
             scale_width=160,
             scale_height=120,
         )
-        with spdl.io.cuda_decoders(cuda_config) as decoders:
+        with spdl.io.cuda_video_decoders(cuda_config) as decoders:
             ref = decoders.decode(
                 spdl.io.demux_video(h264.path, bsf="h264_mp4toannexb"),
                 pix_fmt="rgb",

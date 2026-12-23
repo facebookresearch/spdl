@@ -9,8 +9,8 @@
 from __future__ import annotations
 
 __all__ = [
-    "CudaDecoders",
-    "cuda_decoders",
+    "CudaVideoDecoders",
+    "cuda_video_decoders",
 ]
 
 import asyncio
@@ -46,7 +46,7 @@ _EXIT_TIMEOUT = 60.0
 
 _atexit_lock = threading.Lock()
 _atexit_registered = False
-_live: weakref.WeakSet[CudaDecoders] = weakref.WeakSet()
+_live: weakref.WeakSet[CudaVideoDecoders] = weakref.WeakSet()
 
 
 def _wait_background_shutdowns() -> None:
@@ -63,13 +63,13 @@ def _wait_background_shutdowns() -> None:
         _EXIT_TIMEOUT
     ):
         _LG.warning(
-            "CudaDecoders: background teardown still running after %.0f seconds "
+            "CudaVideoDecoders: background teardown still running after %.0f seconds "
             "at exit.",
             _EXIT_TIMEOUT,
         )
 
 
-def _register(decoders: CudaDecoders) -> None:
+def _register(decoders: CudaVideoDecoders) -> None:
     global _atexit_registered
     with _atexit_lock:
         _live.add(decoders)
@@ -156,8 +156,8 @@ async def _aiter(packets: AsyncIterable[Any] | Iterable[Any]) -> AsyncIterator[A
         yield item
 
 
-class CudaDecoders:
-    """CudaDecoders()
+class CudaVideoDecoders:
+    """CudaVideoDecoders()
 
     Interface to the NVDEC hardware video decoders of one CUDA device.
 
@@ -165,7 +165,7 @@ class CudaDecoders:
     the device allows, whether they come from many threads calling
     :py:meth:`decode` or from one thread keeping many clips in flight with
     :py:meth:`decode_future` or :py:meth:`decode_async`. Create one with
-    :py:func:`cuda_decoders`, and use one object per GPU, shared by threads and
+    :py:func:`cuda_video_decoders`, and use one object per GPU, shared by threads and
     event loops.
 
     .. code-block:: text
@@ -175,7 +175,7 @@ class CudaDecoders:
                       |
                       v
     +---------------------------------------------------------------+
-    | CudaDecoders (one per CUDA device)                            |
+    | CudaVideoDecoders (one per CUDA device)                       |
     |                                                               |
     | Clip queue      [clip] [clip] [clip] ...                      |
     |                   |                                           |
@@ -266,7 +266,7 @@ class CudaDecoders:
         )
         _register(self)
 
-    def __enter__(self) -> CudaDecoders:
+    def __enter__(self) -> CudaVideoDecoders:
         self._native.start()
         return self
 
@@ -830,15 +830,15 @@ class CudaDecoders:
         self._loops.close(wait)
 
 
-def cuda_decoders(
+def cuda_video_decoders(
     device_config: CUDAConfig,
     *,
     frames_in_flight: int = 2,
     size_buckets: Sequence[tuple[int, int]] | None = None,
     max_memory_bytes: int | None = None,
     num_lanes: int | None = None,
-) -> CudaDecoders:
-    """Create a :py:class:`CudaDecoders` for bulk decoding on one GPU.
+) -> CudaVideoDecoders:
+    """Create a :py:class:`CudaVideoDecoders` for bulk decoding on one GPU.
 
     Construction is cheap: nothing is allocated until the object is entered as
     a context manager or the first clip is decoded.
@@ -855,7 +855,7 @@ def cuda_decoders(
                    torch.cuda.caching_allocator_delete,
                ),
            )
-           with spdl.io.cuda_decoders(cfg) as decoders:
+           with spdl.io.cuda_video_decoders(cfg) as decoders:
                packets = spdl.io.demux_video(src, bsf="h264_mp4toannexb")
                buffer = decoders.decode(packets, pix_fmt="rgb")
                frames = torch.from_dlpack(buffer)
@@ -889,24 +889,24 @@ def cuda_decoders(
 
     .. versionadded:: 0.10.0
     """
-    log_api_usage_once("spdl.io.cuda_decoders")
-    native = _libspdl_cuda._CudaDecoders(  # type: ignore[attr-defined]
+    log_api_usage_once("spdl.io.cuda_video_decoders")
+    native = _libspdl_cuda._CudaVideoDecoders(  # type: ignore[attr-defined]
         device_config,
         frames_in_flight,
         list(size_buckets or []),
         max_memory_bytes,
         num_lanes,
     )
-    return CudaDecoders(native)
+    return CudaVideoDecoders(native)
 
 
 _shared_lock = threading.Lock()
-_shared: dict[int, CudaDecoders] = {}
+_shared: dict[int, CudaVideoDecoders] = {}
 
 
-def _shared_decoders(device_config: CUDAConfig) -> CudaDecoders:
-    """Private. The :py:class:`CudaDecoders` of the device of ``device_config``
-    that SPDL functions share (``shared_cuda_decoders`` in C++), wrapped once
+def _shared_decoders(device_config: CUDAConfig) -> CudaVideoDecoders:
+    """Private. The :py:class:`CudaVideoDecoders` of the device of ``device_config``
+    that SPDL functions share (``shared_cuda_video_decoders`` in C++), wrapped once
     so that it is shut down at exit like any other. Its outputs are
     intermediate: callers copy them into buffers of their own config."""
     index = _libspdl_cuda._device_index(device_config)  # type: ignore[attr-defined]
@@ -915,8 +915,8 @@ def _shared_decoders(device_config: CUDAConfig) -> CudaDecoders:
         # Once shut down (e.g. by the exit hook, which tests call), the
         # native side creates a new one.
         if decoders is None or decoders._native.is_shut_down():
-            native = _libspdl_cuda._shared_cuda_decoders(device_config)  # type: ignore[attr-defined]
-            decoders = _shared[index] = CudaDecoders(native)
+            native = _libspdl_cuda._shared_cuda_video_decoders(device_config)  # type: ignore[attr-defined]
+            decoders = _shared[index] = CudaVideoDecoders(native)
         return decoders
 
 
@@ -935,7 +935,7 @@ def _legacy_post_processing(
     behavior of the per-thread ``NvDecDecoder``: invalid values raise
     ``RuntimeError`` with its messages, and a non-positive size keeps the
     cropped size. The crop is checked against the frame size if ``codec`` is
-    given. Returns the options for :py:class:`CudaDecoders`."""
+    given. Returns the options for :py:class:`CudaVideoDecoders`."""
     if odd_size not in ("crop", "error"):
         raise RuntimeError(f'`odd_size` must be "crop" or "error". Found: "{odd_size}"')
     crop = {
@@ -1001,3 +1001,9 @@ def _streaming_decode_batches(
         yield from batcher.push(buffer)
     if (last := batcher.flush()) is not None:
         yield last
+
+
+# The earlier names. They are not in ``__all__``, so the documentation shows
+# only the new names.
+CudaDecoders = CudaVideoDecoders
+cuda_decoders = cuda_video_decoders

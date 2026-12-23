@@ -7,8 +7,8 @@
 """The frame selection of sample decoding.
 
 A sampling config says which frames of a video to output. It is shared by
-:py:func:`sample_decode_video` (CPU), :py:meth:`CudaDecoders.sample_decode`
-and :py:meth:`RocmDecoders.sample_decode`, which turn it into the same list of
+:py:func:`sample_decode_video` (CPU), :py:meth:`CudaVideoDecoders.sample_decode`
+and :py:meth:`RocmVideoDecoders.sample_decode`, which turn it into the same list of
 frame indices with :py:func:`_resolve_sampling` (natively, so the fused
 functions select the same frames too).
 

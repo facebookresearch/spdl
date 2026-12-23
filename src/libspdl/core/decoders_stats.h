@@ -12,8 +12,8 @@
 
 namespace spdl::core {
 
-/// Counters of a bulk hardware video decoder (`CudaDecoders`,
-/// `RocmDecoders`) for performance analysis.
+/// Counters of a bulk hardware video decoder (`CudaVideoDecoders`,
+/// `RocmVideoDecoders`) for performance analysis.
 ///
 /// Counters and times (`*_ns`, summed over the lanes) only increase. The
 /// gauges (`queued`, `running`, `decoders`, `idle_decoders`, `memory_bytes`,

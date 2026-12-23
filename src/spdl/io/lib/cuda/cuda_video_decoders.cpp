@@ -101,7 +101,7 @@ CudaDecodeOptions to_options(
 
 } // namespace
 
-void register_cuda_decoders(nb::module_& m) {
+void register_cuda_video_decoders(nb::module_& m) {
   nb::exception<NvDecUnsupportedStreamError>(
       m, "NvDecUnsupportedStreamError", PyExc_RuntimeError)
       .doc() = kNvDecUnsupportedStreamErrorDoc;
@@ -112,7 +112,7 @@ void register_cuda_decoders(nb::module_& m) {
       std::vector<CUDABuffer>>(m, "_CudaStreamFuture", &get_frames);
 
   nb::class_<CudaStreamOptions>(
-      m, "_CudaStreamOptions", "Options of a stream of `CudaDecoders`.")
+      m, "_CudaStreamOptions", "Options of a stream of `CudaVideoDecoders`.")
       .def(
           "__init__",
           [](CudaStreamOptions* self,
@@ -164,7 +164,7 @@ void register_cuda_decoders(nb::module_& m) {
           nb::arg("queue").none());
 
   nb::class_<CudaDecodeOptions>(
-      m, "_CudaDecodeOptions", "Per-clip options of `CudaDecoders`.")
+      m, "_CudaDecodeOptions", "Per-clip options of `CudaVideoDecoders`.")
       .def(
           "__init__",
           [](CudaDecodeOptions* self,
@@ -195,19 +195,21 @@ void register_cuda_decoders(nb::module_& m) {
           nb::arg("color_matrix"),
           nb::arg("color_range"));
 
-  nb::class_<CudaDecoders> decoders(
-      m, "_CudaDecoders", "The native implementation of `CudaDecoders`.");
+  nb::class_<CudaVideoDecoders> decoders(
+      m,
+      "_CudaVideoDecoders",
+      "The native implementation of `CudaVideoDecoders`.");
   decoders.def(
       "__init__",
-      [](CudaDecoders* self,
+      [](CudaVideoDecoders* self,
          const CUDAConfig& device_config,
          unsigned int frames_in_flight,
          std::vector<std::pair<int, int>> size_buckets,
          std::optional<size_t> max_memory_bytes,
          std::optional<int> num_lanes) {
-        new (self) CudaDecoders(
+        new (self) CudaVideoDecoders(
             device_config,
-            CudaDecodersOptions{
+            CudaVideoDecodersOptions{
                 .frames_in_flight = frames_in_flight,
                 .size_buckets = std::move(size_buckets),
                 .max_memory_bytes = max_memory_bytes,
@@ -218,10 +220,10 @@ void register_cuda_decoders(nb::module_& m) {
       nb::arg("size_buckets"),
       nb::arg("max_memory_bytes").none(),
       nb::arg("num_lanes").none());
-  spdl::async_decoders::bind_methods<CudaDecoders, CUDABuffer>(decoders);
+  spdl::async_decoders::bind_methods<CudaVideoDecoders, CUDABuffer>(decoders);
   decoders.def(
       "open_stream",
-      [](CudaDecoders& self,
+      [](CudaVideoDecoders& self,
          const spdl::core::VideoCodec& codec,
          CudaStreamOptions options) {
         nb::gil_scoped_release release;
@@ -231,7 +233,7 @@ void register_cuda_decoders(nb::module_& m) {
       nb::arg("options"));
   decoders.def(
       "is_shut_down",
-      &CudaDecoders::is_shut_down,
+      &CudaVideoDecoders::is_shut_down,
       "Whether `shutdown` has been called.");
   nb::class_<FrameBatcher>(
       m,
@@ -251,9 +253,9 @@ void register_cuda_decoders(nb::module_& m) {
           &FrameBatcher::flush,
           nb::call_guard<nb::gil_scoped_release>());
   m.def(
-      "_shared_cuda_decoders",
+      "_shared_cuda_video_decoders",
       [](const CUDAConfig& config) {
-        return shared_cuda_decoders(config.device_index);
+        return shared_cuda_video_decoders(config.device_index);
       },
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("device_config"));
@@ -301,7 +303,7 @@ void register_cuda_decoders(nb::module_& m) {
       nb::arg("device_config"));
   m.def(
       "_wait_background_shutdowns",
-      &CudaDecoders::wait_background_shutdowns,
+      &CudaVideoDecoders::wait_background_shutdowns,
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("timeout"));
 }
@@ -315,7 +317,7 @@ class NvDecUnsupportedStreamError : public std::runtime_error {
 };
 } // namespace
 
-void register_cuda_decoders(nb::module_& m) {
+void register_cuda_video_decoders(nb::module_& m) {
   nb::exception<NvDecUnsupportedStreamError>(
       m, "NvDecUnsupportedStreamError", PyExc_RuntimeError)
       .doc() = kNvDecUnsupportedStreamErrorDoc;

@@ -67,8 +67,8 @@ enum class RocmOutputFormat {
   BGR,
 };
 
-/// Tuning of `RocmDecoders`. Fixed at construction.
-struct RocmDecodersOptions {
+/// Tuning of `RocmVideoDecoders`. Fixed at construction.
+struct RocmVideoDecodersOptions {
   /// Surface sizes to allocate decode surfaces at. A clip uses the
   /// smallest-area size that covers its coded width and height. A clip larger
   /// than every size gets its own surfaces at its coded size; a lane keeps
@@ -84,5 +84,8 @@ struct RocmDecodersOptions {
   /// that an engine has work while a lane parses or waits on the host.
   std::optional<int> num_lanes;
 };
+
+/// The earlier name of `RocmVideoDecodersOptions`.
+using RocmDecodersOptions = RocmVideoDecodersOptions;
 
 } // namespace spdl::rocm

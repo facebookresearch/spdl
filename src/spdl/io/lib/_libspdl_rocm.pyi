@@ -61,7 +61,7 @@ class ROCmBuffer:
     def metadata(self, /) -> spdl.io.lib._spdl_core.FramesMetadata | None:
         """
         Metadata of the frames (:py:class:`FramesMetadata`), or ``None``
-        if the producer provides none. Buffers from :py:class:`RocmDecoders` carry the
+        if the producer provides none. Buffers from :py:class:`RocmVideoDecoders` carry the
         presentation timestamp of each frame.
 
         .. versionadded:: 0.10.0
@@ -119,12 +119,12 @@ class _RocmFuture:
     def id(self) -> int: ...
 
 class _RocmDecodeOptions:
-    """Per-clip options of `RocmDecoders`."""
+    """Per-clip options of `RocmVideoDecoders`."""
 
     def __init__(self, pix_fmt: str, frame_indices: Sequence[int], color_matrix: str, color_range: str) -> None: ...
 
-class _RocmDecoders:
-    """The native implementation of `RocmDecoders`."""
+class _RocmVideoDecoders:
+    """The native implementation of `RocmVideoDecoders`."""
 
     def start(self) -> None: ...
 
@@ -138,4 +138,4 @@ class _RocmDecoders:
 
     def shutdown(self, wait: bool = True) -> None: ...
 
-def _rocm_decoders(device_config: ROCmConfig, *, size_buckets: Sequence[tuple[int, int]] | None = None, frames_in_flight: int = 2, max_memory_bytes: int | None = None, num_lanes: int | None = None) -> _RocmDecoders: ...
+def _rocm_video_decoders(device_config: ROCmConfig, *, size_buckets: Sequence[tuple[int, int]] | None = None, frames_in_flight: int = 2, max_memory_bytes: int | None = None, num_lanes: int | None = None) -> _RocmVideoDecoders: ...

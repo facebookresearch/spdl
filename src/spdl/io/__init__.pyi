@@ -62,9 +62,11 @@ from spdl.io._core import (
     transfer_buffer as transfer_buffer,
     transfer_buffer_cpu as transfer_buffer_cpu,
 )
-from spdl.io._cuda_decoders import (
+from spdl.io._cuda_video_decoders import (
     cuda_decoders as cuda_decoders,
+    cuda_video_decoders as cuda_video_decoders,
     CudaDecoders as CudaDecoders,
+    CudaVideoDecoders as CudaVideoDecoders,
 )
 from spdl.io._fuse import fuse as fuse
 from spdl.io._nvdec_decoder import NvDecDecoder as NvDecDecoder
@@ -79,7 +81,9 @@ from spdl.io._rocm import (
     DEFAULT_SIZE_BUCKETS as DEFAULT_SIZE_BUCKETS,
     rocm_config as rocm_config,
     rocm_decoders as rocm_decoders,
+    rocm_video_decoders as rocm_video_decoders,
     RocmDecoders as RocmDecoders,
+    RocmVideoDecoders as RocmVideoDecoders,
 )
 from spdl.io._sampling import (
     AllFrames as AllFrames,
@@ -188,9 +192,9 @@ __all__ = [
     "nvdec_decoder",
     "NvDecDecoder",
     "NvDecUnsupportedStreamError",
-    # From _cuda_decoders
-    "cuda_decoders",
-    "CudaDecoders",
+    # From _cuda_video_decoders
+    "cuda_video_decoders",
+    "CudaVideoDecoders",
     "transfer_buffer",
     "transfer_buffer_cpu",
     # From _fuse
@@ -205,8 +209,8 @@ __all__ = [
     # From _rocm
     "DEFAULT_SIZE_BUCKETS",
     "rocm_config",
-    "rocm_decoders",
-    "RocmDecoders",
+    "rocm_video_decoders",
+    "RocmVideoDecoders",
     # From _sampling
     "AllFrames",
     "ClipSampling",

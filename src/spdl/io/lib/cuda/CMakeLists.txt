@@ -18,7 +18,7 @@ message(STATUS "########################################")
 set(src
   register.cpp
   buffer.cpp
-  cuda_decoders.cpp
+  cuda_video_decoders.cpp
   decoding_nvjpeg.cpp
   fused.cpp
   storage.cpp

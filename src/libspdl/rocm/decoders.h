@@ -44,7 +44,7 @@ class UnsupportedStreamError : public std::runtime_error {
 /// thread.
 using RocmFuture = core::Future<ROCmBuffer>;
 
-/// Per-clip options of `RocmDecoders`.
+/// Per-clip options of `RocmVideoDecoders`.
 struct RocmDecodeOptions {
   /// Pixel format of the output.
   RocmOutputFormat format = RocmOutputFormat::NV12;
@@ -68,7 +68,7 @@ struct RocmDecodeOptions {
 ///
 /// Construction is cheap. The device side is initialized by `start()`, or by
 /// the first `decode_future()`.
-class RocmDecoders {
+class RocmVideoDecoders {
   std::unique_ptr<detail::Pool> pool_;
   std::mutex mutex_;
 
@@ -77,13 +77,13 @@ class RocmDecoders {
  public:
   using Options = RocmDecodeOptions;
 
-  RocmDecoders(ROCmConfig config, RocmDecodersOptions options);
-  RocmDecoders(const RocmDecoders&) = delete;
-  RocmDecoders& operator=(const RocmDecoders&) = delete;
-  RocmDecoders(RocmDecoders&&) = delete;
-  RocmDecoders& operator=(RocmDecoders&&) = delete;
+  RocmVideoDecoders(ROCmConfig config, RocmVideoDecodersOptions options);
+  RocmVideoDecoders(const RocmVideoDecoders&) = delete;
+  RocmVideoDecoders& operator=(const RocmVideoDecoders&) = delete;
+  RocmVideoDecoders(RocmVideoDecoders&&) = delete;
+  RocmVideoDecoders& operator=(RocmVideoDecoders&&) = delete;
   /// Waits for the submitted clips, then releases everything.
-  ~RocmDecoders();
+  ~RocmVideoDecoders();
 
   /// Initializes the device side: lane threads, VA-API displays.
   void start();
@@ -107,7 +107,7 @@ class RocmDecoders {
   bool supports(const core::VideoCodec& codec);
 
   /// Counters and gauges for performance analysis; see
-  /// `spdl.io.RocmDecoders.stats` for their meaning.
+  /// `spdl.io.RocmVideoDecoders.stats` for their meaning.
   core::DecodersStats stats() const;
 
   /// Stops the lanes. With `wait`, the queued clips are decoded first;
@@ -115,6 +115,9 @@ class RocmDecoders {
   void shutdown(bool wait = true);
 };
 
-static_assert(core::AsyncDecoders<RocmDecoders, ROCmBuffer>);
+static_assert(core::AsyncDecoders<RocmVideoDecoders, ROCmBuffer>);
+
+/// The earlier name of `RocmVideoDecoders`.
+using RocmDecoders = RocmVideoDecoders;
 
 } // namespace spdl::rocm

@@ -82,8 +82,8 @@ std::unique_ptr<ROCmBuffer> allocate_output(
     const ROCmConfig& config,
     uintptr_t stream);
 
-// Counters for performance analysis (see `RocmDecoders.stats()`), updated by
-// the submitting threads and the lanes. Times are summed over the lanes.
+// Counters for performance analysis (see `RocmVideoDecoders.stats()`), updated
+// by the submitting threads and the lanes. Times are summed over the lanes.
 struct Counters {
   std::atomic<int64_t> clips{0};
   std::atomic<int64_t> frames{0};
@@ -108,19 +108,19 @@ struct Counters {
 // Nanoseconds since `t0`.
 int64_t elapsed_ns(std::chrono::steady_clock::time_point t0);
 
-// The device side of `RocmDecoders`: lanes, the job queue, the cache of
+// The device side of `RocmVideoDecoders`: lanes, the job queue, the cache of
 // surface sets and the thread that releases evicted sets.
 class Pool {
  public:
   const ROCmConfig config;
-  const RocmDecodersOptions options;
+  const RocmVideoDecodersOptions options;
   // Surfaces per set: the largest decoded picture buffer (16 references), the
   // frames waiting to be copied, and the picture being decoded.
   const int surfaces_per_set;
   DeviceInfo device;
   Counters counters;
 
-  Pool(ROCmConfig config, RocmDecodersOptions options);
+  Pool(ROCmConfig config, RocmVideoDecodersOptions options);
   Pool(const Pool&) = delete;
   Pool& operator=(const Pool&) = delete;
   Pool(Pool&&) = delete;
@@ -164,7 +164,7 @@ class Pool {
   std::condition_variable cv_;
   std::deque<Job> queue_;
   // `start` and `shutdown` are called by one thread at a time (see
-  // `RocmDecoders`); `submit` and `stats` from any thread.
+  // `RocmVideoDecoders`); `submit` and `stats` from any thread.
   std::atomic<bool> started_{false};
   // Guarded by `mutex_`.
   bool stopping_ = false;

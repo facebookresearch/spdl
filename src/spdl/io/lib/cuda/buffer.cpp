@@ -318,7 +318,7 @@ written on, as seen from the calling thread.
           async_decoders::metadata_getter<CUDABuffer>(),
           async_decoders::metadata_signature(),
           R"(Metadata of the frames (:py:class:`FramesMetadata`), or ``None``
-if the producer provides none. Buffers from :py:class:`CudaDecoders`,
+if the producer provides none. Buffers from :py:class:`CudaVideoDecoders`,
 :py:class:`NvDecDecoder` and :py:func:`decode_packets_nvdec` carry the
 presentation timestamp of each frame.
 

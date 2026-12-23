@@ -56,15 +56,15 @@ The simplest way to use hardware-accelerated decoding is with :py:func:`~spdl.io
 
 .. _bulk-decoding-cuda-decoders:
 
-Decoding Many Clips with CudaDecoders
--------------------------------------
+Decoding Many Clips with CudaVideoDecoders
+------------------------------------------
 
-To decode many clips, for example in a training data pipeline, use :py:func:`~spdl.io.cuda_decoders`.
-It creates a :py:class:`~spdl.io.CudaDecoders` for one GPU, which decodes the clips on its own worker
+To decode many clips, for example in a training data pipeline, use :py:func:`~spdl.io.cuda_video_decoders`.
+It creates a :py:class:`~spdl.io.CudaVideoDecoders` for one GPU, which decodes the clips on its own worker
 threads (lanes), with a pool of NVDEC decoders shared by all lanes.
-Call :py:meth:`~spdl.io.CudaDecoders.decode` from any number of threads, or keep many clips in flight from
-one thread with :py:meth:`~spdl.io.CudaDecoders.decode_future` or
-:py:meth:`~spdl.io.CudaDecoders.decode_async`.
+Call :py:meth:`~spdl.io.CudaVideoDecoders.decode` from any number of threads, or keep many clips in flight from
+one thread with :py:meth:`~spdl.io.CudaVideoDecoders.decode_future` or
+:py:meth:`~spdl.io.CudaVideoDecoders.decode_async`.
 
 .. code-block:: python
 
@@ -78,13 +78,13 @@ one thread with :py:meth:`~spdl.io.CudaDecoders.decode_future` or
            torch.cuda.caching_allocator_delete,
        ),
    )
-   with spdl.io.cuda_decoders(cfg) as decoders:
+   with spdl.io.cuda_video_decoders(cfg) as decoders:
        packets = spdl.io.demux_video("video.mp4", bsf="h264_mp4toannexb")
        buffer = decoders.decode(packets, pix_fmt="rgb")
        frames = torch.from_dlpack(buffer)  # [num_frames, 3, height, width]
 
 When a clip only needs some of its frames, for example 16 frames sampled from a window of 64 for
-training, use :py:meth:`~spdl.io.CudaDecoders.sample_decode`, the GPU counterpart of
+training, use :py:meth:`~spdl.io.CudaVideoDecoders.sample_decode`, the GPU counterpart of
 :py:func:`~spdl.io.sample_decode_video`.
 The ``sampling_config`` argument says which frames to output, the same way on the CPU and the GPU:
 
@@ -134,15 +134,15 @@ decoding them saves less.
 
 .. _cuda-decoders-vs-nvdec-decoder:
 
-CudaDecoders or NvDecDecoder?
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+CudaVideoDecoders or NvDecDecoder?
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 :py:class:`~spdl.io.NvDecDecoder`, :py:func:`~spdl.io.decode_packets_nvdec` and
-:py:func:`~spdl.io.streaming_load_video_nvdec` decode with a :py:class:`~spdl.io.CudaDecoders` of the
+:py:func:`~spdl.io.streaming_load_video_nvdec` decode with a :py:class:`~spdl.io.CudaVideoDecoders` of the
 GPU that they share, created with the default options on first use.
 They keep their interfaces: a call decodes one clip (or one chunk of a stream) and returns buffers
 allocated with the allocator of the given CUDA config, complete on return.
-Use :py:class:`~spdl.io.CudaDecoders` directly to decode many clips:
+Use :py:class:`~spdl.io.CudaVideoDecoders` directly to decode many clips:
 
 .. list-table::
    :header-rows: 1
@@ -150,16 +150,16 @@ Use :py:class:`~spdl.io.CudaDecoders` directly to decode many clips:
 
    * -
      - ``NvDecDecoder`` and the ``*_nvdec`` functions
-     - ``CudaDecoders``
+     - ``CudaVideoDecoders``
    * - Decoders
-     - The shared ``CudaDecoders`` of the GPU, with the default options
+     - The shared ``CudaVideoDecoders`` of the GPU, with the default options
      - Your own object, with your number of lanes, size buckets and memory cap
    * - Concurrency
      - The call waits for its clip; one Python thread per clip in flight
      - Futures, so one thread can keep many clips in flight
    * - Output buffer
      - Copied into a buffer of the given CUDA config, complete on return
-     - Allocated at submission with the allocator of the ``CudaDecoders``, ordered on its stream
+     - Allocated at submission with the allocator of the ``CudaVideoDecoders``, ordered on its stream
    * - Fixed-size batches of a stream
      - Supported (``streaming_load_video_nvdec``, ``NvDecDecoder.init_buffer``)
      - Not supported
@@ -179,7 +179,7 @@ SPDL outputs the decoded frames of these streams:
 
 Streams that the GPU does not decode, or does not output in these formats, raise
 :py:class:`~spdl.io.NvDecUnsupportedStreamError`, and
-:py:meth:`~spdl.io.CudaDecoders.supports` returns ``False`` for them, so that they
+:py:meth:`~spdl.io.CudaVideoDecoders.supports` returns ``False`` for them, so that they
 can be decoded on the CPU instead. Current GPUs (for example A100, H100 and GB300) do not decode H.264 4:4:4.
 
 Like NV12, the output of 4:4:4 streams has an even size: an odd width or height is cropped by one column
@@ -322,7 +322,7 @@ Crop and resize can be combined for efficient preprocessing:
    tensor = spdl.io.to_torch(buffer)
    # tensor.shape: (num_frames, 3, 224, 224)
 
-The same options are available per clip with :py:class:`CudaDecoders`:
+The same options are available per clip with :py:class:`CudaVideoDecoders`:
 
 .. code-block:: python
 
@@ -764,7 +764,7 @@ See Also
 - :doc:`basic` - High-level loading functions
 - :doc:`decoding_overview` - Understanding the decoding pipeline
 - :py:func:`spdl.io.decode_packets_nvdec` - Hardware-accelerated decoding function
-- :py:func:`spdl.io.cuda_decoders` - Bulk decoding of many clips on one GPU
+- :py:func:`spdl.io.cuda_video_decoders` - Bulk decoding of many clips on one GPU
 - :py:func:`spdl.io.streaming_load_video_nvdec` - Streaming hardware-accelerated decoding
 - :py:func:`spdl.io.nv12_to_rgb` - NV12 to RGB conversion
 - :py:class:`spdl.io.BSF` - Bitstream filter class

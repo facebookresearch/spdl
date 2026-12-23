@@ -33,12 +33,12 @@ nb::module_ import_core_types(nb::module_& m) {
 
 NB_MODULE(SPDL_CUDA_EXT_NAME, m) {
   auto core = import_core_types(m);
-  // `CudaDecoders` reports completions to event loops through the completion
-  // queue of `_spdl_core`.
+  // `CudaVideoDecoders` reports completions to event loops through the
+  // completion queue of `_spdl_core`.
   m.attr("_CompletionQueue") = core.attr("_CompletionQueue");
   spdl::cuda::register_types(m);
   spdl::cuda::register_buffers(m);
-  spdl::cuda::register_cuda_decoders(m);
+  spdl::cuda::register_cuda_video_decoders(m);
   spdl::cuda::register_decoding_nvjpeg(m);
   spdl::cuda::register_storage(m);
   spdl::cuda::register_transfer(m);

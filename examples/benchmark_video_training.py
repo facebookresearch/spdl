@@ -28,13 +28,13 @@ per run, and measures what each arm delivers to the training loop:
      - read, demux
      - :py:func:`spdl.io.decode_packets_nvdec` (NVDEC resizes and converts to
        RGB), frame selection and crop
-   * - ``cuda_decoders``
+   * - ``cuda_video_decoders``
      - read, demux to Annex B
-     - one ``spdl.io.cuda_decoders`` per GPU (RGB output), frame selection,
+     - one ``spdl.io.cuda_video_decoders`` per GPU (RGB output), frame selection,
        resize and crop on the GPU, on a side CUDA stream
-   * - ``rocm_decoders``
+   * - ``rocm_video_decoders``
      - read, demux to Annex B
-     - as ``cuda_decoders``, with one ``spdl.io.rocm_decoders`` per AMD GPU
+     - as ``cuda_video_decoders``, with one ``spdl.io.rocm_video_decoders`` per AMD GPU
        (PyTorch's ROCm build)
    * - ``synthetic``
      - none
@@ -81,7 +81,7 @@ VideoMAE ViT-B/16:
    cpu (64 decode threads/rank)      338 ± 2                24%         77.2
    nvdec (7 threads/rank)            359 ± 0                26%          6.5
    nvdec (28 threads/rank)           444 ± 1                32%         12.3
-   cuda_decoders (32 threads)        553 ± 6                40%         20.7
+   cuda_video_decoders (32 threads)  553 ± 6                40%         20.7
 
 ``CPU %`` is the CPU time of the trainer and loader processes as a percentage
 of the host's CPUs. With VideoMAE's input, data loading is the bottleneck. The
@@ -89,18 +89,18 @@ NVDEC arm with enough threads is 31% faster than the CPU arm, at a sixth of its
 CPU. With R3D-18 (a light model, 0.5 s windows), the CPU arm reaches 1,629
 samples/s (47% of model-only) and the NVDEC arm 1,807 with 14 threads per rank.
 
-With ``cuda_decoders`` (32 decoding threads per rank), training reaches
+With ``cuda_video_decoders`` (32 decoding threads per rank), training reaches
 553 samples/s, 40% of model-only and 25% more than the NVDEC arm, at a quarter
 of the CPU arm's CPU. It is limited by the NVDEC engines and by the decoders'
 interference with the training step in the same process (see below). With
-R3D-18, ``cuda_decoders`` reaches 2,244 samples/s, 64% of model-only and 38%
+R3D-18, ``cuda_video_decoders`` reaches 2,244 samples/s, 64% of model-only and 38%
 more than the CPU arm.
 
 .. image:: ../../_static/data/example_benchmark_video_training_h100.png
 
-**Where to run** ``cuda_decoders``
+**Where to run** ``cuda_video_decoders``
 
-With ``cuda_decoders`` in the trainer process, a training step on the H100
+With ``cuda_video_decoders`` in the trainer process, a training step on the H100
 host takes about 175 ms even when its batch is ready, against 91 ms for the
 model alone. The decoders map, convert and copy every frame of the 64-frame
 window on their worker threads, and these CUDA calls, made in the trainer's
@@ -118,9 +118,9 @@ remove most of it:
   CUDA IPC (:py:mod:`torch.multiprocessing`).
 - ``--gpu-select-frames`` passes the sampled frame indices to the decoder,
   which then outputs only those 16 frames instead of the 64 of the window
-  (``sample_decode`` of ``CudaDecoders`` and ``RocmDecoders``).
+  (``sample_decode`` of ``CudaVideoDecoders`` and ``RocmVideoDecoders``).
 
-VideoMAE ViT-B/16, NVIDIA H100 host, ``cuda_decoders`` with 14 lanes (the
+VideoMAE ViT-B/16, NVIDIA H100 host, ``cuda_video_decoders`` with 14 lanes (the
 default) and 32 decoding threads per rank, 300 measured steps per run:
 
 .. code-block:: text
@@ -157,16 +157,16 @@ arm. Each arm uses its fastest setting in the sweep below:
    arm                                         samples/s    % of model-only   CPU %
    no loader (model only)                     1,628 ± 17              100%      4.2
    cpu (160 decode threads/rank)                775 ± 1                48%     82.9
-   rocm_decoders (16 lanes, 64 threads)         554 ± 1                34%     18.6
-   rocm_decoders, frame selection
+   rocm_video_decoders (16 lanes, 64 threads)   554 ± 1                34%     18.6
+   rocm_video_decoders, frame selection
      (16 lanes, 48 threads)                     636 ± 2                39%     17.2
 
 On this host the CPU arm is the fastest. With frame selection,
-``rocm_decoders`` reaches 82% of the CPU arm's throughput at about a fifth of
+``rocm_video_decoders`` reaches 82% of the CPU arm's throughput at about a fifth of
 its CPU. It is limited by the four decode engines per GPU, which it keeps
 busy with 16 lanes, and by sharing the GPU with training: a step with its
 batch ready takes 100-125 ms, against 79 ms for the model alone.
-``RocmDecoders`` does not decode the pictures that it neither outputs nor
+``RocmVideoDecoders`` does not decode the pictures that it neither outputs nor
 uses as references, which on these clips (H.264 with B-frames) is a large
 share of the 145 frames each sample decodes.
 
@@ -179,22 +179,22 @@ within the sweep only. The CPU arm's 160 and 192 threads ran with the table.
 
    cpu                                      64: 641   96: 733   128: 776
    cpu (the table's host, 3 runs)          128: 761  160: 775   192: 774
-   rocm_decoders, frame selection
+   rocm_video_decoders, frame selection
      8 lanes                                32: 578   48: 576    64: 576
      12 lanes                               32: 603   48: 603    64: 603
      16 lanes                               32: 602   48: 608    64: 608
-   rocm_decoders
+   rocm_video_decoders
      8 / 12 / 16 lanes        (32 / 48 / 64 threads)  508 / 529 / 535
 
-``--gpu-decode-in-subprocess`` is not supported with ``rocm_decoders``: the
-output of :py:class:`~spdl.io.RocmDecoders` must be used in the process that
+``--gpu-decode-in-subprocess`` is not supported with ``rocm_video_decoders``: the
+output of :py:class:`~spdl.io.RocmVideoDecoders` must be used in the process that
 decodes it.
 
 .. image:: ../../_static/data/example_benchmark_video_training_mi300x.png
 
 **Hybrid decoding** (``--hybrid``)
 
-With ``cuda_decoders`` or ``rocm_decoders`` and frame selection, a
+With ``cuda_video_decoders`` or ``rocm_video_decoders`` and frame selection, a
 :py:meth:`~spdl.pipeline.PipelineBuilder.path_variants` stage in the loader
 subprocess sends each clip either to the GPU decoders or to FFmpeg on a CPU
 thread pool, which decodes only the sampled frames and the pictures they
@@ -207,7 +207,7 @@ free slot; the CPU share follows from the speeds of the two decoders.
 path's frames are converted with the GPU decoders' conversion and the same
 post-processing, so both paths give bit-identical clips (H.264 decoding is
 exact). With ``--gpu-decode-in-subprocess`` the loader subprocess finishes the
-CPU path's clips on the GPU; otherwise (``rocm_decoders``) it sends the NV12
+CPU path's clips on the GPU; otherwise (``rocm_video_decoders``) it sends the NV12
 frames to the trainer process, which uploads and finishes them.
 
 With ``--gpu-decode-in-subprocess`` both decoders run in the loader
@@ -228,31 +228,31 @@ region, 3 runs per arm in one job per host (samples/s):
 .. code-block:: text
 
    8x H100 (model only: 1,397)
-     cuda_decoders, frame selection, loader subprocess    830 ± 85
-     cpu, 64 threads/rank, sample_decode_video            440 ± 3
-     hybrid dispatch, 24 CPU threads/rank                 932 ± 9   (38% on CPU)
+     cuda_video_decoders, frame selection, loader subprocess    830 ± 85
+     cpu, 64 threads/rank, sample_decode_video                  440 ± 3
+     hybrid dispatch, 24 CPU threads/rank                       932 ± 9   (38% on CPU)
 
    8x MI300X (model only: 1,571)
-     rocm_decoders, frame selection (16 lanes, 48 thr.)   616 ± 10
-     cpu, 160 threads/rank, sample_decode_video         1,027 ± 4
-     hybrid fraction 0.7, 96 CPU threads/rank           1,157 ± 8
-     hybrid dispatch, 96 CPU threads/rank               1,026 ± 5   (51% on CPU)
+     rocm_video_decoders, frame selection (16 lanes, 48 thr.)   616 ± 10
+     cpu, 160 threads/rank, sample_decode_video               1,027 ± 4
+     hybrid fraction 0.7, 96 CPU threads/rank                 1,157 ± 8
+     hybrid dispatch, 96 CPU threads/rank                     1,026 ± 5   (51% on CPU)
 
 8x MI300X, the clips on local disk, 4 runs per arm in one job (model only:
 1,570):
 
 .. code-block:: text
 
-   rocm_decoders, frame selection (16 lanes, 48 thr.)   601 ± 2
-   cpu, 160 threads/rank, sample_decode_video       1,066 ± 3
-   hybrid fraction 0.7, 96 CPU threads/rank           1,194 ± 14
-   hybrid dispatch, GPU budget 16, 96 CPU threads     1,229 ± 14  (64% on CPU)
-   hybrid dispatch, GPU budget 20, 128 CPU threads    1,236 ± 15  (63% on CPU)
+   rocm_video_decoders, frame selection (16 lanes, 48 thr.)   601 ± 2
+   cpu, 160 threads/rank, sample_decode_video               1,066 ± 3
+   hybrid fraction 0.7, 96 CPU threads/rank                 1,194 ± 14
+   hybrid dispatch, GPU budget 16, 96 CPU threads           1,229 ± 14  (64% on CPU)
+   hybrid dispatch, GPU budget 20, 128 CPU threads          1,236 ± 15  (63% on CPU)
 
 On H100 the training step, not the decoders, is the limit: the data wait is
 under 1%, but a step with its batch ready takes 153 ms against 92 ms for the
 model alone, because of the loader's GPU work on the same GPU. Decoding a part
-of the clips on the CPU shortens the step to 136 ms. On MI300X ``RocmDecoders``
+of the clips on the CPU shortens the step to 136 ms. On MI300X ``RocmVideoDecoders``
 decodes in the trainer process, and each clip it decodes costs the trainer
 CPU time and step time. With the default GPU budget, dispatch keeps half of
 the clips on the GPU. With a budget near the number of lanes
@@ -357,9 +357,15 @@ from torch.nn.parallel import DistributedDataParallel as DDP
 
 _LG: logging.Logger = logging.getLogger(__name__)
 
-ARMS: tuple[str, ...] = ("synthetic", "cpu", "nvdec", "cuda_decoders", "rocm_decoders")
+ARMS: tuple[str, ...] = (
+    "synthetic",
+    "cpu",
+    "nvdec",
+    "cuda_video_decoders",
+    "rocm_video_decoders",
+)
 """The data-loading arms."""
-_DECODERS_ARMS: tuple[str, ...] = ("cuda_decoders", "rocm_decoders")
+_DECODERS_ARMS: tuple[str, ...] = ("cuda_video_decoders", "rocm_video_decoders")
 """The arms with a decoder object per GPU (``_GpuDecoders``)."""
 
 RECIPES: dict[str, dict[str, Any]] = {
@@ -461,26 +467,26 @@ class BenchmarkConfig:
     """``cpu``: decode concurrency in the loader subprocess; GPU arms:
     concurrency of the decode stage."""
     num_lanes: int | None = None
-    """``cuda_decoders``, ``rocm_decoders``: lanes (``None``: the default)."""
+    """``cuda_video_decoders``, ``rocm_video_decoders``: lanes (``None``: the default)."""
     frames_in_flight: int = 2
     gpu_decoder_mode: str = "thread"
     """``"thread"`` (blocking calls in a thread pool) or ``"async"``."""
     gpu_pix_fmt: str = "rgb"
-    """``cuda_decoders``, ``rocm_decoders`` output: ``"rgb"`` or ``"nv12"``."""
+    """``cuda_video_decoders``, ``rocm_video_decoders`` output: ``"rgb"`` or ``"nv12"``."""
     gpu_select_frames: bool = False
-    """``cuda_decoders``, ``rocm_decoders``: pass the sampled frame indices to
+    """``cuda_video_decoders``, ``rocm_video_decoders``: pass the sampled frame indices to
     the decoder, so that it outputs only those frames (``sample_decode`` of
-    ``CudaDecoders`` and ``RocmDecoders``)."""
+    ``CudaVideoDecoders`` and ``RocmVideoDecoders``)."""
     gpu_decode_in_subprocess: bool = False
-    """``cuda_decoders``: decode and post-process in the loader subprocess (on
+    """``cuda_video_decoders``: decode and post-process in the loader subprocess (on
     the rank's GPU) instead of the trainer process; the clips are handed to the
-    trainer with CUDA IPC. Not supported by ``rocm_decoders``, whose output
+    trainer with CUDA IPC. Not supported by ``rocm_video_decoders``, whose output
     must be used in the process that decodes it."""
     cpu_select_frames: bool = False
     """``cpu``: decode only the sampled frames and the pictures they reference
     (:py:func:`spdl.io.sample_decode_video`)."""
     hybrid: str = ""
-    """``cuda_decoders``, ``rocm_decoders`` (needs ``gpu_select_frames``):
+    """``cuda_video_decoders``, ``rocm_video_decoders`` (needs ``gpu_select_frames``):
     decode part of the clips with FFmpeg on the CPU, the rest with the GPU
     decoders. ``""``: off; ``"dispatch"``: work-conserving dispatch, each clip
     goes to whichever decoder has a free slot (``hybrid_gpu_budget`` clips in
@@ -829,7 +835,7 @@ class _NvdecDecode:
 
 
 class _GpuDecoders:
-    """One ``CudaDecoders`` (or ``RocmDecoders``) per GPU, shared by the decode
+    """One ``CudaVideoDecoders`` (or ``RocmVideoDecoders``) per GPU, shared by the decode
     stage's concurrent tasks; outputs are post-processed on a side stream."""
 
     def __init__(self, cfg: BenchmarkConfig, device: torch.device) -> None:
@@ -860,10 +866,10 @@ class _GpuDecoders:
             torch.cuda.caching_allocator_alloc,
             torch.cuda.caching_allocator_delete,
         )
-        if cfg.arm == "rocm_decoders":
+        if cfg.arm == "rocm_video_decoders":
             # On PyTorch's ROCm build, `torch.cuda` drives the AMD GPU: the
             # stream is a HIP stream and the allocator allocates HIP memory.
-            decoders = spdl.io.rocm_decoders(
+            decoders = spdl.io.rocm_video_decoders(
                 spdl.io.rocm_config(
                     device_index=device.index or 0, stream=stream, allocator=allocator
                 ),
@@ -874,7 +880,7 @@ class _GpuDecoders:
             self._cuda_cfg = spdl.io.cuda_config(
                 device_index=device.index or 0, stream=stream, allocator=allocator
             )
-            decoders = spdl.io.cuda_decoders(
+            decoders = spdl.io.cuda_video_decoders(
                 self._cuda_cfg,
                 frames_in_flight=cfg.frames_in_flight,
                 num_lanes=cfg.num_lanes,
@@ -1281,8 +1287,8 @@ def _decode_process(
     stop: Any,
     started: Any,
 ) -> None:
-    """Diagnostic: fetch, demux and decode with ``CudaDecoders`` (or
-    ``RocmDecoders``) on
+    """Diagnostic: fetch, demux and decode with ``CudaVideoDecoders`` (or
+    ``RocmVideoDecoders``) on
     the rank's GPU, dropping the frames, until ``stop`` is set. ``rank`` is the
     global rank, which selects the shard of clips."""
     torch.set_num_threads(1)
@@ -1344,7 +1350,7 @@ def _hybrid_paths(
     """Hybrid decoding: route each fetched clip to the GPU path or to the CPU
     path (FFmpeg decode to NV12). With ``gpu_decode_in_subprocess``, both
     paths finish the clip on the rank's GPU in the loader subprocess (GPU
-    path: demux, ``CudaDecoders``; CPU path: upload, RGB conversion), handed to
+    path: demux, ``CudaVideoDecoders``; CPU path: upload, RGB conversion), handed to
     the trainer with CUDA IPC. Otherwise the GPU path only demuxes and the
     trainer process decodes the packets or finishes the CPU path's frames
     (:py:meth:`_GpuDecoders.decode_hybrid`)."""
@@ -2265,7 +2271,7 @@ _FLAGS: dict[str, str] = {
 }
 
 
-# Options that only the ``cuda_decoders`` and ``rocm_decoders`` arms use.
+# Options that only the ``cuda_video_decoders`` and ``rocm_video_decoders`` arms use.
 _DECODERS_ONLY = (
     "gpu_select_frames",
     "gpu_decode_in_subprocess",
@@ -2338,12 +2344,12 @@ def parse_args(
             p.error("--hybrid with --gpu-decode-in-subprocess needs --gpu-pix-fmt rgb")
         if not cfg.gpu_decode_in_subprocess and cfg.gpu_decoder_mode != "thread":
             p.error("--hybrid in the trainer process needs --gpu-decoder-mode thread")
-        if cfg.arm == "rocm_decoders" and cfg.gpu_pix_fmt != "nv12":
-            p.error("--hybrid with --arm rocm_decoders needs --gpu-pix-fmt nv12")
-    if cfg.arm == "rocm_decoders" and cfg.gpu_decode_in_subprocess:
+        if cfg.arm == "rocm_video_decoders" and cfg.gpu_pix_fmt != "nv12":
+            p.error("--hybrid with --arm rocm_video_decoders needs --gpu-pix-fmt nv12")
+    if cfg.arm == "rocm_video_decoders" and cfg.gpu_decode_in_subprocess:
         p.error(
             "--gpu-decode-in-subprocess is not supported with --arm "
-            "rocm_decoders: RocmDecoders' output must be used in the process "
+            "rocm_video_decoders: RocmVideoDecoders' output must be used in the process "
             "that decodes it."
         )
     return cfg, args

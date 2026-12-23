@@ -64,7 +64,7 @@ struct CUDABuffer {
   std::shared_ptr<ReadyEvent> ready_event{};
 
   /// Metadata of the frames, if the producer provides it (e.g. the decoders
-  /// of `CudaDecoders`).
+  /// of `CudaVideoDecoders`).
   core::FramesMetadataPtr metadata{};
 
   /// Make `stream` wait on the device until the buffer is ready.

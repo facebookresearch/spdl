@@ -22,10 +22,10 @@ namespace spdl::core {
 ///
 /// An asynchronous decoder is one object per device that decodes many clips
 /// concurrently on worker threads it owns, and hands each clip's frames back
-/// as a `Buffer` (e.g. a CUDA or ROCm buffer). The backends (`CudaDecoders`,
-/// `RocmDecoders`) differ in how they use the hardware, but share this
-/// interface, its result type `Future<Buffer>` and its statistics
-/// `DecodersStats`:
+/// as a `Buffer` (e.g. a CUDA or ROCm buffer). The backends
+/// (`CudaVideoDecoders`, `RocmVideoDecoders`) differ in how they use the
+/// hardware, but share this interface, its result type `Future<Buffer>` and its
+/// statistics `DecodersStats`:
 ///
 /// - `Options` is the backend's type of per-clip options (for example the
 ///   output format), default-constructible to the backend's defaults.

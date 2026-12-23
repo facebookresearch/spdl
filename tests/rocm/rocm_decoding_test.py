@@ -4,7 +4,7 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Tests of the AMD GPU video decoder (:py:func:`spdl.io.rocm_decoders`).
+"""Tests of the AMD GPU video decoder (:py:func:`spdl.io.rocm_video_decoders`).
 
 The decoding tests need an AMD GPU with libva and Mesa's VA-API driver, and a
 ROCm build of PyTorch; they are skipped elsewhere.
@@ -164,12 +164,14 @@ class RocmConfigTest(unittest.TestCase):
         cfg = spdl.io.rocm_config(device_index=0)
         self.assertEqual(cfg.device_index, 0)
         self.assertEqual(cfg.stream, 0x2)
-        decoders = spdl.io.rocm_decoders(cfg, num_lanes=2, max_memory_bytes=1 << 30)
+        decoders = spdl.io.rocm_video_decoders(
+            cfg, num_lanes=2, max_memory_bytes=1 << 30
+        )
         decoders.shutdown()
 
     def test_shutdown_before_start(self) -> None:
         """An object shut down before its first use cannot be started later."""
-        decoders = spdl.io.rocm_decoders(spdl.io.rocm_config(device_index=0))
+        decoders = spdl.io.rocm_video_decoders(spdl.io.rocm_config(device_index=0))
         decoders.shutdown()
         with self.assertRaisesRegex(RuntimeError, "shut down"):
             decoders.__enter__()
@@ -179,16 +181,16 @@ class RocmConfigTest(unittest.TestCase):
         """Invalid options are rejected when the object is created."""
         cfg = spdl.io.rocm_config(device_index=0)
         with self.assertRaises(ValueError):
-            spdl.io.rocm_decoders(cfg, frames_in_flight=0)
+            spdl.io.rocm_video_decoders(cfg, frames_in_flight=0)
         with self.assertRaises(ValueError):
-            spdl.io.rocm_decoders(cfg, num_lanes=0)
+            spdl.io.rocm_video_decoders(cfg, num_lanes=0)
         with self.assertRaises(ValueError):
-            spdl.io.rocm_decoders(cfg, size_buckets=[(0, 720)])
+            spdl.io.rocm_video_decoders(cfg, size_buckets=[(0, 720)])
 
 
 @_requires_rocm
 class _GpuTestCase(unittest.TestCase):
-    decoders: "spdl.io.RocmDecoders"
+    decoders: "spdl.io.RocmVideoDecoders"
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -196,7 +198,7 @@ class _GpuTestCase(unittest.TestCase):
             raise unittest.SkipTest("Requires a ROCm build of PyTorch.")
         if not torch.cuda.is_available():
             raise unittest.SkipTest("Requires an AMD GPU.")
-        cls.decoders = spdl.io.rocm_decoders(spdl.io.rocm_config(device_index=0))
+        cls.decoders = spdl.io.rocm_video_decoders(spdl.io.rocm_config(device_index=0))
         try:
             cls.decoders.__enter__()
         except RuntimeError as e:
@@ -492,7 +494,7 @@ class RocmDecodingTest(_GpuTestCase):
 
     def test_stats(self) -> None:
         """The counters account for the clips, and the lane times add up."""
-        decoders = spdl.io.rocm_decoders(
+        decoders = spdl.io.rocm_video_decoders(
             spdl.io.rocm_config(device_index=0), num_lanes=2
         )
         good = _encode("h264", 640, 360)
@@ -710,7 +712,7 @@ class RocmAsyncShutdownTest(_GpuTestCase):
 
     def _run(self, wait: bool) -> "list[spdl.io.ROCmBuffer | BaseException]":
         path = _encode("hevc", 640, 360)
-        decoders = spdl.io.rocm_decoders(
+        decoders = spdl.io.rocm_video_decoders(
             spdl.io.rocm_config(device_index=0), num_lanes=1
         )
 
@@ -749,7 +751,7 @@ class RocmEvictionTest(_GpuTestCase):
         super().setUpClass()
         cls.decoders.shutdown()
         # Smaller than two surface sets.
-        cls.decoders = spdl.io.rocm_decoders(
+        cls.decoders = spdl.io.rocm_video_decoders(
             spdl.io.rocm_config(device_index=0),
             num_lanes=1,
             max_memory_bytes=8 << 20,
@@ -773,7 +775,7 @@ class RocmOwnSizeTest(_GpuTestCase):
         super().setUpClass()
         cls.decoders.shutdown()
         # Every clip below is larger than the only bucket; no memory cap.
-        cls.decoders = spdl.io.rocm_decoders(
+        cls.decoders = spdl.io.rocm_video_decoders(
             spdl.io.rocm_config(device_index=0), num_lanes=1, size_buckets=[(64, 64)]
         )
 

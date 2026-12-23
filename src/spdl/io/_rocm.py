@@ -8,9 +8,9 @@
 
 __all__ = [
     "DEFAULT_SIZE_BUCKETS",
-    "RocmDecoders",
+    "RocmVideoDecoders",
     "rocm_config",
-    "rocm_decoders",
+    "rocm_video_decoders",
 ]
 
 import asyncio
@@ -45,7 +45,7 @@ DEFAULT_SIZE_BUCKETS: tuple[tuple[int, int], ...] = (
     (3840, 2160),
     (2160, 3840),
 )
-"""The default surface sizes ``(width, height)`` of :py:func:`rocm_decoders`:
+"""The default surface sizes ``(width, height)`` of :py:func:`rocm_video_decoders`:
 both orientations of the common video sizes.
 
 .. versionadded:: 0.10.0
@@ -103,12 +103,12 @@ def _options(
     )
 
 
-class RocmDecoders:
-    """RocmDecoders()
+class RocmVideoDecoders:
+    """RocmVideoDecoders()
 
     Decodes many videos on the hardware video decode engines of one AMD GPU.
 
-    Create it with :py:func:`rocm_decoders`.
+    Create it with :py:func:`rocm_video_decoders`.
 
     It works like an executor: :py:meth:`decode_future` (or
     :py:meth:`decode_async`) takes the packets of one clip and returns a future
@@ -119,7 +119,7 @@ class RocmDecoders:
 
     Internally, worker threads ("lanes") take clips from a shared queue.
     Each lane drives one decode engine. Decode surfaces are allocated per size
-    bucket (see ``size_buckets`` of :py:func:`rocm_decoders`) and kept across
+    bucket (see ``size_buckets`` of :py:func:`rocm_video_decoders`) and kept across
     clips, so a clip only creates a lightweight decoding context. The frames
     are copied out asynchronously into one buffer per clip.
 
@@ -130,7 +130,7 @@ class RocmDecoders:
                       |
                       v
     +---------------------------------------------------------------+
-    | RocmDecoders (one per AMD GPU)                                |
+    | RocmVideoDecoders (one per AMD GPU)                           |
     |                                                               |
     | Clip queue      [clip] [clip] [clip] ...                      |
     |                   |                                           |
@@ -221,7 +221,7 @@ class RocmDecoders:
           import spdl.io
           import torch
 
-          decoders = spdl.io.rocm_decoders(spdl.io.rocm_config(device_index=0))
+          decoders = spdl.io.rocm_video_decoders(spdl.io.rocm_config(device_index=0))
           with decoders:
               packets = spdl.io.demux_video(src, bsf="h264_mp4toannexb")
               buffer = decoders.decode(packets)
@@ -244,8 +244,8 @@ class RocmDecoders:
         max_memory_bytes: int | None,
         num_lanes: int | None,
     ) -> None:
-        log_api_usage_once("spdl.io.rocm_decoders")
-        self._impl: Any = _libspdl_rocm._rocm_decoders(
+        log_api_usage_once("spdl.io.rocm_video_decoders")
+        self._impl: Any = _libspdl_rocm._rocm_video_decoders(
             device_config,
             size_buckets=None if size_buckets is None else list(size_buckets),
             frames_in_flight=frames_in_flight,
@@ -256,7 +256,7 @@ class RocmDecoders:
             _libspdl_rocm._CompletionQueue
         )
 
-    def __enter__(self) -> "RocmDecoders":
+    def __enter__(self) -> "RocmVideoDecoders":
         """Initialize the device side (decode threads and their connections to
         the video driver)."""
         self._impl.start()
@@ -294,11 +294,11 @@ class RocmDecoders:
                 - ``"rgb"``, ``"bgr"``: planar ``uint8``
                   ``[num_frames, 3, height, width]``, converted on the GPU
                   from the decoder output with ``color_matrix`` and
-                  ``color_range``; the conversion of :py:class:`CudaDecoders`.
+                  ``color_range``; the conversion of :py:class:`CudaVideoDecoders`.
             color_matrix: The matrix of the RGB/BGR conversion: ``"auto"``
                 (follow the stream's tags; BT.601 when untagged), ``"bt601"``,
                 ``"bt709"`` or ``"bt2020"``. See
-                :py:meth:`CudaDecoders.decode`.
+                :py:meth:`CudaVideoDecoders.decode`.
             color_range: The range of the YUV samples: ``"auto"`` (follow the
                 stream's tags; limited when untagged), ``"limited"`` or
                 ``"full"``.
@@ -395,7 +395,7 @@ class RocmDecoders:
     ) -> "ROCmBuffer":
         """Decode the selected frames of one clip and return them.
 
-        The AMD counterpart of :py:meth:`CudaDecoders.sample_decode`, with
+        The AMD counterpart of :py:meth:`CudaVideoDecoders.sample_decode`, with
         the same selection (``sampling_config``). The output is the same as
         decoding all the frames with :py:meth:`decode` and selecting them, but
         only the decoding
@@ -406,7 +406,7 @@ class RocmDecoders:
         Args:
             packets: The packets of one video clip. See :py:meth:`decode`.
             sampling_config: The frames to output (keyword only); see
-                :py:meth:`CudaDecoders.sample_decode`.
+                :py:meth:`CudaVideoDecoders.sample_decode`.
             pix_fmt, color_matrix, color_range: See :py:meth:`decode`.
 
         Returns:
@@ -531,20 +531,20 @@ class RocmDecoders:
         self._loops.close(wait=True)
 
 
-def rocm_decoders(
+def rocm_video_decoders(
     device_config: "ROCmConfig",
     *,
     size_buckets: Sequence[tuple[int, int]] | None = None,
     frames_in_flight: int = 2,
     max_memory_bytes: int | None = None,
     num_lanes: int | None = None,
-) -> RocmDecoders:
-    """Create a :py:class:`RocmDecoders`, which decodes videos on the
+) -> RocmVideoDecoders:
+    """Create a :py:class:`RocmVideoDecoders`, which decodes videos on the
     hardware video decode engines of an AMD GPU.
 
     Construction is cheap: nothing is allocated until the first
-    :py:meth:`~RocmDecoders.decode` (or ``decode_future``, ``decode_async``) or
-    :py:meth:`~RocmDecoders.__enter__`.
+    :py:meth:`~RocmVideoDecoders.decode` (or ``decode_future``, ``decode_async``) or
+    :py:meth:`~RocmVideoDecoders.__enter__`.
     Create one object per device and share it; it is thread-safe.
 
     Args:
@@ -579,10 +579,16 @@ def rocm_decoders(
 
     .. versionadded:: 0.10.0
     """
-    return RocmDecoders(
+    return RocmVideoDecoders(
         device_config,
         size_buckets=size_buckets,
         frames_in_flight=frames_in_flight,
         max_memory_bytes=max_memory_bytes,
         num_lanes=num_lanes,
     )
+
+
+# The earlier names. They are not in ``__all__``, so the documentation shows
+# only the new names.
+RocmDecoders = RocmVideoDecoders
+rocm_decoders = rocm_video_decoders
