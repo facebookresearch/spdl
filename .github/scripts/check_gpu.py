@@ -21,6 +21,11 @@ def check_nvdec() -> None:
     assert spdl.io.utils.built_with_nvcodec()
 
 
+def check_nvjpeg() -> None:
+    print("Checking that SPDL is built with NVJPEG", flush=True)
+    assert spdl.io.utils.built_with_nvjpeg()
+
+
 def check_rocm() -> None:
     print("Checking that SPDL is built with ROCm", flush=True)
     assert spdl.io.utils.built_with_rocm()
@@ -32,6 +37,8 @@ def main():
     check_cuda()
     if "nvdec" in sys.argv:
         check_nvdec()
+    if "nvjpeg" in sys.argv:
+        check_nvjpeg()
     if "rocm" in sys.argv:
         check_rocm()
 
