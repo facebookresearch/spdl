@@ -682,6 +682,9 @@ def load_image_batch_nvjpeg(
 
     This function decodes images using nvJPEG and resize them with NPP.
     If the GPU has hardware JPEG decoders, the images are decoded with them.
+    If not, the images are decoded with the CUDA implementation of nvJPEG
+    (CUDA kernels on the GPU), one at a time, which is slower. It uses the :py:class:`CudaJpegDecoders` that SPDL shares for
+    each GPU.
 
     .. versionchanged:: 0.10.0
        ``width`` and ``height`` are optional (were required).

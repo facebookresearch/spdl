@@ -9,3 +9,4 @@ Development Notes
    packets_and_frames_lifecycle
    shared_memory_ownership
    gpu_video_decoding
+   gpu_jpeg_decoding
