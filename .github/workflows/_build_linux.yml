@@ -121,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ffmpeg-version: ${{ inputs.ffmpeg-versions }}
+        ffmpeg-version: ${{ fromJSON( inputs.ffmpeg-versions ) }}
     runs-on: ${{ inputs.machine }}
     defaults:
       run:
