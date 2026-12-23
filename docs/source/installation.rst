@@ -72,7 +72,7 @@ Requirements
 * Supported OS: Linux (aarch64, x64), macOS, Windows
 
 * Build requirements
-    - C++20 compiler (Tested on GCC 11 and Clang 15)
+    - C++20 compiler with `std::format` support (Tested on GCC 14 and Clang 17)
     - CMake, Ninja
     - (Optional) CUDA Toolkit
     - (Optional) ROCm SDK, for the AMD GPU video decoder (Linux x64)
