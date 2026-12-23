@@ -107,6 +107,24 @@ if (SPDL_USE_NVJPEG)
   target_compile_definitions("${name}" PRIVATE "CUDA_API_PER_THREAD_DEFAULT_STREAM")
   target_link_libraries("${name}" PUBLIC spdl_cuda PRIVATE "${nvjpeg_deps}")
 
+  # The static library of nvJPEG does not hide its symbols (about
+  # 1,400 internal and API symbols have default visibility). Another library
+  # in the process, such as one that bundles its own libnvjpeg, can define the
+  # same symbols. So when it is linked statically, this library:
+  # - does not export its symbols (`--exclude-libs`, and a version script
+  #   that exports only SPDL's API), so that other libraries do not bind to
+  #   SPDL's copy, and
+  # - binds its own references to its own definitions (`-Bsymbolic`), so that
+  #   another copy that is loaded with global visibility does not replace
+  #   SPDL's copy in SPDL's calls.
+  # Check with `nm -D --defined-only`: only `spdl::` symbols are exported.
+  if (SPDL_LINK_STATIC_NVJPEG AND UNIX AND NOT APPLE)
+    target_link_options("${name}" PRIVATE
+      "LINKER:--exclude-libs,libnvjpeg_static.a:libculibos.a"
+      "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/nvjpeg/spdl_nvjpeg.map"
+      "LINKER:-Bsymbolic")
+  endif()
+
   # The library is installed in `site-packages/spdl/io/lib`. NVIDIA's pip
   # packages install nvJPEG in `site-packages/nvidia/cu<major>/lib`
   # (CUDA 13), or `site-packages/nvidia/nvjpeg/lib` (CUDA 12). It is
