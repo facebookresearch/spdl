@@ -20,7 +20,6 @@ NvjpegApi load() {
   const RuntimeLibrary library{
       .name = "nvJPEG",
       .file = "libnvjpeg",
-      .dependencies = {},
       .env_var = "SPDL_NVJPEG_PATH",
       .pip_package = "nvidia-nvjpeg",
       .pip_dir_cu12 = "nvjpeg",

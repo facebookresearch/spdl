@@ -51,35 +51,23 @@ endif()
 
 if (SPDL_USE_NVJPEG)
   list(APPEND srcs
+    detail/resize.cu
     nvjpeg/decoders.cpp
     nvjpeg/decoding.cpp
     nvjpeg/detail/api.cpp
     nvjpeg/detail/utils.cpp
   )
-  if (SPDL_USE_NPPI)
-    list(APPEND srcs
-      npp/detail/api.cpp
-      npp/detail/resize.cpp
-      npp/detail/utils.cpp
-    )
-  endif()
 
   if (SPDL_LINK_STATIC_NVJPEG)
     list(APPEND deps CUDA::nvjpeg_static)
-    if (SPDL_USE_NPPI)
-      list(APPEND deps CUDA::nppig_static)
-    endif()
   elseif (UNIX)
-    # nvJPEG and NPP are loaded when they are used for the first time, so
-    # that libspdl_cuda loads without them.
+    # nvJPEG is loaded when it is used for the first time, so that
+    # libspdl_cuda loads without it.
     set(load_nvjpeg_at_runtime ON)
     list(APPEND srcs detail/runtime_library.cpp)
     list(APPEND deps ${CMAKE_DL_LIBS})
   else()
     list(APPEND deps CUDA::nvjpeg)
-    if (SPDL_USE_NPPI)
-      list(APPEND deps CUDA::nppig)
-    endif()
   endif()
 endif()
 

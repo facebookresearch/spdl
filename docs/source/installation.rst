@@ -41,9 +41,8 @@ Build can be customized through the environment variables;
 - ``SPDL_USE_NVCODEC=1``: Enable
   `NVIDIA VIDEO CODEC <https://developer.nvidia.com/video-codec-sdk>`_
   integration, i.e. GPU video decoder and direct CUDA memory placement
-- ``SPDL_USE_NVJPEG=1``: Enable GPU JPEG decoding with nvJPEG, and
-  ``SPDL_USE_NPPI=1`` to resize the images with NPP. They need the headers of
-  nvJPEG and NPP at build time. On Linux, the libraries are loaded at run time
+- ``SPDL_USE_NVJPEG=1``: Enable GPU JPEG decoding with nvJPEG. It needs the
+  headers of nvJPEG at build time. On Linux, the library is loaded at run time
   (see :ref:`GPU JPEG decoding <installation-nvjpeg>`).
 - ``SPDL_USE_ROCM=1``: Enable the AMD GPU video decoder
   (:py:func:`spdl.io.rocm_video_decoders`). It needs the HIP SDK and rocDecode's
@@ -84,7 +83,7 @@ Requirements
     - (Optional) Numba
     - (Optional) Jax
     - (Optional) CUDA runtime
-    - (Optional) nvJPEG and NPP, for GPU JPEG decoding (see
+    - (Optional) nvJPEG, for GPU JPEG decoding (see
       :ref:`GPU JPEG decoding <installation-nvjpeg>`)
     - (Optional) HIP runtime, rocDecode, libva and Mesa's VA-API driver, for
       the AMD GPU video decoder (see :ref:`AMD GPUs <installation-amd-gpus>`)
@@ -96,28 +95,24 @@ GPU JPEG decoding (nvJPEG)
 
 :py:func:`spdl.io.decode_image_nvjpeg`, :py:func:`spdl.io.load_image_batch_nvjpeg`
 and :py:func:`spdl.io.cuda_jpeg_decoders` decode JPEG images on NVIDIA GPUs with
-nvJPEG, and resize them with NPP. The Linux CUDA wheels do not include these
-libraries. SPDL loads them when it decodes the first image, so the other
-functions of SPDL work without them.
+nvJPEG. The Linux CUDA wheels do not include nvJPEG. SPDL loads it when it
+decodes the first image, so the other functions of SPDL work without it.
 
-* Install the libraries of the CUDA major version of SPDL:
-  ``pip install nvidia-nvjpeg-cu12 nvidia-npp-cu12`` for CUDA 12, or
-  ``pip install "nvidia-nvjpeg==13.*" "nvidia-npp==13.*"`` for CUDA 13.
-  NPP is necessary only to resize images. The CUDA Toolkit also includes
-  the libraries.
-* SPDL looks for ``libnvjpeg.so.<CUDA major version>`` and
-  ``libnppig.so.<CUDA major version>`` in this order:
+* Install nvJPEG of the CUDA major version of SPDL:
+  ``pip install nvidia-nvjpeg-cu12`` for CUDA 12, or
+  ``pip install "nvidia-nvjpeg==13.*"`` for CUDA 13. The CUDA Toolkit also
+  includes nvJPEG.
+* SPDL looks for ``libnvjpeg.so.<CUDA major version>`` in this order:
 
-  1. ``SPDL_NVJPEG_PATH`` (nvJPEG) and ``SPDL_NPP_PATH`` (NPP), if they are
-     set: the library file, or the directory that contains it. SPDL does not
-     look in other places then.
+  1. ``SPDL_NVJPEG_PATH``, if it is set: the library file, or the directory
+     that contains it. SPDL does not look in other places then.
   2. NVIDIA's pip packages: next to the CUDA runtime that is loaded, and in
      the ``site-packages`` directory of SPDL.
   3. The search path of the dynamic linker (for example, ``LD_LIBRARY_PATH``).
   4. The CUDA Toolkit: ``$CUDA_HOME/lib64``, ``$CUDA_PATH/lib64`` and
      ``/usr/local/cuda/lib64``.
 
-* If SPDL does not find a library, the function that needs it raises
+* If SPDL does not find nvJPEG, the function that needs it raises
   ``RuntimeError`` with the name of the package to install.
 
 .. _installation-amd-gpus:
@@ -175,7 +170,6 @@ Optional Dependencies
 * `Perfetto <https://perfetto.dev/docs/instrumentation/tracing-sdk>`_ (`Apache 2.0 <https://github.com/google/perfetto/blob/v41.0/LICENSE>`_)
 * `CUDA Toolkit <https://developer.nvidia.com/cuda-toolkit>`_ †† (`CUDA Toolkit EULA <https://docs.nvidia.com/cuda/eula/index.html>`_) and the following family of libraries covered by the same EULA
     * `nvJPEG <https://docs.nvidia.com/cuda/nvjpeg/index.html>`_
-    * `NPP <https://developer.nvidia.com/npp>`_
 * The header files of `Video Codec SDK <https://gitlab.com/nvidia/video/video-codec-sdk>`_ ††
 
   The header files of video codec SDK (``nvcuvid.h`` and ``cuviddec.h``),
