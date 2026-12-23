@@ -441,6 +441,57 @@ PyTorch's caching allocator can reuse freed memory as soon as the work queued on
 stream completes. If a consumer uses the buffer on another stream, keep the buffer alive until
 that consumer's work completes.
 
+.. _bulk-decoding-cuda-jpeg-decoders:
+
+Decoding Many JPEG Images with CudaJpegDecoders
+-----------------------------------------------
+
+To decode many JPEG images, for example in a training data pipeline, use
+:py:func:`~spdl.io.cuda_jpeg_decoders`.
+It creates a :py:class:`~spdl.io.CudaJpegDecoders` for one GPU.
+Call :py:meth:`~spdl.io.CudaJpegDecoders.decode` from any number of threads.
+If the GPU has hardware JPEG decoders, the images are decoded with them.
+
+.. code-block:: python
+
+   import spdl.io
+   import torch
+
+   cfg = spdl.io.cuda_config(
+       device_index=0,
+       allocator=(
+           torch.cuda.caching_allocator_alloc,
+           torch.cuda.caching_allocator_delete,
+       ),
+   )
+   with spdl.io.cuda_jpeg_decoders(cfg) as decoders:
+       buffer = decoders.decode(jpeg_bytes, scale_width=224, scale_height=224)
+       images = spdl.io.to_torch(buffer)  # [num_images, 3, 224, 224]
+
+The object keeps a pool of decoder states. Each call takes an idle state, and returns it at the
+end. A new state takes up to about 100 milliseconds to create, but it is kept for later calls.
+So threads that come and go do not create states again.
+:py:func:`~spdl.io.load_image_batch_nvjpeg` and :py:func:`~spdl.io.decode_image_nvjpeg` use the
+decoders that SPDL shares for each device.
+
+.. _cuda-jpeg-decoders-streams:
+
+Using the output on another stream
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The output of a call is allocated with the allocator of the call's ``device_config``, and is
+ordered on its stream. When a consumer reads the output on another stream, protect the output
+before it is freed. There are two methods:
+
+- Make the decoding stream wait for the consumer's work, for example with
+  ``decoding_stream.wait_stream(consumer_stream)``, before the output is freed.
+- Keep the output until the consumer's work completes, for example with
+  ``consumer_stream.synchronize()``.
+
+``Tensor.record_stream`` does not protect the output, because PyTorch does not own the memory of
+the output, also when it comes from PyTorch's caching allocator. Without protection, the caching
+allocator can give the memory to the next output while the consumer still reads it.
+
 Streaming Decoding
 ------------------
 

@@ -51,6 +51,7 @@ endif()
 
 if (SPDL_USE_NVJPEG)
   list(APPEND srcs
+    nvjpeg/decoders.cpp
     nvjpeg/decoding.cpp
     nvjpeg/detail/utils.cpp
   )

@@ -21,6 +21,7 @@ from . import (
     _config,
     _convert,
     _core,
+    _cuda_jpeg_decoders,
     _cuda_video_decoders,
     _fuse,
     _nvdec_decoder,
@@ -42,6 +43,7 @@ _mods = [
     # Low-level APIs
     _core,
     _cuda_video_decoders,
+    _cuda_jpeg_decoders,
     _nvdec_decoder,
     _convert,
     _fuse,
