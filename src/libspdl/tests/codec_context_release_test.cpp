@@ -233,6 +233,7 @@ TEST_F(CodecContextReleaseTest, FreesOnTheCallingThreadWhenTheQueueIsFull) {
   constexpr uint64_t kNumContexts = 64;
   auto packets = demux();
   std::vector<AVCodecContextPtr> contexts;
+  contexts.reserve(kNumContexts);
   for (uint64_t i = 0; i < kNumContexts; ++i) {
     contexts.push_back(get_decode_codec_ctx_ptr(
         get_codecpar(*packets->codec),
@@ -258,6 +259,7 @@ TEST_F(CodecContextReleaseTest, IsSafeUnderConcurrentCallers) {
   constexpr uint64_t kTotal = kNumCallers * kNumCalls;
   const std::vector<int> threads{1, 2, 4};
   std::vector<Decoded> expected;
+  expected.reserve(threads.size());
   for (auto t : threads) {
     expected.push_back(decode(t));
   }
@@ -265,6 +267,7 @@ TEST_F(CodecContextReleaseTest, IsSafeUnderConcurrentCallers) {
 
   std::atomic<int> mismatches{0};
   std::vector<std::thread> callers;
+  callers.reserve(kNumCallers);
   for (int c = 0; c < kNumCallers; ++c) {
     callers.emplace_back([&, c] {
       for (int i = 0; i < kNumCalls; ++i) {
