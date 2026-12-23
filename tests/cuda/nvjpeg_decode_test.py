@@ -30,6 +30,12 @@ if not spdl.io.utils.built_with_nvjpeg():
 MAX_ABS_DIFF = 8
 MEAN_ABS_DIFF = 0.5
 
+# The GPU resize (area interpolation to downscale, linear interpolation to
+# upscale) and the CPU resize (bicubic) use different filters.
+# On these images, the difference is at most 15, and 1.5 on average (A100).
+RESIZE_MAX_ABS_DIFF = 32
+RESIZE_MEAN_ABS_DIFF = 2.5
+
 
 def _import_pil_image() -> Any:
     """Import `PIL.Image`. Skip the test if Pillow is not installed, because
@@ -240,6 +246,35 @@ class TestNvjpegDecode(unittest.TestCase):
         self.assertFalse(torch.equal(tensor[0], tensor[1]))
         self.assertFalse(torch.equal(tensor[1], tensor[2]))
         self.assertFalse(torch.equal(tensor[2], tensor[0]))
+
+    @parameterized.expand(
+        [
+            ("downscale", (456, 256), (224, 224)),
+            ("downscale_large", (1280, 720), (224, 224)),
+            ("upscale", (224, 224), (456, 456)),
+        ]
+    )
+    def test_resize_matches_cpu(
+        self, _: str, src_size: tuple[int, int], dst_size: tuple[int, int]
+    ) -> None:
+        """The resized images are close to the ones of the CPU resize."""
+        data = _encode_jpeg(*src_size)
+        width, height = dst_size
+        filter_desc = spdl.io.get_video_filter_desc(
+            scale_width=width, scale_height=height, scale_mode=None, pix_fmt="rgb24"
+        )
+        cpu = spdl.io.to_numpy(spdl.io.load_image(data, filter_desc=filter_desc))
+        expected = torch.from_numpy(cpu).int()
+
+        planar = _decode_each([data], scale_width=width, scale_height=height)
+        interleaved = _decode_batch(
+            [data, data], scale_width=width, scale_height=height, pix_fmt="rgb24"
+        )
+
+        for output in [planar[0].permute(1, 2, 0), interleaved[1]]:
+            diff = (output.cpu().int() - expected).abs()
+            self.assertLessEqual(diff.max().item(), RESIZE_MAX_ABS_DIFF)
+            self.assertLessEqual(diff.float().mean().item(), RESIZE_MEAN_ABS_DIFF)
 
     def test_async_resize_retains_decode_intermediate(self) -> None:
         """An asynchronous resize keeps its decoded source alive until completion."""

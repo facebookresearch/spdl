@@ -15,6 +15,7 @@
 
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
+#include "libspdl/cuda/detail/resize.h"
 #include "libspdl/cuda/nvjpeg/detail/api.h"
 #include "libspdl/cuda/nvjpeg/detail/utils.h"
 
@@ -36,11 +37,6 @@
 #include <process.h>
 #else
 #include <unistd.h>
-#endif
-
-#ifdef SPDL_USE_NPPI
-#include "libspdl/cuda/npp/detail/resize.h"
-#include "libspdl/cuda/npp/detail/utils.h"
 #endif
 
 namespace spdl::cuda {
@@ -397,39 +393,34 @@ std::vector<nvjpegImage_t> wrap_images(
   return images;
 }
 
-#ifdef SPDL_USE_NPPI
 // Resize the images that do not have the output size, without synchronization.
 void resize_batch(
-    nvjpegOutputFormat_t fmt,
     const std::vector<nvjpegImage_t>& decoded,
     const std::vector<detail::NVJPEGImageLayout>& layouts,
     void* out_data,
     const detail::NVJPEGImageLayout& out_meta,
-    const CUDAConfig& cuda_config) {
-  const NppStreamContext npp_context = detail::get_npp_stream_context(
-      cuda_config.stream, cuda_config.device_index);
-  nvjpegImage_t out_wrapper{};
+    cudaStream_t stream) {
+  const auto width = static_cast<int>(out_meta.width);
+  const auto height = static_cast<int>(out_meta.height);
+  std::vector<detail::ResizeSource> sources;
   for (size_t i = 0; i < decoded.size(); ++i) {
-    if (is_same_size(
-            layouts[i],
-            static_cast<int>(out_meta.width),
-            static_cast<int>(out_meta.height))) {
-      continue;
+    if (!is_same_size(layouts[i], width, height)) {
+      sources.push_back(
+          {.data = decoded[i].channel[0],
+           .pitch = static_cast<int>(decoded[i].pitch[0]),
+           .width = static_cast<int>(layouts[i].width),
+           .height = static_cast<int>(layouts[i].height),
+           .index = static_cast<int>(i)});
     }
-    detail::wrap_nvjpeg_image(out_data, out_meta, out_wrapper, i);
-    detail::resize_npp(
-        fmt,
-        decoded[i],
-        static_cast<int>(layouts[i].width),
-        static_cast<int>(layouts[i].height),
-        out_wrapper,
-        static_cast<int>(out_meta.width),
-        static_cast<int>(out_meta.height),
-        npp_context,
-        false);
   }
+  detail::resize_rgb(
+      stream,
+      sources,
+      out_meta.interleaved,
+      static_cast<uint8_t*>(out_data),
+      width,
+      height);
 }
-#endif
 
 constexpr size_t kDecodeBufferStep = 2 * 1024 * 1024;
 
@@ -894,37 +885,24 @@ CUDABufferPtr CudaJpegDecoders::decode_image(
       "Failed to decode an image.");
 
   if (resize && !is_same_size(src_meta, scale_width, scale_height)) {
-#ifndef SPDL_USE_NPPI
-    SPDL_FAIL(
-        "Image resizing while decoding with NVJPEG requires SPDL to be compiled with NPPI support.");
-#else
     detail::CUDAStreamSyncOnExceptionGuard cleanup_guard{cuda_config.stream};
     auto [buffer2, meta2] =
         get_output(fmt, scale_height, scale_width, cuda_config);
     if (!buffer2) {
       SPDL_FAIL_INTERNAL("NVJPEG output allocation returned a null buffer.");
     }
-    nvjpegImage_t resized{};
-    detail::wrap_nvjpeg_image(buffer2->data(), meta2, resized);
+    const auto stream = as_cuda_stream(cuda_config.stream);
+    resize_batch({decoded}, {src_meta}, buffer2->data(), meta2, stream);
 
-    detail::resize_npp(
-        fmt,
-        decoded,
-        static_cast<int>(src_meta.width),
-        static_cast<int>(src_meta.height),
-        resized,
-        scale_width,
-        scale_height,
-        cuda_config.stream,
-        cuda_config.device_index,
-        sync);
-
-    if (!sync) {
+    if (sync) {
+      CHECK_CUDA(
+          cudaStreamSynchronize(stream),
+          "Failed to synchronize stream after NVJPEG resize.");
+    } else {
       detail::retain_cuda_storage_dependencies(
           buffer2->storage, {buffer->storage});
     }
     return std::move(buffer2);
-#endif
   }
 
   if (sync) {
@@ -948,12 +926,6 @@ CUDABufferPtr CudaJpegDecoders::decode(
     SPDL_FAIL("No input is provided.");
   }
   const bool resize = validate_resize_dimensions(scale_width, scale_height);
-#ifndef SPDL_USE_NPPI
-  if (resize) {
-    SPDL_FAIL(
-        "Image resizing while decoding with NVJPEG requires SPDL to be compiled with NPPI support.");
-  }
-#endif
   auto fmt = detail::get_nvjpeg_output_format(pix_fmt);
   const auto stream = as_cuda_stream(cuda_config.stream);
   start();
@@ -1028,12 +1000,9 @@ CUDABufferPtr CudaJpegDecoders::decode(
     } release_guard{temp, stream};
     state->decode_batch(
         dataset, infos, decoded, fmt, stream, options_.max_batch_size, sync);
-#ifdef SPDL_USE_NPPI
     if (temp_data) {
-      resize_batch(
-          fmt, decoded, layouts, out_buffer->data(), out_meta, cuda_config);
+      resize_batch(decoded, layouts, out_buffer->data(), out_meta, stream);
     }
-#endif
   }
 
   if (sync) {
