@@ -117,7 +117,4 @@ class RocmVideoDecoders {
 
 static_assert(core::AsyncDecoders<RocmVideoDecoders, ROCmBuffer>);
 
-/// The earlier name of `RocmVideoDecoders`.
-using RocmDecoders = RocmVideoDecoders;
-
 } // namespace spdl::rocm

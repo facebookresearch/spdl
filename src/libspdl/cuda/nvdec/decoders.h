@@ -247,8 +247,4 @@ class CudaVideoDecoders {
 
 static_assert(spdl::core::AsyncDecoders<CudaVideoDecoders, CUDABuffer>);
 
-/// The earlier names of `CudaVideoDecoders` and `CudaVideoDecodersOptions`.
-using CudaDecoders = CudaVideoDecoders;
-using CudaDecodersOptions = CudaVideoDecodersOptions;
-
 } // namespace spdl::cuda

@@ -1001,9 +1001,3 @@ def _streaming_decode_batches(
         yield from batcher.push(buffer)
     if (last := batcher.flush()) is not None:
         yield last
-
-
-# The earlier names. They are not in ``__all__``, so the documentation shows
-# only the new names.
-CudaDecoders = CudaVideoDecoders
-cuda_decoders = cuda_video_decoders
