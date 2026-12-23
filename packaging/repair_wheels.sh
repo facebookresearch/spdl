@@ -53,10 +53,6 @@ for whl in "${input_dir}"/*.whl; do
                    --exclude libcudart.so.13    \
                    --exclude libnvjpeg.so.12    \
                    --exclude libnvjpeg.so.13    \
-                   --exclude libnppc.so.12      \
-                   --exclude libnppig.so.12     \
-                   --exclude libnppc.so.13      \
-                   --exclude libnppig.so.13     \
                    --exclude libamdhip64.so.7
     fi
 done
