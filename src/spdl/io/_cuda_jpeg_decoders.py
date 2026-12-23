@@ -21,7 +21,7 @@ from typing import Any, TYPE_CHECKING
 
 from spdl._internal import log_api_usage_once
 
-from .lib import _libspdl_cuda
+from .lib import _libspdl_nvjpeg
 
 if TYPE_CHECKING:
     from .lib._libspdl_cuda import CUDABuffer, CUDAConfig
@@ -292,7 +292,7 @@ def cuda_jpeg_decoders(
     .. versionadded:: 0.10.0
     """
     log_api_usage_once("spdl.io.cuda_jpeg_decoders")
-    native_class = getattr(_libspdl_cuda, "_CudaJpegDecoders", None)
+    native_class = getattr(_libspdl_nvjpeg, "_CudaJpegDecoders", None)
     if native_class is None:
         raise RuntimeError("SPDL is not built with NVJPEG support.")
     native = native_class(

@@ -50,25 +50,7 @@ if (SPDL_USE_NVCODEC)
 endif()
 
 if (SPDL_USE_NVJPEG)
-  list(APPEND srcs
-    detail/resize.cu
-    nvjpeg/decoders.cpp
-    nvjpeg/decoding.cpp
-    nvjpeg/detail/api.cpp
-    nvjpeg/detail/utils.cpp
-  )
-
-  if (SPDL_LINK_STATIC_NVJPEG)
-    list(APPEND deps CUDA::nvjpeg_static)
-  elseif (UNIX)
-    # nvJPEG is loaded when it is used for the first time, so that
-    # libspdl_cuda loads without it.
-    set(load_nvjpeg_at_runtime ON)
-    list(APPEND srcs detail/runtime_library.cpp)
-    list(APPEND deps ${CMAKE_DL_LIBS})
-  else()
-    list(APPEND deps CUDA::nvjpeg)
-  endif()
+  list(APPEND srcs detail/resize.cu)
 endif()
 
 if(SPDL_USE_TRACING)
@@ -82,9 +64,6 @@ message(STATUS "Building ${name}")
 add_library("${name}" SHARED "${srcs}")
 target_compile_definitions("${name}" PUBLIC "${SPDL_COMMON_DEFS}")
 target_compile_definitions("${name}" PRIVATE "CUDA_API_PER_THREAD_DEFAULT_STREAM")
-if (load_nvjpeg_at_runtime)
-  target_compile_definitions("${name}" PRIVATE "SPDL_NVJPEG_DLOPEN")
-endif()
 target_link_libraries("${name}" PUBLIC spdl_core "${deps}")
 target_include_directories(
   "${name}"
@@ -98,3 +77,49 @@ install(
   LIBRARY DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
   RUNTIME DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
   )
+
+###############################################################################
+# libspdl_nvjpeg: JPEG decoding with nvJPEG.
+#
+# It is a separate library, so that libspdl_cuda loads without nvJPEG.
+###############################################################################
+if (SPDL_USE_NVJPEG)
+  set(nvjpeg_srcs
+    nvjpeg/decoders.cpp
+    nvjpeg/decoding.cpp
+    nvjpeg/detail/api.cpp
+    nvjpeg/detail/utils.cpp
+  )
+  set(nvjpeg_deps)
+
+  if (SPDL_LINK_STATIC_NVJPEG)
+    list(APPEND nvjpeg_deps CUDA::nvjpeg_static)
+  elseif (UNIX)
+    # nvJPEG is loaded when it is used for the first time.
+    set(load_nvjpeg_at_runtime ON)
+    list(APPEND nvjpeg_srcs detail/runtime_library.cpp)
+    list(APPEND nvjpeg_deps ${CMAKE_DL_LIBS})
+  else()
+    list(APPEND nvjpeg_deps CUDA::nvjpeg)
+  endif()
+
+  if(SPDL_USE_TRACING)
+    list(APPEND nvjpeg_deps perfetto)
+  endif()
+
+  set(name spdl_nvjpeg)
+  message(STATUS "Building ${name}")
+  add_library("${name}" SHARED "${nvjpeg_srcs}")
+  target_compile_definitions("${name}" PRIVATE "CUDA_API_PER_THREAD_DEFAULT_STREAM")
+  if (load_nvjpeg_at_runtime)
+    target_compile_definitions("${name}" PRIVATE "SPDL_NVJPEG_DLOPEN")
+  endif()
+  target_link_libraries("${name}" PUBLIC spdl_cuda PRIVATE "${nvjpeg_deps}")
+
+  install(
+    TARGETS "${name}"
+    EXPORT "${name}Targets"
+    LIBRARY DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
+    RUNTIME DESTINATION "${SPDL_PYTHON_BINDING_INSTALL_PREFIX}/lib"
+    )
+endif()
