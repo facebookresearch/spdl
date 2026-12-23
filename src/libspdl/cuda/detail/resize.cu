@@ -147,8 +147,8 @@ void resize_rgb(
   TRACE_EVENT("decoding", "resize_rgb");
   const dim3 block{32, 8};
   for (size_t begin = 0; begin < sources.size(); begin += kMaxImagesPerLaunch) {
-    const auto num = std::min(
-        sources.size() - begin, static_cast<size_t>(kMaxImagesPerLaunch));
+    const auto num = (std::min)(sources.size() - begin,
+                                static_cast<size_t>(kMaxImagesPerLaunch));
     Sources batch{};
     std::copy_n(sources.begin() + begin, num, batch.images);
     const dim3 grid{

@@ -41,6 +41,10 @@ env:
   SPDL_USE_TRACING: 0
   SPDL_USE_CUDA: 1
   SPDL_USE_NVCODEC: "${{ inputs.use-nvdec == 'nvdec' }}"
+  # GPU JPEG decoding. `spdl_nvjpeg.dll` links nvJPEG dynamically (there is no
+  # static nvJPEG library for Windows). The wheel does not include the nvJPEG
+  # DLL; users install it with pip or the CUDA Toolkit.
+  SPDL_USE_NVJPEG: 1
 
 jobs:
   build:
@@ -130,6 +134,17 @@ jobs:
           install_wheel_artifacts package python -m pip install
           spdl --help
 
+          # nvJPEG, for the test that finds its DLL. The runner has no GPU, so
+          # the GPU JPEG decoding tests (tests/cuda) do not run.
+          cu_major="${{ inputs.cuda-version }}"
+          cu_major="${cu_major%%.*}"  # 13.0.3 -> 13
+          if (( cu_major >= 13 )); then
+            package="nvidia-nvjpeg==${cu_major}.*"
+          else
+            package="nvidia-nvjpeg-cu${cu_major}"
+          fi
+          python -m pip install "${package}"
+
           # Install PyTorch and others
           if [[ "${{ inputs.free-threaded }}" == 'ft' ]]; then
             python -m pip install torch numpy pytest pytest-xdist pytest-timeout pytest-rerunfailures==16.7 parameterized matplotlib
@@ -144,6 +159,7 @@ jobs:
         run: |
           source .github/scripts/helper.sh
           set -ex
+          python .github/scripts/check_gpu.py "${{inputs.use-nvdec}}" nvjpeg
           run_python_tests "${{ inputs.test-concurrency }}" \
               tests/io \
               tests/dataloader \
