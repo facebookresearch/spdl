@@ -45,6 +45,10 @@ Build can be customized through the environment variables;
   headers of nvJPEG at build time. It is used by the separate libraries
   ``libspdl_nvjpeg`` and ``_spdl_nvjpeg``
   (see :ref:`GPU JPEG decoding <installation-nvjpeg>`).
+- ``SPDL_LINK_STATIC_NVJPEG=1``: Link nvJPEG statically on Linux
+  (``libnvjpeg_static.a`` and ``libculibos.a`` of the CUDA Toolkit). Then
+  ``libspdl_nvjpeg`` does not need the nvJPEG library at run time, and it does
+  not export the symbols of nvJPEG. The Linux CUDA wheels are built with it.
 - ``SPDL_USE_ROCM=1``: Enable the AMD GPU video decoder
   (:py:func:`spdl.io.rocm_video_decoders`). It needs the HIP SDK and rocDecode's
   headers at build time (ROCm, or TheRock's ``rocm-sdk-devel``), and links the
@@ -96,11 +100,15 @@ GPU JPEG decoding (nvJPEG)
 
 :py:func:`spdl.io.decode_image_nvjpeg`, :py:func:`spdl.io.load_image_batch_nvjpeg`
 and :py:func:`spdl.io.cuda_jpeg_decoders` decode JPEG images on NVIDIA GPUs with
-nvJPEG. The Linux and Windows CUDA wheels do not include nvJPEG. It is used
-only by the extension module ``_spdl_nvjpeg``, which SPDL imports when it
-decodes the first image. So the other functions of SPDL work without it.
+nvJPEG.
 
-* Install nvJPEG of the CUDA major version of SPDL:
+* The Linux CUDA wheels include nvJPEG (linked statically). Nothing more is
+  necessary.
+* The Windows CUDA wheels do not include nvJPEG. It is used only by the
+  extension module ``_spdl_nvjpeg``, which SPDL imports when it decodes the
+  first image. So the other functions of SPDL work without it.
+* On Windows, or for a build from source without ``SPDL_LINK_STATIC_NVJPEG``,
+  install nvJPEG of the CUDA major version of SPDL:
   ``pip install "nvidia-nvjpeg==13.*"`` for CUDA 13, or
   ``pip install nvidia-nvjpeg-cu12`` for CUDA 12.
   SPDL finds the library of this package in the same ``site-packages``

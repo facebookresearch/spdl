@@ -133,17 +133,20 @@ if (SPDL_USE_NVJPEG)
   endif()
 
   # The library is installed in `site-packages/spdl/io/lib`. NVIDIA's pip
-  # packages install nvJPEG in `site-packages/nvidia/cu<major>/lib`
-  # (CUDA 13), or `site-packages/nvidia/nvjpeg/lib` (CUDA 12). It is
-  # not in the search path of the dynamic linker.
+  # packages install nvJPEG and the CUDA runtime in
+  # `site-packages/nvidia/cu<major>/lib` (CUDA 13), and nvJPEG in
+  # `site-packages/nvidia/nvjpeg/lib` (CUDA 12). These directories are not in
+  # the search path of the dynamic linker. When nvJPEG is linked statically,
+  # only the directory of the CUDA runtime is necessary.
   if (SPDL_BUILD_PYTHON_BINDING AND UNIX AND NOT APPLE)
     set(site_packages "$ORIGIN/../../..")
+    set(rpath "$ORIGIN")
     if (CUDAToolkit_VERSION_MAJOR GREATER_EQUAL 13)
-      set(pip_dirs "${site_packages}/nvidia/cu${CUDAToolkit_VERSION_MAJOR}/lib")
-    else()
-      set(pip_dirs "${site_packages}/nvidia/nvjpeg/lib")
+      list(APPEND rpath "${site_packages}/nvidia/cu${CUDAToolkit_VERSION_MAJOR}/lib")
+    elseif (NOT SPDL_LINK_STATIC_NVJPEG)
+      list(APPEND rpath "${site_packages}/nvidia/nvjpeg/lib")
     endif()
-    set_target_properties("${name}" PROPERTIES INSTALL_RPATH "$ORIGIN;${pip_dirs}")
+    set_target_properties("${name}" PROPERTIES INSTALL_RPATH "${rpath}")
   endif()
 
   install(
