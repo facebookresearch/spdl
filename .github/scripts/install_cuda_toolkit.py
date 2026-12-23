@@ -33,13 +33,23 @@ DEFAULT_BASE_URL: Final[str] = (
     "https://developer.download.nvidia.com/compute/cuda/redist"
 )
 DEFAULT_CUDA_VERSION: Final[str] = "13.0.3"
-COMPONENTS_TO_DOWNLOAD: Final[list[str]] = [
-    "cuda_cudart",
-    "cuda_nvcc",
-    "cuda_crt",
-    "libnvvm",
-    "cuda_cccl",
-]
+# The components to build CUDA code, by CUDA major version.
+# CUDA 12 has the crt headers and NVVM in `cuda_nvcc`.
+DEFAULT_COMPONENTS: Final[dict[int, list[str]]] = {
+    12: ["cuda_cudart", "cuda_nvcc", "cuda_cccl"],
+    13: ["cuda_cudart", "cuda_nvcc", "cuda_crt", "libnvvm", "cuda_cccl"],
+}
+
+
+def get_default_components(cuda_version: str) -> list[str]:
+    """Return the components to build CUDA code with the CUDA version."""
+    major = int(cuda_version.split(".")[0])
+    if major not in DEFAULT_COMPONENTS:
+        raise ValueError(
+            f"No default components for CUDA {cuda_version}. "
+            "Specify them with --component."
+        )
+    return DEFAULT_COMPONENTS[major]
 
 
 def detect_platform() -> str:
@@ -239,7 +249,18 @@ Examples:
         action="append",
         type=str,
         help="Specific component(s) to download. Can be specified multiple times. "
-        "Defaults to cuda_cudart and cuda_nvcc.",
+        "Defaults to the components to build CUDA code with the CUDA version.",
+    )
+
+    parser.add_argument(
+        "--extra-component",
+        "-E",
+        dest="extra_components",
+        action="append",
+        default=[],
+        type=str,
+        help="Component(s) to download in addition to the others "
+        "(e.g. libnvjpeg). Can be specified multiple times.",
     )
 
     parser.add_argument(
@@ -278,8 +299,8 @@ def main() -> None:
     logger.info("Target platform: %s", platform_name)
 
     components_to_download = (
-        args.components if args.components else COMPONENTS_TO_DOWNLOAD
-    )
+        args.components if args.components else get_default_components(cuda_version)
+    ) + args.extra_components
     logger.info("Components to download: %s", ", ".join(components_to_download))
 
     metadata = fetch_redistrib_metadata(args.base_url, cuda_version)

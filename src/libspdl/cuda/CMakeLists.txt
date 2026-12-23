@@ -53,10 +53,12 @@ if (SPDL_USE_NVJPEG)
   list(APPEND srcs
     nvjpeg/decoders.cpp
     nvjpeg/decoding.cpp
+    nvjpeg/detail/api.cpp
     nvjpeg/detail/utils.cpp
   )
   if (SPDL_USE_NPPI)
     list(APPEND srcs
+      npp/detail/api.cpp
       npp/detail/resize.cpp
       npp/detail/utils.cpp
     )
@@ -67,6 +69,12 @@ if (SPDL_USE_NVJPEG)
     if (SPDL_USE_NPPI)
       list(APPEND deps CUDA::nppig_static)
     endif()
+  elseif (UNIX)
+    # nvJPEG and NPP are loaded when they are used for the first time, so
+    # that libspdl_cuda loads without them.
+    set(load_nvjpeg_at_runtime ON)
+    list(APPEND srcs detail/runtime_library.cpp)
+    list(APPEND deps ${CMAKE_DL_LIBS})
   else()
     list(APPEND deps CUDA::nvjpeg)
     if (SPDL_USE_NPPI)
@@ -86,6 +94,9 @@ message(STATUS "Building ${name}")
 add_library("${name}" SHARED "${srcs}")
 target_compile_definitions("${name}" PUBLIC "${SPDL_COMMON_DEFS}")
 target_compile_definitions("${name}" PRIVATE "CUDA_API_PER_THREAD_DEFAULT_STREAM")
+if (load_nvjpeg_at_runtime)
+  target_compile_definitions("${name}" PRIVATE "SPDL_NVJPEG_DLOPEN")
+endif()
 target_link_libraries("${name}" PUBLIC spdl_core "${deps}")
 target_include_directories(
   "${name}"

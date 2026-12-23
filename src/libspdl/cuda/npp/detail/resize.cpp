@@ -11,29 +11,17 @@
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/utils.h"
+#include "libspdl/cuda/npp/detail/api.h"
 #include "libspdl/cuda/npp/detail/utils.h"
 #include "libspdl/cuda/nvjpeg/detail/utils.h"
-
-#include <nppi.h>
-
-#define RESIZE_FUNC         \
-  NppStatus (*resize_func)( \
-      const Npp8u*,         \
-      int,                  \
-      NppiSize,             \
-      NppiRect,             \
-      Npp8u*,               \
-      int,                  \
-      NppiSize,             \
-      NppiRect,             \
-      int,                  \
-      NppStreamContext)
 
 namespace spdl::cuda::detail {
 namespace {
 
-template <RESIZE_FUNC>
+using ResizeFn = decltype(NppApi::nppiResize_8u_C1R_Ctx);
+
 void resize(
+    ResizeFn resize_func,
     const nvjpegImage_t& src,
     const NppiSize& src_size,
     const NppiRect& src_roi,
@@ -106,22 +94,60 @@ void resize_npp(
     case NVJPEG_OUTPUT_RGBI:
       [[fallthrough]];
     case NVJPEG_OUTPUT_BGRI:
-      resize<nppiResize_8u_C3R_Ctx>(
-          src, src_size, src_roi, dst, dst_size, dst_roi, stream);
+      resize(
+          npp_api().nppiResize_8u_C3R_Ctx,
+          src,
+          src_size,
+          src_roi,
+          dst,
+          dst_size,
+          dst_roi,
+          stream);
       break;
     case NVJPEG_OUTPUT_Y:
-      resize<nppiResize_8u_C1R_Ctx>(
-          src, src_size, src_roi, dst, dst_size, dst_roi, stream);
+      resize(
+          npp_api().nppiResize_8u_C1R_Ctx,
+          src,
+          src_size,
+          src_roi,
+          dst,
+          dst_size,
+          dst_roi,
+          stream);
       break;
     case NVJPEG_OUTPUT_RGB:
       [[fallthrough]];
     case NVJPEG_OUTPUT_BGR:
-      resize<nppiResize_8u_C1R_Ctx>(
-          src, src_size, src_roi, dst, dst_size, dst_roi, stream, 0);
-      resize<nppiResize_8u_C1R_Ctx>(
-          src, src_size, src_roi, dst, dst_size, dst_roi, stream, 1);
-      resize<nppiResize_8u_C1R_Ctx>(
-          src, src_size, src_roi, dst, dst_size, dst_roi, stream, 2);
+      resize(
+          npp_api().nppiResize_8u_C1R_Ctx,
+          src,
+          src_size,
+          src_roi,
+          dst,
+          dst_size,
+          dst_roi,
+          stream,
+          0);
+      resize(
+          npp_api().nppiResize_8u_C1R_Ctx,
+          src,
+          src_size,
+          src_roi,
+          dst,
+          dst_size,
+          dst_roi,
+          stream,
+          1);
+      resize(
+          npp_api().nppiResize_8u_C1R_Ctx,
+          src,
+          src_size,
+          src_roi,
+          dst,
+          dst_size,
+          dst_roi,
+          stream,
+          2);
       break;
     default:
       // It should be already handled by `get_nvjpeg_output_format`
