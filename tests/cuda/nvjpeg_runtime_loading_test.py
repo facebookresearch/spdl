@@ -47,24 +47,6 @@ def _decode_without_nvjpeg(path: str) -> tuple[bool, str | None]:
     return transferred, None
 
 
-def _decode_without_npp(path: str) -> tuple[list[int], str | None]:
-    """Hide NPP, decode without and with resizing.
-
-    Return the shape of the decoded image, and the error of the resize call.
-    """
-    os.environ["SPDL_NPP_PATH"] = _missing_library_path("libnppig.so")
-    device_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
-    buffer = spdl.io.decode_image_nvjpeg(path, device_config=device_config)
-    shape = list(spdl.io.to_torch(buffer).shape)
-    try:
-        spdl.io.decode_image_nvjpeg(
-            path, device_config=device_config, scale_width=64, scale_height=48
-        )
-    except RuntimeError as e:
-        return shape, str(e)
-    return shape, None
-
-
 def _run_in_new_process(fn: Callable[[str], T], path: str) -> T:
     # A new process, so that the libraries are not loaded yet.
     with multiprocessing.get_context("spawn").Pool(1) as pool:
@@ -90,13 +72,3 @@ class NvjpegRuntimeLoadingTest(unittest.TestCase):
             self.skipTest("nvJPEG is linked at build time.")
         self.assertIn("nvJPEG", error)
         self.assertIn("SPDL_NVJPEG_PATH", error)
-
-    def test_missing_npp_fails_only_resize(self) -> None:
-        """Without NPP, decoding works, and resizing tells how to get NPP."""
-        shape, error = _run_in_new_process(_decode_without_npp, self.sample.path)
-
-        self.assertEqual(shape, [3, 240, 320])
-        if error is None:
-            self.skipTest("NPP is linked at build time.")
-        self.assertIn("NPP", error)
-        self.assertIn("SPDL_NPP_PATH", error)

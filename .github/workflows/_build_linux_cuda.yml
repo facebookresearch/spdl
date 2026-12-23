@@ -51,10 +51,8 @@ env:
   SPDL_USE_TRACING: 1
   SPDL_USE_CUDA: 1
   SPDL_USE_NVCODEC: "${{ inputs.use-nvdec == 'nvdec' }}"
-  # nvJPEG and NPP (image resizing) are loaded at run time, so the build needs
-  # only their headers.
+  # nvJPEG is loaded at run time, so the build needs only its headers.
   SPDL_USE_NVJPEG: 1
-  SPDL_USE_NPPI: 1
   # The AMD GPU decoder, built against the ROCm SDK of TheRock's Python
   # packages. A build is for one ROCm major version (that of PyTorch's ROCm
   # wheels).
@@ -88,8 +86,7 @@ jobs:
           # Install CUDA
           cuda_dir="/opt/cuda"
           configure_cuda_toolkit "${cuda_dir}" "${{ inputs.cuda-version }}" \
-              --extra-component libnvjpeg \
-              --extra-component libnpp
+              --extra-component libnvjpeg
           export PATH="${PATH}:${cuda_dir}/bin"
           export CUDA_PATH="${cuda_dir}"
           # Sanity check
@@ -226,15 +223,15 @@ jobs:
           cu_ver="${cu_ver:0:3}"  # Retain three chars 1241 -> 124
           conda run -n test_env python -m pip install numpy torch --index-url "https://download.pytorch.org/whl/cu${cu_ver}"
 
-          # Install nvJPEG and NPP, which SPDL loads when it decodes JPEG.
+          # Install nvJPEG, which SPDL loads when it decodes JPEG.
           cu_major="${{ inputs.cuda-version }}"
           cu_major="${cu_major%%.*}"  # 13.0.3 -> 13
           if (( cu_major >= 13 )); then
-            packages=("nvidia-nvjpeg==${cu_major}.*" "nvidia-npp==${cu_major}.*")
+            package="nvidia-nvjpeg==${cu_major}.*"
           else
-            packages=("nvidia-nvjpeg-cu${cu_major}" "nvidia-npp-cu${cu_major}")
+            package="nvidia-nvjpeg-cu${cu_major}"
           fi
-          conda run -n test_env python -m pip install "${packages[@]}"
+          conda run -n test_env python -m pip install "${package}"
 
           # Sort out library paths
           # 1. For some reason, the FFmpeg dynamic libraries are not found.
@@ -373,11 +370,10 @@ jobs:
 
           # Install CUDA
           cuda_dir="/opt/cuda"  # not a good practice outside of one-off testing. don't copy this
-          # nvJPEG and NPP, so that the nvJPEG extension imports and its stub is
+          # nvJPEG, so that the nvJPEG extension imports and its stub is
           # generated.
           configure_cuda_toolkit "${cuda_dir}" "${{ inputs.cuda-version }}" \
-              --extra-component libnvjpeg \
-              --extra-component libnpp
+              --extra-component libnvjpeg
           cudart_dir="${cuda_dir}/lib"
 
           # Install the HIP runtime (TheRock's rocm-sdk-core), which _spdl_rocm

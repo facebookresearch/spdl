@@ -1085,6 +1085,12 @@ def decode_image_nvjpeg(
        A batch without ``scale_width`` and ``scale_height`` is decoded
        without resizing (was an error).
 
+    .. versionchanged:: 0.10.0
+       The images are resized with a CUDA kernel of SPDL (was NPP's Lanczos
+       interpolation). An axis that becomes smaller uses area interpolation,
+       and an axis that becomes larger uses linear interpolation. The pixel
+       values are slightly different.
+
     Args:
         src: File path to a JPEG image or data in bytes/memoryview,
             or a sequence of data in bytes/memoryview (a batch).
