@@ -62,6 +62,10 @@ from spdl.io._core import (
     transfer_buffer as transfer_buffer,
     transfer_buffer_cpu as transfer_buffer_cpu,
 )
+from spdl.io._cuda_jpeg_decoders import (
+    cuda_jpeg_decoders as cuda_jpeg_decoders,
+    CudaJpegDecoders as CudaJpegDecoders,
+)
 from spdl.io._cuda_video_decoders import (
     cuda_video_decoders as cuda_video_decoders,
     CudaVideoDecoders as CudaVideoDecoders,
@@ -191,6 +195,9 @@ __all__ = [
     # From _cuda_video_decoders
     "cuda_video_decoders",
     "CudaVideoDecoders",
+    # From _cuda_jpeg_decoders
+    "cuda_jpeg_decoders",
+    "CudaJpegDecoders",
     "transfer_buffer",
     "transfer_buffer_cpu",
     # From _fuse

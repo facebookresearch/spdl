@@ -87,7 +87,7 @@ struct NVJPEGImageInfo {
 };
 
 // A handle, a state and a parser for batched decoding.
-// Use one instance per thread, device and backend.
+// Use one instance in one thread at a time.
 class NVJPEGBatchedDecoder {
  public:
   NVJPEGBatchedDecoder(int device_index, nvjpegBackend_t backend);
@@ -114,11 +114,6 @@ class NVJPEGBatchedDecoder {
   int batch_size_ = 0;
   nvjpegOutputFormat_t output_format_ = NVJPEG_OUTPUT_UNCHANGED;
 };
-
-// Get the batched decoder of the calling thread for the device and backend.
-NVJPEGBatchedDecoder& get_nvjpeg_batched_decoder(
-    int device_index,
-    nvjpegBackend_t backend);
 
 //////////////////////////////////////////////////////////////////////////////
 // Misc

@@ -115,7 +115,7 @@ std::optional<nvjpegBackend_t> select_nvjpeg_batched_backend(
   }
   SPDL_FAIL(
       core::detail::format(
-          "Unexpected backend: {}. Supported values are \"hardware\" and \"gpu_hybrid\".",
+          "Unexpected backend: {}. Supported values are \"hardware\", \"gpu_hybrid\" and \"single\".",
           *backend));
 }
 
@@ -238,22 +238,6 @@ void NVJPEGBatchedDecoder::decode(
             to_string(backend_),
             to_string(status)));
   }
-}
-
-NVJPEGBatchedDecoder& get_nvjpeg_batched_decoder(
-    int device_index,
-    nvjpegBackend_t backend) {
-  // Creation of nvjpeg states is slow when threads compete, so each thread
-  // keeps its own decoders.
-  thread_local std::map<
-      std::pair<int, nvjpegBackend_t>,
-      std::unique_ptr<NVJPEGBatchedDecoder>>
-      decoders;
-  auto& decoder = decoders[std::make_pair(device_index, backend)];
-  if (!decoder) {
-    decoder = std::make_unique<NVJPEGBatchedDecoder>(device_index, backend);
-  }
-  return *decoder;
 }
 
 ////////////////////////////////////////////////////////////////////////////////

@@ -8,6 +8,7 @@
 
 #include "register_spdl_cuda_extensions.h"
 
+#include <libspdl/cuda/nvjpeg/decoders.h>
 #include <libspdl/cuda/nvjpeg/decoding.h>
 
 #include <nanobind/nanobind.h>
@@ -99,5 +100,99 @@ void register_decoding_nvjpeg(nb::module_& m) {
       nb::arg("pix_fmt") = "rgb",
       nb::arg("backend") = nb::none(),
       nb::arg("sync") = true);
+
+#ifdef SPDL_USE_NVJPEG
+  nb::class_<CudaJpegDecoders>(m, "_CudaJpegDecoders")
+      .def(
+          "__init__",
+          [](CudaJpegDecoders* self,
+             const CUDAConfig& cuda_config,
+             size_t max_batch_size,
+             const std::optional<std::string>& backend,
+             std::optional<size_t> max_states,
+             std::optional<size_t> decode_buffer_bytes) {
+            new (self) CudaJpegDecoders(
+                cuda_config.device_index,
+                {.backend = backend,
+                 .max_batch_size = max_batch_size,
+                 .max_states = max_states,
+                 .decode_buffer_bytes = decode_buffer_bytes});
+          },
+          nb::arg("device_config"),
+          nb::kw_only(),
+          nb::arg("max_batch_size") = 64,
+          nb::arg("backend") = nb::none(),
+          nb::arg("max_states") = nb::none(),
+          nb::arg("decode_buffer_bytes") = nb::none())
+      .def(
+          "start",
+          &CudaJpegDecoders::start,
+          nb::call_guard<nb::gil_scoped_release>())
+      .def(
+          "decode",
+          [](CudaJpegDecoders& self,
+             const std::vector<nb::memoryview>& data,
+             const CUDAConfig& cuda_config,
+             int scale_width,
+             int scale_height,
+             const std::string& pix_fmt,
+             bool sync) -> CUDABufferPtr {
+            std::vector<std::string_view> dataset;
+            dataset.reserve(data.size());
+            for (const auto& d : data) {
+              dataset.emplace_back(detail::memoryview_to_sv(d));
+            }
+            nb::gil_scoped_release _;
+            return self.decode(
+                dataset, cuda_config, scale_width, scale_height, pix_fmt, sync);
+          },
+          nb::arg("data"),
+          nb::kw_only(),
+          nb::arg("device_config"),
+          nb::arg("scale_width") = -1,
+          nb::arg("scale_height") = -1,
+          nb::arg("pix_fmt") = "rgb",
+          nb::arg("sync") = true)
+      .def(
+          "decode_image",
+          [](CudaJpegDecoders& self,
+             const nb::memoryview& data,
+             const CUDAConfig& cuda_config,
+             int scale_width,
+             int scale_height,
+             const std::string& pix_fmt,
+             bool sync) -> CUDABufferPtr {
+            const auto encoded = detail::memoryview_to_sv(data);
+            nb::gil_scoped_release _;
+            return self.decode_image(
+                encoded, cuda_config, scale_width, scale_height, pix_fmt, sync);
+          },
+          nb::arg("data"),
+          nb::kw_only(),
+          nb::arg("device_config"),
+          nb::arg("scale_width") = -1,
+          nb::arg("scale_height") = -1,
+          nb::arg("pix_fmt") = "rgb",
+          nb::arg("sync") = true)
+      .def(
+          "shutdown",
+          &CudaJpegDecoders::shutdown,
+          nb::arg("wait") = true,
+          nb::call_guard<nb::gil_scoped_release>())
+      .def("is_shut_down", &CudaJpegDecoders::is_shut_down)
+      .def_prop_ro("device_index", &CudaJpegDecoders::device_index)
+      .def_prop_ro(
+          "backend",
+          &CudaJpegDecoders::backend,
+          nb::call_guard<nb::gil_scoped_release>())
+      .def_prop_ro(
+          "has_hardware",
+          &CudaJpegDecoders::has_hardware,
+          nb::call_guard<nb::gil_scoped_release>())
+      .def_prop_ro("max_batch_size", &CudaJpegDecoders::max_batch_size)
+      .def_prop_ro("num_states", &CudaJpegDecoders::num_states)
+      .def_prop_ro(
+          "decode_buffer_bytes", &CudaJpegDecoders::decode_buffer_bytes);
+#endif
 }
 } // namespace spdl::cuda
