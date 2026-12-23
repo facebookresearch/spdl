@@ -147,7 +147,6 @@ def _get_cmake_commands(build_dir, install_dir, debug):
             f"-DSPDL_USE_CUDA={_b(_SPDL_USE_CUDA)}",
             f"-DSPDL_USE_NVCODEC={_b(_SPDL_USE_NVCODEC)}",
             f"-DSPDL_USE_NVJPEG={_b(_SPDL_USE_NVJPEG)}",
-            f"-DSPDL_USE_NPPI={_b(_env('SPDL_USE_NPPI'))}",
             f"-DSPDL_USE_ROCM={_b(_SPDL_USE_ROCM)}",
             *(
                 [f"-DSPDL_ROCM_ARCHS={os.environ['SPDL_ROCM_ARCHS']}"]
