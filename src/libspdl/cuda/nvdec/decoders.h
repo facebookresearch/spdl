@@ -30,7 +30,7 @@
 namespace spdl::cuda {
 
 namespace detail {
-class CudaDecodersImpl;
+class CudaVideoDecodersImpl;
 class StreamState;
 class StreamOutputs;
 } // namespace detail
@@ -42,8 +42,8 @@ class NvDecUnsupportedStreamError : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
-/// Tuning parameters of `CudaDecoders`.
-struct CudaDecodersOptions {
+/// Tuning parameters of `CudaVideoDecoders`.
+struct CudaVideoDecodersOptions {
   /// How many decoded frames may wait to be copied out while the engine keeps
   /// decoding. Sets the parser's display delay and the number of output
   /// surfaces of each decoder.
@@ -60,7 +60,7 @@ struct CudaDecodersOptions {
   std::optional<int> num_lanes{};
 };
 
-/// How `CudaDecoders` decodes one clip.
+/// How `CudaVideoDecoders` decodes one clip.
 struct CudaDecodeOptions {
   /// Pixel format of the output.
   NvDecOutputFormat format = NvDecOutputFormat::NV12;
@@ -83,7 +83,7 @@ struct CudaDecodeOptions {
   spdl::core::ColorRange color_range = spdl::core::ColorRange::Auto;
 };
 
-/// The result of one clip submitted to `CudaDecoders`.
+/// The result of one clip submitted to `CudaVideoDecoders`.
 ///
 /// Completed by a lane thread without involving the caller, so it can be
 /// waited for from any thread. Read the frames with `get_frames`.
@@ -94,7 +94,8 @@ using CudaFuture = spdl::core::Future<CUDABuffer>;
 /// thread's default stream after the decoding.
 CUDABuffer get_frames(const CudaFuture& future);
 
-/// How `CudaDecoders` decodes a stream (see `CudaDecoders::open_stream`).
+/// How `CudaVideoDecoders` decodes a stream (see
+/// `CudaVideoDecoders::open_stream`).
 struct CudaStreamOptions {
   /// Pixel format of the output.
   NvDecOutputFormat format = NvDecOutputFormat::NV12;
@@ -129,7 +130,7 @@ using CudaStreamFuture =
 /// thread's default stream if it is the per-thread one).
 std::vector<CUDABuffer> get_frames(const CudaStreamFuture& future);
 
-/// A video stream decoded chunk by chunk with `CudaDecoders`.
+/// A video stream decoded chunk by chunk with `CudaVideoDecoders`.
 ///
 /// Chunks are decoded in the order they are pushed, one at a time, by any of
 /// the lanes. The stream keeps its parser and decoder across chunks, so the
@@ -137,12 +138,12 @@ std::vector<CUDABuffer> get_frames(const CudaStreamFuture& future);
 /// and the display delay) are output with the next chunk, or by `flush`.
 class CudaStream {
   std::shared_ptr<detail::StreamState> state_;
-  std::shared_ptr<detail::CudaDecodersImpl> impl_;
+  std::shared_ptr<detail::CudaVideoDecodersImpl> impl_;
 
  public:
   CudaStream(
       std::shared_ptr<detail::StreamState> state,
-      std::shared_ptr<detail::CudaDecodersImpl> impl);
+      std::shared_ptr<detail::CudaVideoDecodersImpl> impl);
 
   /// Queue the next packets of the stream. Never waits for decoding.
   ///
@@ -165,19 +166,21 @@ class CudaStream {
 /// clips and lanes. Creating and destroying NVDEC decoders is expensive (tens
 /// and hundreds of milliseconds), while reconfiguring one for another size
 /// takes microseconds.
-class CudaDecoders {
-  std::shared_ptr<detail::CudaDecodersImpl> impl_;
+class CudaVideoDecoders {
+  std::shared_ptr<detail::CudaVideoDecodersImpl> impl_;
 
  public:
   using Options = CudaDecodeOptions;
 
-  CudaDecoders(const CUDAConfig& config, const CudaDecodersOptions& options);
-  CudaDecoders(const CudaDecoders&) = delete;
-  CudaDecoders& operator=(const CudaDecoders&) = delete;
-  CudaDecoders(CudaDecoders&&) = delete;
-  CudaDecoders& operator=(CudaDecoders&&) = delete;
+  CudaVideoDecoders(
+      const CUDAConfig& config,
+      const CudaVideoDecodersOptions& options);
+  CudaVideoDecoders(const CudaVideoDecoders&) = delete;
+  CudaVideoDecoders& operator=(const CudaVideoDecoders&) = delete;
+  CudaVideoDecoders(CudaVideoDecoders&&) = delete;
+  CudaVideoDecoders& operator=(CudaVideoDecoders&&) = delete;
   /// Shuts down without waiting (see `shutdown`).
-  ~CudaDecoders();
+  ~CudaVideoDecoders();
 
   /// Initialize the device side: the primary context, the lanes and the
   /// thread that destroys evicted decoders. Called by the first decoding call
@@ -232,7 +235,7 @@ class CudaDecoders {
   /// Whether `shutdown` has been called.
   bool is_shut_down() const;
 
-  /// Wait for the background teardowns of every `CudaDecoders` of the
+  /// Wait for the background teardowns of every `CudaVideoDecoders` of the
   /// process (`shutdown(false)`, also from the destructor). Returns `false`
   /// if some are still running after `timeout_seconds`.
   ///
@@ -242,6 +245,10 @@ class CudaDecoders {
   static bool wait_background_shutdowns(double timeout_seconds);
 };
 
-static_assert(spdl::core::AsyncDecoders<CudaDecoders, CUDABuffer>);
+static_assert(spdl::core::AsyncDecoders<CudaVideoDecoders, CUDABuffer>);
+
+/// The earlier names of `CudaVideoDecoders` and `CudaVideoDecodersOptions`.
+using CudaDecoders = CudaVideoDecoders;
+using CudaDecodersOptions = CudaVideoDecodersOptions;
 
 } // namespace spdl::cuda

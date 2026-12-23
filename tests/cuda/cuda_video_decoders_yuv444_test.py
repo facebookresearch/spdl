@@ -83,7 +83,7 @@ def _decode(
     src: SrcInfo, encoder: str, pix_fmt: Literal["nv12", "rgb", "bgr"]
 ) -> NDArray[np.uint8]:
     cfg = spdl.io.cuda_config(device_index=0)
-    with spdl.io.cuda_decoders(cfg) as decoders:
+    with spdl.io.cuda_video_decoders(cfg) as decoders:
         packets = spdl.io.demux_video(src.path, bsf=_BSF[encoder])
         assert packets.codec is not None
         if not decoders.supports(packets.codec):
@@ -108,7 +108,7 @@ class TestYuv444(unittest.TestCase):
         """``decode_packets_nvdec`` decodes 4:4:4 streams too."""
         src = _clip("libx265", "yuv444p")
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             packets = spdl.io.demux_video(src.path)
             assert packets.codec is not None
             if not decoders.supports(packets.codec):
@@ -138,7 +138,7 @@ class TestYuv444(unittest.TestCase):
         unsupported on the others (``supports()`` and the error)."""
         src = _clip("libx264", "yuv444p")
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             packets = spdl.io.demux_video(src.path, bsf=_BSF["libx264"])
             assert packets.codec is not None
             if not decoders.supports(packets.codec):

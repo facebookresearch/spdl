@@ -1,8 +1,8 @@
-GPU Video Decoding: ``CudaDecoders`` and ``RocmDecoders``
-=========================================================
+GPU Video Decoding: ``CudaVideoDecoders`` and ``RocmVideoDecoders``
+===================================================================
 
 SPDL decodes video on the hardware video decoders of NVIDIA GPUs (NVDEC) and AMD GPUs (VCN), and keeps the frames on the GPU.
-The two backends expose the same model: a long-lived object per GPU, ``spdl.io.cuda_decoders(...)`` and ``spdl.io.rocm_decoders(...)``, that accepts the packets of many clips and decodes them as fast as the hardware allows.
+The two backends expose the same model: a long-lived object per GPU, ``spdl.io.cuda_video_decoders(...)`` and ``spdl.io.rocm_video_decoders(...)``, that accepts the packets of many clips and decodes them as fast as the hardware allows.
 
 This note explains how the decoders use the hardware, why they are designed this way, and where the two vendors differ.
 Most of it is common to both vendors, so it is written in terms of an abstract GPU first.
@@ -72,7 +72,7 @@ The design follows from a few of these numbers.
    **Compare within a vendor.** The GPUs differ in vendor, generation and number of decode engines (7 on the NVIDIA GPUs measured, 4 on the AMD GPU), each was measured on one host, and the AMD path (VA-API through Mesa) is new and untuned. The columns of the table are the steps each design actually performs, not equivalent API calls.
 
 Per-step costs, in ms, median (p90 where it differs much), with nothing else running on the GPU.
-NVIDIA rows are for H.264, HEVC 8/10-bit and VP9 with 20 decode and 2 output surfaces (as :py:class:`~spdl.io.CudaDecoders` creates them), at size buckets from 720p to 2160p; AMD rows are for :py:class:`~spdl.io.RocmDecoders`' own VA-API path.
+NVIDIA rows are for H.264, HEVC 8/10-bit and VP9 with 20 decode and 2 output surfaces (as :py:class:`~spdl.io.CudaVideoDecoders` creates them), at size buckets from 720p to 2160p; AMD rows are for :py:class:`~spdl.io.RocmVideoDecoders`' own VA-API path.
 
 .. list-table::
    :header-rows: 1
@@ -117,13 +117,13 @@ NVIDIA rows are for H.264, HEVC 8/10-bit and VP9 with 20 decode and 2 output sur
 
 What these numbers taught us:
 
-1. **Destroying a decoder costs more than creating one, on NVIDIA.** Destroying the last decoder of the process takes up to 0.25 s, up to seven times a create (the follow-up below explains why). With another decoder alive in the process it takes 22–36 ms. So :py:class:`~spdl.io.CudaDecoders` keeps at least one decoder alive until shutdown, and destroys evicted decoders on a background thread. A per-thread cache like :py:class:`~spdl.io.NvDecDecoder`'s pays both costs on the decoding threads.
+1. **Destroying a decoder costs more than creating one, on NVIDIA.** Destroying the last decoder of the process takes up to 0.25 s, up to seven times a create (the follow-up below explains why). With another decoder alive in the process it takes 22–36 ms. So :py:class:`~spdl.io.CudaVideoDecoders` keeps at least one decoder alive until shutdown, and destroys evicted decoders on a background thread. A per-thread cache like :py:class:`~spdl.io.NvDecDecoder`'s pays both costs on the decoding threads.
 2. **Creating and destroying a decoder stalls every other session on the GPU.** With 4 or 14 lanes decoding while another thread created and destroyed decoders, every lane stopped outputting frames for the whole duration of each create (the lanes' frame rate fell to 0–30% of normal) and slowed during each destroy (25–65%), on both NVIDIA GPUs. A workload that creates a decoder per clip is therefore capped by these calls, not by the engines: about 11 clips/s on the H100 and 14 on the GB300, with 7 or 14 lanes alike. Destroying in the background removed the destroying lane's own wait (70–115 ms per clip) but not the stall on the others, so total throughput did not improve (9.4 to 10.6 clips/s with 7 lanes, unchanged with 14). The fix is to avoid creating and destroying decoders at all: hence the shared pool and reconfiguration below. The background thread only keeps the unavoidable evictions off the lane that triggers them.
 3. **Changing size is nearly free within a decoder's maximum size, on NVIDIA.** ``cuvidReconfigureDecoder`` takes 0.01–0.7 ms. So decoders are created at size buckets and leased by any clip they cover; a lease reconfigures the decoder.
 4. **Decoder memory grows with the maximum size and the number of surfaces.** An NVIDIA decoder with a 1080p maximum holds 45–145 MB, one at the codec's hardware maximum up to 4 GB (HEVC). An AMD surface set holds 10–224 MB (448 MB at 2160p 10-bit). So sizes are bucketed rather than set to the hardware maximum, and idle decoder state is kept under ``max_memory_bytes``.
 5. **The hand-off is cheap next to decoding.** Mapping and copying a 1080p frame takes about 0.06 ms on NVIDIA and 0.01 ms on AMD, against 1–2 ms to decode it. The engines set the pace; the copy strategy does not matter for throughput, so frames are copied asynchronously and released when an event says the copy finished, which keeps the host out of the way.
-6. **On AMD, an engine is bound per VA display.** The kernel pins each display to one engine at its first submission: four decoders on one display decoded at 212–226 frames/s each, against 826 each with a display of their own. So :py:class:`~spdl.io.RocmDecoders` has one display per lane and one lane per engine; four lanes scale linearly (about 3,450 frames/s at 1080p H.264).
-7. **On AMD, rocDecode's decoder lifecycle is the expensive part, and it gets ten times worse under load.** Its destroy after use and every reconfigure take 4–7 ms with the GPU idle and 40–50 ms while other decoders run, because a reconfigure frees and re-imports every surface. VA contexts, in contrast, are nearly free, and surfaces cost memory, not time. So :py:class:`~spdl.io.RocmDecoders` drives VA-API directly with cached surface sets and a new context per clip, and uses only rocDecode's parser.
+6. **On AMD, an engine is bound per VA display.** The kernel pins each display to one engine at its first submission: four decoders on one display decoded at 212–226 frames/s each, against 826 each with a display of their own. So :py:class:`~spdl.io.RocmVideoDecoders` has one display per lane and one lane per engine; four lanes scale linearly (about 3,450 frames/s at 1080p H.264).
+7. **On AMD, rocDecode's decoder lifecycle is the expensive part, and it gets ten times worse under load.** Its destroy after use and every reconfigure take 4–7 ms with the GPU idle and 40–50 ms while other decoders run, because a reconfigure frees and re-imports every surface. VA contexts, in contrast, are nearly free, and surfaces cost memory, not time. So :py:class:`~spdl.io.RocmVideoDecoders` drives VA-API directly with cached surface sets and a new context per clip, and uses only rocDecode's parser.
 8. **On AMD, releasing decoder state does not disturb other lanes.** Releasing a surface set and a context costs the releasing thread about 3 ms (p90 3.8), and the other lanes' throughput and frame intervals stayed within run-to-run noise. The background release only saves the evicting lane about 3 ms, much less than on NVIDIA; it is kept because it costs nothing.
 
 Follow-up: why destroying the last decoder is slow, on NVIDIA
@@ -162,7 +162,7 @@ After the first implementation, a follow-up probe looked into the last-decoder c
 
 What this means for the design:
 
-- Keeping one decoder alive works per process: any decoder of the process (another :py:class:`~spdl.io.CudaDecoders`, or an :py:class:`~spdl.io.NvDecDecoder` cache) keeps destroys cheap. In practice the last-decoder cost is paid once, when the process's last decoder goes.
+- Keeping one decoder alive works per process: any decoder of the process (another :py:class:`~spdl.io.CudaVideoDecoders`, or an :py:class:`~spdl.io.NvDecDecoder` cache) keeps destroys cheap. In practice the last-decoder cost is paid once, when the process's last decoder goes.
 - Background teardown hides that cost completely: it is a sleep, which costs no CPU or GPU time. Only ``shutdown(wait=True)`` waits for it.
 - Creating decoders for the expected codecs and size buckets before decoding starts would keep those creates, which stall every lane of the process, out of the cold start (see possible future work).
 - Not measured yet: whether the driver threads are per process or per GPU when one process drives several GPUs.
@@ -175,14 +175,14 @@ One object per GPU, used like an executor
 
 .. code-block:: python
 
-   with spdl.io.cuda_decoders(spdl.io.cuda_config(device_index=0)) as decoders:   # or rocm_decoders / rocm_config
+   with spdl.io.cuda_video_decoders(spdl.io.cuda_config(device_index=0)) as decoders:   # or rocm_video_decoders / rocm_config
        buffer = decoders.decode(packets)              # blocks in C++ with the GIL released
        future = decoders.decode_future(packets)       # returns a future immediately
        buffer = future.result()                       # waits with the GIL released
        buffer = await decoders.decode_async(packets)  # completed on the running event loop
    frames = torch.from_dlpack(buffer)                 # stream-ordered, no host sync
 
-There are three ways to decode one clip: block until it is done (:py:meth:`~spdl.io.CudaDecoders.decode`), get a future (:py:meth:`~spdl.io.CudaDecoders.decode_future`), or await it on an event loop (:py:meth:`~spdl.io.CudaDecoders.decode_async`).
+There are three ways to decode one clip: block until it is done (:py:meth:`~spdl.io.CudaVideoDecoders.decode`), get a future (:py:meth:`~spdl.io.CudaVideoDecoders.decode_future`), or await it on an event loop (:py:meth:`~spdl.io.CudaVideoDecoders.decode_async`).
 A later API for long media, which returns frames chunk by chunk, is meant to follow the same naming with a ``streaming_`` prefix (``streaming_decode``, ``streaming_decode_async``).
 
 The object hides all hardware resources (worker threads, sessions, surfaces) and decodes submitted clips as fast as the device allows, like an executor with smart decoder selection.
@@ -202,7 +202,7 @@ The SPDL pipeline stage only needs enough concurrency to keep the queue non-empt
 
 .. image:: ../_static/data/gpu_decoding_lanes.png
    :width: 1122px
-   :alt: decode, decode_future and decode_async, from any number of threads or event loops, submit clips to a FIFO clip queue in the CudaDecoders or RocmDecoders object. A fixed pool of lanes takes clips from the queue, leases decoder state from a pool kept per size bucket and returns it; evicted state goes to a destroyer thread. The lanes send pictures to the GPU's decode engines, which are shared with other processes, and copy the frames into one output buffer per clip on the GPU.
+   :alt: decode, decode_future and decode_async, from any number of threads or event loops, submit clips to a FIFO clip queue in the CudaVideoDecoders or RocmVideoDecoders object. A fixed pool of lanes takes clips from the queue, leases decoder state from a pool kept per size bucket and returns it; evicted state goes to a destroyer thread. The lanes send pictures to the GPU's decode engines, which are shared with other processes, and copy the frames into one output buffer per clip on the GPU.
 
 The lanes form a fixed thread pool: the number of lanes, not the number of threads that call the decoding methods, sets how many clips are decoded at once.
 Lanes lease decoder state for each clip and return it afterwards; state that is evicted is destroyed on a separate thread, so no lane waits for it.
@@ -237,7 +237,7 @@ Completion without the GIL
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Futures are completed natively.
-A lane records the result in a C++ future, which wakes the threads waiting in :py:meth:`~spdl.io.CudaDecoders.decode` and ``result()``, and, for :py:meth:`~spdl.io.CudaDecoders.decode_async`, pushes the clip's ID to a per-event-loop completion queue whose file descriptor the asyncio loop watches; the loop thread drains the IDs of all completed clips at each wakeup and completes their asyncio futures.
+A lane records the result in a C++ future, which wakes the threads waiting in :py:meth:`~spdl.io.CudaVideoDecoders.decode` and ``result()``, and, for :py:meth:`~spdl.io.CudaVideoDecoders.decode_async`, pushes the clip's ID to a per-event-loop completion queue whose file descriptor the asyncio loop watches; the loop thread drains the IDs of all completed clips at each wakeup and completes their asyncio futures.
 Both backends use the same future and completion queue (``libspdl/core/future.h``) and implement the same interface (the ``spdl::core::AsyncDecoders`` concept).
 Only the waiting thread takes the GIL.
 
@@ -267,8 +267,8 @@ NVIDIA (NVDEC) and AMD (VCN): the differences
    :header-rows: 1
 
    * -
-     - NVIDIA: :py:class:`~spdl.io.CudaDecoders`
-     - AMD: :py:class:`~spdl.io.RocmDecoders`
+     - NVIDIA: :py:class:`~spdl.io.CudaVideoDecoders`
+     - AMD: :py:class:`~spdl.io.RocmVideoDecoders`
    * - Decoder API
      - NVDEC (``cuviddec.h``/``nvcuvid.h``), in the driver's ``libnvcuvid``
      - VA-API (``libva`` + Mesa's ``radeonsi`` VA driver), used directly
@@ -317,7 +317,7 @@ NVIDIA: one shared pool, cheap reconfiguration
 An NVDEC decoder can decode any stream of its codec, chroma format and bit depth up to the maximum size it was created with.
 Switching to another size is ``cuvidReconfigureDecoder``, which takes well under a millisecond.
 Creating a decoder takes tens of milliseconds and stalls the other sessions meanwhile, and destroying the last one of the process up to a quarter of a second (see above).
-So :py:class:`~spdl.io.CudaDecoders` keeps one pool of decoders per GPU, shared by all lanes:
+So :py:class:`~spdl.io.CudaVideoDecoders` keeps one pool of decoders per GPU, shared by all lanes:
 
 1. The lane feeds the clip's packets to its parser for that codec (one parser per lane and codec, kept across clips).
 2. When the parser reports the stream format, the lane leases the smallest idle decoder with the same codec, chroma format, bit depth and output surface format whose maximum size covers the stream.
@@ -339,7 +339,7 @@ AMD: VA-API directly, one display per engine
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 AMD's rocDecode library wraps VA-API. Its decoder creates the VA context and the surfaces together and recreates both to change size (tens of milliseconds under load), and decoding a smaller H.264/HEVC stream in a larger rocDecode decoder corrupts the output (see below). So it cannot reuse decoder state across sizes the way bulk decoding needs.
-:py:class:`~spdl.io.RocmDecoders` therefore uses VA-API directly and uses only rocDecode's bitstream parser, which calls no HIP.
+:py:class:`~spdl.io.RocmVideoDecoders` therefore uses VA-API directly and uses only rocDecode's bitstream parser, which calls no HIP.
 
 Two properties of the AMD stack shape the design:
 
@@ -370,18 +370,18 @@ Other AMD-specific details:
 
 .. _cudadecoders-compared-with-nvdecdecoder:
 
-``CudaDecoders`` compared with ``NvDecDecoder``
------------------------------------------------
+``CudaVideoDecoders`` compared with ``NvDecDecoder``
+----------------------------------------------------
 
 .. note::
 
    This section measures the earlier, per-thread implementation of :py:class:`~spdl.io.NvDecDecoder`.
    :py:class:`~spdl.io.NvDecDecoder`, :py:func:`~spdl.io.decode_packets_nvdec` and
-   :py:func:`~spdl.io.streaming_load_video_nvdec` now decode with a :py:class:`~spdl.io.CudaDecoders`
+   :py:func:`~spdl.io.streaming_load_video_nvdec` now decode with a :py:class:`~spdl.io.CudaVideoDecoders`
    of the GPU that they share.
 
 :py:class:`~spdl.io.NvDecDecoder` (with :py:func:`spdl.io.nvdec_decoder` and :py:func:`spdl.io.decode_packets_nvdec`) is the earlier NVDEC API: each Python thread owns a decoder object, cached in thread-local storage, with its own small cache of decoders.
-:py:class:`~spdl.io.CudaDecoders` keeps the decoders of one GPU in one object and decodes on its own threads.
+:py:class:`~spdl.io.CudaVideoDecoders` keeps the decoders of one GPU in one object and decodes on its own threads.
 Since 0.9.0 both reuse decoders across sizes through reconfiguration, so on a steady workload they decode at the same speed.
 Their differences come from who owns the decoders and which thread pays for managing them:
 
@@ -390,13 +390,13 @@ Their differences come from who owns the decoders and which thread pays for mana
 
    * -
      - :py:class:`~spdl.io.NvDecDecoder` (one per Python thread)
-     - :py:class:`~spdl.io.CudaDecoders` (one per GPU)
+     - :py:class:`~spdl.io.CudaVideoDecoders` (one per GPU)
    * - Who decodes
      - The calling Python thread, inside the call (with the GIL released)
      - Lanes owned by the object (2 per engine by default); callers only submit and wait
    * - Concurrency
      - One Python thread per clip being decoded
-     - Any number of threads calling :py:meth:`~spdl.io.CudaDecoders.decode`, or one thread keeping many clips in flight with :py:meth:`~spdl.io.CudaDecoders.decode_future` / :py:meth:`~spdl.io.CudaDecoders.decode_async`
+     - Any number of threads calling :py:meth:`~spdl.io.CudaVideoDecoders.decode`, or one thread keeping many clips in flight with :py:meth:`~spdl.io.CudaVideoDecoders.decode_future` / :py:meth:`~spdl.io.CudaVideoDecoders.decode_async`
    * - Decoder cache
      - Per thread, least recently used, up to ``max_cached_decoders`` (4) per thread
      - One pool per GPU, shared by all lanes, least recently used under ``max_memory_bytes``
@@ -411,14 +411,14 @@ Their differences come from who owns the decoders and which thread pays for mana
      - Allocated when the clip is submitted, so queued clips already hold theirs
    * - Tuning and diagnosis
      - Number of threads
-     - ``num_lanes``, ``max_memory_bytes``, ``size_buckets``, ``frames_in_flight``; :py:meth:`~spdl.io.CudaDecoders.stats` tells starvation, saturation and engine-bound apart
+     - ``num_lanes``, ``max_memory_bytes``, ``size_buckets``, ``frames_in_flight``; :py:meth:`~spdl.io.CudaVideoDecoders.stats` tells starvation, saturation and engine-bound apart
 
-What this means in practice (measured on one GPU with 7 decode engines, comparing the same number of decoder threads, all kept busy: threads that each own an :py:class:`~spdl.io.NvDecDecoder`, or :py:class:`~spdl.io.CudaDecoders` lanes):
+What this means in practice (measured on one GPU with 7 decode engines, comparing the same number of decoder threads, all kept busy: threads that each own an :py:class:`~spdl.io.NvDecDecoder`, or :py:class:`~spdl.io.CudaVideoDecoders` lanes):
 
-- **Easier to use.** One object decodes for the whole process. The caller does not size a thread pool to the engines, manage per-thread decoder caches, or pay for decoder teardown; :py:class:`~spdl.io.CudaDecoders` does that work behind the scenes, and its lanes never take the GIL.
+- **Easier to use.** One object decodes for the whole process. The caller does not size a thread pool to the engines, manage per-thread decoder caches, or pay for decoder teardown; :py:class:`~spdl.io.CudaVideoDecoders` does that work behind the scenes, and its lanes never take the GIL.
 - **Same steady-state throughput.** With warm decoders, both reach the same clips per second (on 200 mixed clips of H.264, HEVC 8/10-bit and VP9 at 240p–1080p: 87 vs 85 clips/s with 14 decoder threads). On Kinetics clips (H.264 up to 720p), both are limited by the decode engines (about 60 clips/s).
-- **Faster when decoders must be created.** On the first pass over the mixed clips, :py:class:`~spdl.io.CudaDecoders` decoded 55 clips/s with 14 lanes against 36 with 14 threads, and 50 against 24 with 28. Per-thread caches create and destroy decoders on every thread, inline; the shared pool creates fewer and destroys them in the background. This matters at startup, for short-lived processes, and when clips vary more than per-thread caches can hold.
-- **Teardown off the hot path.** Evicting a decoder costs 22–36 ms on the thread that does it, and destroying the last decoder of the process up to 0.25 s. With :py:class:`~spdl.io.NvDecDecoder` that is a decoding thread; with :py:class:`~spdl.io.CudaDecoders` it is a background thread. Either way the other sessions slow down during the call, so the larger gain is the shared pool creating and destroying fewer decoders.
+- **Faster when decoders must be created.** On the first pass over the mixed clips, :py:class:`~spdl.io.CudaVideoDecoders` decoded 55 clips/s with 14 lanes against 36 with 14 threads, and 50 against 24 with 28. Per-thread caches create and destroy decoders on every thread, inline; the shared pool creates fewer and destroys them in the background. This matters at startup, for short-lived processes, and when clips vary more than per-thread caches can hold.
+- **Teardown off the hot path.** Evicting a decoder costs 22–36 ms on the thread that does it, and destroying the last decoder of the process up to 0.25 s. With :py:class:`~spdl.io.NvDecDecoder` that is a decoding thread; with :py:class:`~spdl.io.CudaVideoDecoders` it is a background thread. Either way the other sessions slow down during the call, so the larger gain is the shared pool creating and destroying fewer decoders.
 - **Same memory with as many clips in flight as lanes.** With one submitting thread per lane, the peak GPU memory matched the same number of :py:class:`~spdl.io.NvDecDecoder` threads (on the mixed clips, 7.4 against 7.2 GB with 14 decoder threads and 10.4 against 11.6 GB with 28; on Kinetics, 6.0 against 5.7 GB with 14), at the same throughput. The shared pool holds fewer decoders when clips vary (3.9 against 5.5 GB of decoders with 28) and slightly more when they are uniform (1.4 against 0.8 GB, because new decoders get the 720p bucket and 20 surfaces). Queued clips hold their outputs, so more clips in flight than lanes add memory: feeding each lane from two threads raised the peak by up to 4 GB (mixed clips) and 6 GB (Kinetics) with 28 lanes, without adding throughput.
 
 
@@ -427,7 +427,7 @@ Measured behavior (summary)
 ---------------------------
 
 These numbers come from one GPU of each vendor, on one host each. They describe these implementations on those GPUs, not the vendors' hardware in general.
-The two GPUs differ in generation and in the number of decode engines, and :py:class:`~spdl.io.RocmDecoders` has not been tuned yet, while the NVDEC driver path is mature.
+The two GPUs differ in generation and in the number of decode engines, and :py:class:`~spdl.io.RocmVideoDecoders` has not been tuned yet, while the NVDEC driver path is mature.
 Compare per engine and per codec, not per GPU.
 
 - **Decoder reuse is the main gain.** On a mixed corpus of 1–5 s clips, per-clip decoder setup dropped from about 150 ms to near zero on NVIDIA, and to 0.1–0.2 ms on AMD. That took one NVDEC thread from 5 to over 17 clips/s.
@@ -441,6 +441,6 @@ Possible future work
 
 - Crop and scale on AMD.
 - Moving the rest of the shared executor machinery (lanes) into ``libspdl_core``; the native futures, the completion queue and the ``AsyncDecoders`` concept already live there.
-- Reimplementing :py:func:`spdl.io.decode_packets_nvdec` on top of :py:class:`~spdl.io.CudaDecoders` once it supports everything that function does.
+- Reimplementing :py:func:`spdl.io.decode_packets_nvdec` on top of :py:class:`~spdl.io.CudaVideoDecoders` once it supports everything that function does.
 - Creating decoders for expected codecs and size buckets up front, so that cold-start creates do not stall the lanes of the same process.
 - A device-neutral layer on top of both, if a use case needs one.

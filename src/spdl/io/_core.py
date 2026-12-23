@@ -69,7 +69,7 @@ except ImportError:
         return True
 
 
-from . import _cuda_decoders, _fuse, _nvdec_decoder, _preprocessing
+from . import _cuda_video_decoders, _fuse, _nvdec_decoder, _preprocessing
 from ._common import _as_storage, _resolve_src
 from .lib import _libspdl, _libspdl_cuda
 
@@ -950,13 +950,13 @@ def decode_packets_nvdec(
 
         color_matrix (str): *Optional:* The matrix of the RGB/BGR conversion:
             ``"auto"`` (default), ``"bt601"``, ``"bt709"`` or ``"bt2020"``.
-            See :py:meth:`CudaDecoders.decode`.
+            See :py:meth:`CudaVideoDecoders.decode`.
 
             .. versionadded:: 0.10.0
 
         color_range (str): *Optional:* The range of the YUV samples:
             ``"auto"`` (default), ``"limited"`` or ``"full"``.
-            See :py:meth:`CudaDecoders.decode`.
+            See :py:meth:`CudaVideoDecoders.decode`.
 
             .. versionadded:: 0.10.0
 
@@ -980,7 +980,7 @@ def decode_packets_nvdec(
         if pix_fmt not in valid_pix_fmts:
             raise ValueError(f"`pix_fmt` must be either {valid_pix_fmts}")
         # Shut down at exit with the other decoders.
-        _cuda_decoders._shared_decoders(device_config)
+        _cuda_video_decoders._shared_decoders(device_config)
         return _fuse._record_cuda(
             packets,
             factory(
@@ -1033,7 +1033,7 @@ def decode_packets_nvdec(
         case _:
             pass
 
-    _cuda_decoders._shared_decoders(device_config)
+    _cuda_video_decoders._shared_decoders(device_config)
     return _libspdl_cuda._decode_clip(  # type: ignore[attr-defined]
         filtered_packets,
         device_config,
@@ -1569,7 +1569,7 @@ def nv12_to_rgb(
     given: BT.709 limited range by default. Only the matrix and the range are
     applied: HDR transfer functions (PQ, HLG) are not, and there is no tone
     mapping. To follow a video's tags, decode it to RGB directly, e.g. with
-    :py:meth:`CudaDecoders.decode`.
+    :py:meth:`CudaVideoDecoders.decode`.
 
     Args:
         buffers: A batched buffer with shape ``[num_frames, H*1.5, W]`` where H*1.5

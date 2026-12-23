@@ -119,7 +119,7 @@ class TestNvdec10Bit(unittest.TestCase):
         ref = _reference_rgb(src, "bt2020")
         bsf = "hevc_mp4toannexb"
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             packets = spdl.io.demux_video(src.path, bsf=bsf)
             self.assertLessEqual(
                 _max_diff(decoders.decode(packets, pix_fmt="rgb"), ref), 1
@@ -139,7 +139,7 @@ class TestNvdec10Bit(unittest.TestCase):
         buffer, which interpolates the chroma with the same arithmetic."""
         src = _bt2020_clip()
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             gpu = decoders.decode(
                 spdl.io.demux_video(src.path, bsf="hevc_mp4toannexb"), pix_fmt="rgb"
             )
@@ -152,7 +152,7 @@ class TestNvdec10Bit(unittest.TestCase):
         """BGR has the channels of RGB in reverse order."""
         src = _bt2020_clip()
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             rgb = decoders.decode(
                 spdl.io.demux_video(src.path, bsf="hevc_mp4toannexb"), pix_fmt="rgb"
             )
@@ -167,7 +167,7 @@ class TestNvdec10Bit(unittest.TestCase):
         """NV12 from a 10-bit stream holds each sample rounded to 8 bits."""
         src = _bt2020_clip()
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             nv12 = decoders.decode(
                 spdl.io.demux_video(src.path, bsf="hevc_mp4toannexb")
             )
@@ -185,7 +185,7 @@ class TestNvdec10Bit(unittest.TestCase):
         """An explicit matrix overrides the stream's tags."""
         src = _bt2020_clip()
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             buffer = decoders.decode(
                 spdl.io.demux_video(src.path, bsf="hevc_mp4toannexb"),
                 pix_fmt="rgb",
@@ -199,7 +199,7 @@ class TestNvdec10Bit(unittest.TestCase):
         src = _clip("libx264")
         bsf = "h264_mp4toannexb"
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             packets = spdl.io.demux_video(src.path, bsf=bsf)
             assert packets.codec is not None
             if not decoders.supports(packets.codec):

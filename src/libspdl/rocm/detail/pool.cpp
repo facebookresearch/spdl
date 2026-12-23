@@ -143,7 +143,7 @@ size_t count_frames(const core::VideoPackets& packets, bool& annex_b) {
 
 } // namespace
 
-Pool::Pool(ROCmConfig config_, RocmDecodersOptions options_)
+Pool::Pool(ROCmConfig config_, RocmVideoDecodersOptions options_)
     : config{std::move(config_)},
       options{std::move(options_)},
       surfaces_per_set{
@@ -170,7 +170,7 @@ void Pool::start() {
   {
     std::lock_guard lock{mutex_};
     if (stopping_) {
-      throw std::runtime_error("RocmDecoders is shut down.");
+      throw std::runtime_error("RocmVideoDecoders is shut down.");
     }
   }
   if (started_) {
@@ -212,7 +212,7 @@ void Pool::start() {
   }
   started_ = true;
   SPDL_VLOG(3) << core::detail::format(
-      "RocmDecoders: {} lanes on {} ({} decode engines).",
+      "RocmVideoDecoders: {} lanes on {} ({} decode engines).",
       n,
       device.render_node,
       device.num_decode_engines);
@@ -345,7 +345,7 @@ RocmFuture Pool::submit(
     throw std::invalid_argument("`packets` must not be None.");
   }
   if (stopped_) {
-    throw std::runtime_error("RocmDecoders is shut down.");
+    throw std::runtime_error("RocmVideoDecoders is shut down.");
   }
   release_dropped();
   Job job;
@@ -424,7 +424,7 @@ RocmFuture Pool::submit(
   {
     std::lock_guard lock{mutex_};
     if (stopping_) {
-      throw std::runtime_error("RocmDecoders is shut down.");
+      throw std::runtime_error("RocmVideoDecoders is shut down.");
     }
     job.queued_at = std::chrono::steady_clock::now();
     queue_.push_back(std::move(job));
@@ -664,7 +664,7 @@ void Pool::shutdown(bool wait) {
   cv_.notify_all();
   for (auto& job : dropped) {
     auto error = std::make_exception_ptr(
-        std::runtime_error("RocmDecoders was shut down."));
+        std::runtime_error("RocmVideoDecoders was shut down."));
     counters.fail(error);
     job.future->set_error(std::move(error));
   }

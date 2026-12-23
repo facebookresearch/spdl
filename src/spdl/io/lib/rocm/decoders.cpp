@@ -30,12 +30,12 @@ namespace nb = nanobind;
 namespace spdl::rocm {
 namespace {
 
-RocmDecodersOptions make_options(
+RocmVideoDecodersOptions make_options(
     std::optional<std::vector<SizeBucket>> size_buckets,
     int frames_in_flight,
     std::optional<size_t> max_memory_bytes,
     std::optional<int> num_lanes) {
-  RocmDecodersOptions o;
+  RocmVideoDecodersOptions o;
   if (size_buckets) {
     o.size_buckets = std::move(*size_buckets);
   }
@@ -78,7 +78,7 @@ void register_decoders(nb::module_& m) {
   spdl::async_decoders::bind_future<ROCmBuffer>(m, "_RocmFuture", &get_frames);
 
   nb::class_<RocmDecodeOptions>(
-      m, "_RocmDecodeOptions", "Per-clip options of `RocmDecoders`.")
+      m, "_RocmDecodeOptions", "Per-clip options of `RocmVideoDecoders`.")
       .def(
           "__init__",
           [](RocmDecodeOptions* self,
@@ -97,18 +97,20 @@ void register_decoders(nb::module_& m) {
           nb::arg("color_matrix"),
           nb::arg("color_range"));
 
-  nb::class_<RocmDecoders> decoders(
-      m, "_RocmDecoders", "The native implementation of `RocmDecoders`.");
-  spdl::async_decoders::bind_methods<RocmDecoders, ROCmBuffer>(decoders);
+  nb::class_<RocmVideoDecoders> decoders(
+      m,
+      "_RocmVideoDecoders",
+      "The native implementation of `RocmVideoDecoders`.");
+  spdl::async_decoders::bind_methods<RocmVideoDecoders, ROCmBuffer>(decoders);
 
   m.def(
-      "_rocm_decoders",
+      "_rocm_video_decoders",
       [](ROCmConfig config,
          std::optional<std::vector<SizeBucket>> size_buckets,
          int frames_in_flight,
          std::optional<size_t> max_memory_bytes,
          std::optional<int> num_lanes) {
-        return std::make_unique<RocmDecoders>(
+        return std::make_unique<RocmVideoDecoders>(
             std::move(config),
             make_options(
                 std::move(size_buckets),

@@ -49,19 +49,20 @@ cuda_allocator stream_ordered_allocator(int device_index) {
 }
 } // namespace
 
-std::shared_ptr<CudaDecoders> shared_cuda_decoders(int device_index) {
+std::shared_ptr<CudaVideoDecoders> shared_cuda_video_decoders(
+    int device_index) {
   static std::mutex mutex;
-  static std::map<int, std::shared_ptr<CudaDecoders>> decoders;
+  static std::map<int, std::shared_ptr<CudaVideoDecoders>> decoders;
   std::lock_guard<std::mutex> lock{mutex};
   auto& ret = decoders[device_index];
   // A shut-down instance (e.g. by the exit hook of a test) is replaced, so
   // that SPDL's functions keep working.
   if (!ret || ret->is_shut_down()) {
-    ret = std::make_shared<CudaDecoders>(
+    ret = std::make_shared<CudaVideoDecoders>(
         CUDAConfig{
             .device_index = device_index,
             .allocator = stream_ordered_allocator(device_index)},
-        CudaDecodersOptions{});
+        CudaVideoDecodersOptions{});
   }
   return ret;
 }
@@ -84,7 +85,7 @@ CUDABuffer decode_clip(
       .odd_size = odd_size,
       .color_matrix = color_matrix,
       .color_range = color_range};
-  auto decoders = shared_cuda_decoders(config.device_index);
+  auto decoders = shared_cuda_video_decoders(config.device_index);
   try {
     return copy_frames(
         decoders->decode(std::move(packets), std::move(options)), config);

@@ -70,7 +70,7 @@ CLIPS: dict[str, tuple[str, str, tuple[str, str]]] = {
 }
 
 # The largest difference from FFmpeg's conversion (rounding). 10-bit video is
-# tested in cuda_decoders_10bit_test.py.
+# tested in cuda_video_decoders_10bit_test.py.
 _TOLERANCE = 2
 
 
@@ -118,7 +118,7 @@ class TestColorConversion(unittest.TestCase):
         src = get_sample(cmd)
         ref = _cpu_rgb(src, matrix, range_)
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             packets = spdl.io.demux_video(src.path, bsf=bsf)
             self._assert_close(decoders.decode(packets, pix_fmt="rgb"), ref)
             packets = spdl.io.demux_video(src.path, bsf=bsf)
@@ -146,7 +146,7 @@ class TestColorConversion(unittest.TestCase):
         src = get_sample(cmd)
         ref = _cpu_rgb(src, ref_matrix, ref_range)
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             buffer = decoders.decode(
                 spdl.io.demux_video(src.path, bsf=bsf),
                 pix_fmt="rgb",
@@ -161,7 +161,7 @@ class TestColorConversion(unittest.TestCase):
         cmd, bsf, _ = CLIPS["untagged_sd"]
         src = get_sample(cmd)
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             nv12 = decoders.decode(spdl.io.demux_video(src.path, bsf=bsf))
         cases: list[tuple[dict[str, Any], tuple[str, str]]] = [
             ({}, ("bt709", "tv")),
@@ -179,7 +179,7 @@ class TestColorConversion(unittest.TestCase):
         cmd, bsf, _ = CLIPS["untagged_sd"]
         src = get_sample(cmd)
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             nv12 = decoders.decode(spdl.io.demux_video(src.path, bsf=bsf))
         with self.assertWarns(DeprecationWarning):
             rgb = spdl.io.nv12_to_rgb(nv12, device_config=cfg, sync=True, coeff=6)
@@ -194,7 +194,7 @@ class TestColorConversion(unittest.TestCase):
         cmd, bsf, _ = CLIPS["untagged_sd"]
         src = get_sample(cmd)
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             for kwargs in ({"color_matrix": "bt470"}, {"color_range": "tv"}):
                 with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                     decoders.decode(

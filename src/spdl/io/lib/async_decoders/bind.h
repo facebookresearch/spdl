@@ -8,8 +8,8 @@
 
 #pragma once
 
-// Python binding shared by the asynchronous decoders (`CudaDecoders`,
-// `RocmDecoders`). Each backend extension binds its constructor and its
+// Python binding shared by the asynchronous decoders (`CudaVideoDecoders`,
+// `RocmVideoDecoders`). Each backend extension binds its constructor and its
 // `Options`, and calls these templates for the rest, so the Python surface of
 // the backends cannot drift apart.
 

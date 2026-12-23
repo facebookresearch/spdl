@@ -452,7 +452,7 @@ Decoding Selected Frames
 
 When only some frames of a video are needed, give them to :py:func:`~spdl.io.sample_decode_video`
 with ``sampling_config``, and it decodes only what they need. The argument says which frames to
-output, the same way as ``sampling_config`` of :py:meth:`~spdl.io.CudaDecoders.sample_decode` on
+output, the same way as ``sampling_config`` of :py:meth:`~spdl.io.CudaVideoDecoders.sample_decode` on
 the GPU:
 
 - :py:class:`~spdl.io.AllFrames`: every frame.

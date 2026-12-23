@@ -11,7 +11,7 @@ import spdl.io
 import spdl.io.utils
 import torch
 from parameterized import parameterized
-from spdl.io import _cuda_decoders
+from spdl.io import _cuda_video_decoders
 
 from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
 
@@ -107,7 +107,7 @@ def _pts(buffer: spdl.io.CUDABuffer) -> list[int]:
 
 
 class TestSparseFrameIndices(unittest.TestCase):
-    """``CudaDecoders.sample_decode`` decodes only the decoding
+    """``CudaVideoDecoders.sample_decode`` decodes only the decoding
     groups of the selected frames, and outputs the same frames as a full
     decoding (testsrc2 frames all differ)."""
 
@@ -121,7 +121,7 @@ class TestSparseFrameIndices(unittest.TestCase):
         cfg = spdl.io.cuda_config(device_index=0)
         # Seeking in MPEG-TS is not keyframe-accurate: no time window there.
         windows = [None] if name.endswith(("change", "cra")) else [None, (5.05, 25.0)]
-        with spdl.io.cuda_decoders(cfg) as decoders:
+        with spdl.io.cuda_video_decoders(cfg) as decoders:
             for window in windows:
                 full = decoders.decode(_demux(src, bsf, window))
                 frames, pts = spdl.io.to_torch(full).cpu(), _pts(full)
@@ -156,7 +156,7 @@ class TestSplitOverLanes(unittest.TestCase):
         src = get_sample(cmd)
         cfg = spdl.io.cuda_config(device_index=0)
         indices = [7, 58, 59, 100, 101, 177, 178, 240, 241, 241, 298]
-        with spdl.io.cuda_decoders(cfg, num_lanes=4) as decoders:
+        with spdl.io.cuda_video_decoders(cfg, num_lanes=4) as decoders:
             full = decoders.decode(_demux(src, bsf))
             frames, pts = spdl.io.to_torch(full).cpu(), _pts(full)
             before = decoders.stats().split_clips
@@ -180,7 +180,7 @@ class TestSplitOverLanes(unittest.TestCase):
             "crop_right": 1,
             "crop_bottom": 1,
         }
-        with spdl.io.cuda_decoders(cfg, num_lanes=4) as decoders:
+        with spdl.io.cuda_video_decoders(cfg, num_lanes=4) as decoders:
             full = spdl.io.to_torch(decoders.decode(_demux(src, bsf), **options)).cpu()
             before = decoders.stats().split_clips
             buffer = decoders.sample_decode(
@@ -193,7 +193,7 @@ class TestSplitOverLanes(unittest.TestCase):
         cmd, bsf = CLIPS["h264"]
         src = get_sample(cmd)
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg, num_lanes=2) as decoders:
+        with spdl.io.cuda_video_decoders(cfg, num_lanes=2) as decoders:
             busy = [decoders.decode_future(_demux(src, bsf)) for _ in range(8)]
             sparse = [
                 decoders.sample_decode_future(
@@ -212,10 +212,10 @@ class TestSplitOverLanes(unittest.TestCase):
         cmd, bsf = CLIPS["h264"]
         src = get_sample(cmd)
         cfg = spdl.io.cuda_config(device_index=0)
-        with spdl.io.cuda_decoders(cfg, num_lanes=4) as decoders:
+        with spdl.io.cuda_video_decoders(cfg, num_lanes=4) as decoders:
             # The selection rejects the index before decoding, so the native
             # decoding is called directly.
-            options = _cuda_decoders._options(
+            options = _cuda_video_decoders._options(
                 "nv12", [7, 100, 300], (0, 0, 0, 0), -1, -1, "crop"
             )
             with self.assertRaises(RuntimeError):
