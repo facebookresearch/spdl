@@ -42,7 +42,8 @@ Build can be customized through the environment variables;
   `NVIDIA VIDEO CODEC <https://developer.nvidia.com/video-codec-sdk>`_
   integration, i.e. GPU video decoder and direct CUDA memory placement
 - ``SPDL_USE_NVJPEG=1``: Enable GPU JPEG decoding with nvJPEG. It needs the
-  headers of nvJPEG at build time. On Linux, the library is loaded at run time
+  headers of nvJPEG at build time. It is used by the separate libraries
+  ``libspdl_nvjpeg`` and ``_spdl_nvjpeg``
   (see :ref:`GPU JPEG decoding <installation-nvjpeg>`).
 - ``SPDL_USE_ROCM=1``: Enable the AMD GPU video decoder
   (:py:func:`spdl.io.rocm_video_decoders`). It needs the HIP SDK and rocDecode's
@@ -95,25 +96,18 @@ GPU JPEG decoding (nvJPEG)
 
 :py:func:`spdl.io.decode_image_nvjpeg`, :py:func:`spdl.io.load_image_batch_nvjpeg`
 and :py:func:`spdl.io.cuda_jpeg_decoders` decode JPEG images on NVIDIA GPUs with
-nvJPEG. The Linux CUDA wheels do not include nvJPEG. SPDL loads it when it
-decodes the first image, so the other functions of SPDL work without it.
+nvJPEG. The Linux CUDA wheels do not include nvJPEG. It is used only by the
+extension module ``_spdl_nvjpeg``, which SPDL imports when it decodes the
+first image. So the other functions of SPDL work without it.
 
 * Install nvJPEG of the CUDA major version of SPDL:
-  ``pip install nvidia-nvjpeg-cu12`` for CUDA 12, or
-  ``pip install "nvidia-nvjpeg==13.*"`` for CUDA 13. The CUDA Toolkit also
-  includes nvJPEG.
-* SPDL looks for ``libnvjpeg.so.<CUDA major version>`` in this order:
-
-  1. ``SPDL_NVJPEG_PATH``, if it is set: the library file, or the directory
-     that contains it. SPDL does not look in other places then.
-  2. NVIDIA's pip packages: next to the CUDA runtime that is loaded, and in
-     the ``site-packages`` directory of SPDL.
-  3. The search path of the dynamic linker (for example, ``LD_LIBRARY_PATH``).
-  4. The CUDA Toolkit: ``$CUDA_HOME/lib64``, ``$CUDA_PATH/lib64`` and
-     ``/usr/local/cuda/lib64``.
-
-* If SPDL does not find nvJPEG, the function that needs it raises
-  ``RuntimeError`` with the name of the package to install.
+  ``pip install "nvidia-nvjpeg==13.*"`` for CUDA 13, or
+  ``pip install nvidia-nvjpeg-cu12`` for CUDA 12.
+  SPDL finds the library of this package in the same ``site-packages``
+  directory. The library of the CUDA Toolkit also works, if it is in the
+  search path of the dynamic linker (for example, ``LD_LIBRARY_PATH``).
+* If the library is not found, the nvJPEG functions raise ``RuntimeError``
+  with the name of the package to install.
 
 .. _installation-amd-gpus:
 
