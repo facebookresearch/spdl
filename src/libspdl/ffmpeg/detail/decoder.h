@@ -20,6 +20,8 @@
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
 namespace spdl::core::detail {
+class VideoBufferWriter;
+
 ////////////////////////////////////////////////////////////////////////////////
 // DecoderImpl
 ////////////////////////////////////////////////////////////////////////////////
@@ -40,6 +42,12 @@ class DecoderImpl {
 
   // Used only for video streaming decoding.
   size_t buffer_size_ = 0;
+
+  // Decodes a PNG image to RGB24 without FFmpeg's decoder (see
+  // `png_decoder.h`), or returns nullptr if the decoder cannot decode it.
+  CPUBufferPtr decode_png_to_buffer(
+      const Packets<media>& packets,
+      VideoBufferWriter& writer);
 
   // Pass the decoded frames of the time window to `sink`, filtered, or as
   // decoded if `raw`.

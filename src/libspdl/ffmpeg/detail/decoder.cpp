@@ -20,6 +20,7 @@
 #include "libspdl/ffmpeg/detail/ctx_utils.h"
 #include "libspdl/ffmpeg/detail/direct_conversion.h"
 #include "libspdl/ffmpeg/detail/logging.h"
+#include "libspdl/ffmpeg/detail/png_decoder.h"
 #include "libspdl/ffmpeg/detail/rational.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
@@ -410,6 +411,37 @@ VideoFramesPtr DecoderImpl<MediaType::Video>::decode_packets(
 }
 
 template <MediaType media>
+CPUBufferPtr DecoderImpl<media>::decode_png_to_buffer(
+    const Packets<media>& packets,
+    VideoBufferWriter& writer) {
+  const auto& pkts = detail::get_packets(packets.pkts);
+  if (codec_ctx_->codec_id != AV_CODEC_ID_PNG || pkts.size() != 1 ||
+      !filter_desc_ || !is_rgb24_conversion(*filter_desc_) ||
+      !is_native_png_enabled()) {
+    return nullptr;
+  }
+  const auto* pkt = pkts[0];
+  const auto image = parse_png({pkt->data, static_cast<size_t>(pkt->size)});
+  // For broken image data, FFmpeg's decoder reports the error.
+  if (!image || !inflate_png(*image)) {
+    return nullptr;
+  }
+  int align = 1;
+  if (auto* dst = writer.next(
+          AV_PIX_FMT_RGB24,
+          static_cast<int>(image->width),
+          static_cast<int>(image->height),
+          pkt->pts,
+          nullptr,
+          align)) {
+    write_png_rgb24(*image, dst, ptrdiff_t{3} * image->width);
+  }
+  auto ret = writer.finish(get_output_time_base());
+  ret->shape.erase(ret->shape.begin());
+  return ret;
+}
+
+template <MediaType media>
 CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     PacketsPtr<media> packets,
     int num_frames,
@@ -423,6 +455,9 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
         : SkippedHuffmanTables{};
     // The frame is converted straight into the buffer (see `decode_image`).
     VideoBufferWriter writer{1, std::move(storage)};
+    if (auto ret = decode_png_to_buffer(*packets, writer)) {
+      return ret;
+    }
     auto check = [&] {
       if (writer.num_frames() > 0) {
         SPDL_FAIL_INTERNAL("Attempted to store multiple frames to ImageFrames");
