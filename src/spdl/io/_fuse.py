@@ -43,6 +43,7 @@ import contextvars
 import dataclasses
 import functools
 import inspect
+import itertools
 import logging
 import operator
 import os
@@ -1485,6 +1486,22 @@ def _const_key(obj: object) -> object:
 # The types of a source that `_is_source` accepts without a further check.
 _SINGLE_SOURCE_TYPES = frozenset({bytes, bytearray, memoryview, str})
 
+
+def _source_shape(
+    args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> tuple[object, ...] | None:
+    """The types and keywords of a call whose arguments are each one source
+    or storage, or ``None``. Such calls of one shape flatten the same."""
+    for value in itertools.chain(args, kwargs.values()):
+        if type(value) not in _SINGLE_SOURCE_TYPES and not _is_storage(value):
+            return None
+    return (
+        tuple([type(a) for a in args]),
+        tuple(kwargs),
+        tuple([type(v) for v in kwargs.values()]),
+    )
+
+
 _LAZY = object()
 _TRACE = object()
 # Another thread is tracing. Run without the cache meanwhile.
@@ -1947,6 +1964,10 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
     ):
         single_tree, _, single_src = _flatten_args(params, declared, (b"",), {})
         single = (single_tree, (_SOURCE_KEY,)), single_tree, single_src
+    # The argument structures of other calls whose arguments are all sources
+    # or storages (e.g. `load_image(data, storage=buffer)`), by their types
+    # and keywords (see `_source_shape`).
+    shapes: dict[tuple[object, ...], tuple[Any, _TreeDef, list[bool]]] = {}
 
     @functools.wraps(fn)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
@@ -1960,6 +1981,13 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
         ):
             key, tree, is_src = single
             leaves: list[Any] = list(args)
+        elif (
+            declared is not None
+            and (shape := _source_shape(args, kwargs)) is not None
+            and shape in shapes
+        ):
+            key, tree, is_src = shapes[shape]
+            leaves = [*args, *kwargs.values()]
         else:
             if declared is None:
                 leaves = []
@@ -1979,6 +2007,14 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
                 )
             except TypeError:
                 return _run(fn, args, kwargs, switch)[0]
+            if (
+                declared is not None
+                and all(is_src)
+                and len(leaves) == len(args) + len(kwargs)
+                and len(shapes) < _CACHE_SIZE
+                and (shape := _source_shape(args, kwargs)) is not None
+            ):
+                shapes[shape] = (key, tree, is_src)
         with lock:
             generation = state.generation
             program = cache.get(key)
