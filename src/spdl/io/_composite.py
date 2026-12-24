@@ -378,13 +378,13 @@ def load_image(
     .. versionadded:: 0.10.0
        The ``storage`` argument.
 
-    .. versionchanged:: 0.11.0
+    .. versionchanged:: 0.10.0
        Still WebP images are decoded with libwebp instead of FFmpeg, when the
        output is the default RGB24 (``filter_desc``, ``demux_config`` and
        ``decode_config`` at their defaults) and the source is in memory or is
        a path ending with ``.webp``. Decoding is faster, especially for
        lossless images. The output of lossless images does not change. The
-       output of lossy images is the same as libwebp's (and Pillow's), and it
+       output of lossy images is the same as libwebp's, and it
        can differ from that of FFmpeg near sharp color edges, because libwebp
        interpolates the chroma samples. The buffer has no metadata
        (``metadata`` is ``None``). To decode with FFmpeg, set the environment
