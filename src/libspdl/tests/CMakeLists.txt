@@ -65,6 +65,7 @@ set(test_sources
   storage_test.cpp
   stream_info_test.cpp
   vorbis_stream_info_test.cpp
+  webp_stream_info_test.cpp
   wrappers_test.cpp
   yuv_to_rgb_test.cpp
   )
