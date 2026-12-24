@@ -28,7 +28,7 @@ endif()
 set(name _spdl_nvjpeg)
 message(STATUS "Building ${name}")
 
-nanobind_add_module(${name} ${ft} ${src})
+nanobind_add_module(${name} NOMINSIZE ${ft} ${src})
 target_compile_definitions(${name} PRIVATE "-DSPDL_NVJPEG_EXT_NAME=${name}")
 target_link_libraries(${name} PRIVATE spdl_nvjpeg)
 target_include_directories(${name} PRIVATE "${Python_INCLUDE_DIR}")

@@ -41,7 +41,7 @@ if (SPDL_USE_CUDA)
   list(APPEND deps spdl_cuda)
 endif()
 
-nanobind_add_module(${name} ${ft} ${src})
+nanobind_add_module(${name} NOMINSIZE ${ft} ${src})
 target_compile_definitions(${name} PRIVATE "${defs}")
 target_link_libraries(${name} PRIVATE "${deps}")
 target_include_directories(${name} PRIVATE "${Python_INCLUDE_DIR}")

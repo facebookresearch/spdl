@@ -28,6 +28,7 @@ set(nb_options
   NB_STATIC
   LTO
   NB_SUPPRESS_WARNINGS
+  NOMINSIZE
   )
 
 if (NOT SPDL_IS_GIL_ENABLED)
