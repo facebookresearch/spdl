@@ -223,6 +223,15 @@ def _import_libspdl_cuda() -> ModuleType:
 
 
 @_load_once
+def _import_libspdl_webp() -> ModuleType:
+    """Import the libwebp extension. It returns the buffers of ``_spdl_core``."""
+    importlib.import_module(f"{__package__}._spdl_core")
+    lib = f"{__package__}._spdl_webp"
+    _LG.debug("Importing %s", lib)
+    return importlib.import_module(lib)
+
+
+@_load_once
 def _import_libspdl_nvjpeg() -> ModuleType:
     # Without nvJPEG support, `_spdl_nvjpeg` is not built. Tell it, instead of
     # telling to install nvJPEG.
