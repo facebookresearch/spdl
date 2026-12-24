@@ -25,6 +25,7 @@
 #include "libspdl/ffmpeg/detail/vorbis_stream_info.h"
 #include "libspdl/ffmpeg/detail/webp_stream_info.h"
 
+#include <cstring>
 #include <set>
 
 #define POS_INF std::numeric_limits<double>::infinity()
@@ -172,11 +173,74 @@ DemuxerImpl::DemuxerImpl(DataInterfacePtr di, StreamInfoProbe probe)
   filled_stream_ = init_fmt_ctx(fmt_ctx_, probe_);
 }
 
+DemuxerImpl::DemuxerImpl(
+    std::string_view data,
+    JpegStreamParameters params,
+    std::string url,
+    std::function<DataInterfacePtr()> open)
+    : open_(std::move(open)),
+      jpeg_data_(data),
+      jpeg_(params),
+      jpeg_url_(std::move(url)),
+      probe_(&find_stream_info) {}
+
+AVFormatContext* DemuxerImpl::fmt() const {
+  if (!fmt_ctx_) {
+    di_ = open_();
+    fmt_ctx_ = di_->get_fmt_ctx();
+    filled_stream_ = init_fmt_ctx(fmt_ctx_, probe_);
+    if (jpeg_read_) {
+      // The image was read, as if libavformat had read it.
+      avio_seek(fmt_ctx_->pb, 0, SEEK_END);
+      packets_read_ = true;
+    }
+  }
+  return fmt_ctx_;
+}
+
+ImagePacketsPtr DemuxerImpl::demux_single_jpeg() {
+  TRACE_EVENT("demuxing", "detail::demux_single_jpeg");
+  jpeg_read_ = true;
+  // The stream of `jpeg_pipe`, with the parameters of
+  // `fill_jpeg_stream_info`.
+  AVCodecParametersPtr par{CHECK_AVALLOCATE(avcodec_parameters_alloc())};
+  par->codec_type = AVMEDIA_TYPE_VIDEO;
+  par->codec_id = AV_CODEC_ID_MJPEG;
+  par->format = jpeg_->format;
+  par->width = jpeg_->width;
+  par->height = jpeg_->height;
+  par->profile = jpeg_->profile;
+  par->sample_aspect_ratio = jpeg_->sample_aspect_ratio;
+  par->bits_per_raw_sample = 8;
+  par->color_range = AVCOL_RANGE_JPEG;
+  par->color_space = AVCOL_SPC_BT470BG;
+  par->chroma_location = AVCHROMA_LOC_CENTER;
+  // `image2pipe`'s default frame rate.
+  constexpr AVRational kFrameRate{25, 1};
+  constexpr AVRational kTimeBase{1, 25};
+  auto ret = std::make_unique<ImagePackets>(
+      jpeg_url_,
+      0,
+      make_codec<MediaType::Image>(
+          par.get(), from_av(kTimeBase), from_av(kFrameRate)));
+  AVPacketPtr pkt{CHECK_AVALLOCATE(av_packet_alloc())};
+  const auto size = static_cast<int>(jpeg_data_.size());
+  CHECK_AVERROR(av_new_packet(pkt.get(), size), "Failed to allocate a packet.")
+  std::memcpy(pkt->data, jpeg_data_.data(), jpeg_data_.size());
+  pkt->pts = 0;
+  pkt->dts = 0;
+  pkt->duration = 1;
+  pkt->pos = 0;
+  pkt->flags |= AV_PKT_FLAG_KEY;
+  detail::push_packet(ret->pkts, pkt.release());
+  return ret;
+}
+
 void DemuxerImpl::ensure_stream_info(int stream_index) const {
   // `stream_index < 0` needs the information of all the streams, which the
   // filled stream has when it is the only stream.
   if (filled_stream_ < 0 || stream_index == filled_stream_ ||
-      (stream_index < 0 && fmt_ctx_->nb_streams == 1)) {
+      (stream_index < 0 && fmt()->nb_streams == 1)) {
     return;
   }
   // Run the probe as at the opening: from the first sample, on all the media
@@ -184,18 +248,18 @@ void DemuxerImpl::ensure_stream_info(int stream_index) const {
   // streams that were not read.
   if (packets_read_) {
     TRACE_EVENT("demuxing", "av_seek_frame");
-    const auto* entry = get_index_entry(fmt_ctx_->streams[filled_stream_], 0);
+    const auto* entry = get_index_entry(fmt()->streams[filled_stream_], 0);
     CHECK_AVERROR(
         av_seek_frame(
-            fmt_ctx_,
+            fmt(),
             filled_stream_,
             entry ? entry->timestamp : 0,
             AVSEEK_FLAG_BACKWARD),
         "Failed to seek to the start of {}.",
-        fmt_ctx_->url)
+        fmt()->url)
   }
-  enable_media_streams(fmt_ctx_);
-  probe_(fmt_ctx_);
+  enable_media_streams(fmt());
+  probe_(fmt());
   filled_stream_ = -1;
 }
 
@@ -210,8 +274,8 @@ DemuxerImpl::~DemuxerImpl() {
 template <MediaType media>
 Codec<media> DemuxerImpl::get_default_codec() const {
   int i = get_default_stream_index(media);
-  AVStream* stream = fmt_ctx_->streams[i];
-  auto frame_rate = av_guess_frame_rate(fmt_ctx_, stream, nullptr);
+  AVStream* stream = fmt()->streams[i];
+  auto frame_rate = av_guess_frame_rate(fmt(), stream, nullptr);
   return make_codec<media>(
       stream->codecpar, from_av(stream->time_base), from_av(frame_rate));
 }
@@ -237,9 +301,9 @@ int DemuxerImpl::get_default_stream_index() const {
   if (t != AVMEDIA_TYPE_VIDEO) {
     ensure_stream_info(-1);
   }
-  int i = av_find_best_stream(fmt_ctx_, t, -1, -1, nullptr, 0);
+  int i = av_find_best_stream(fmt(), t, -1, -1, nullptr, 0);
   CHECK_AVERROR_NUM(
-      i, detail::format("Failed to find an audio stream in {}", fmt_ctx_->url))
+      i, detail::format("Failed to find an audio stream in {}", fmt()->url))
   ensure_stream_info(i);
   return i;
 }
@@ -249,8 +313,8 @@ template int DemuxerImpl::get_default_stream_index<MediaType::Video>() const;
 template int DemuxerImpl::get_default_stream_index<MediaType::Image>() const;
 
 bool DemuxerImpl::has_audio() const {
-  for (int i = 0; i < static_cast<int>(fmt_ctx_->nb_streams); ++i) {
-    if (AVMEDIA_TYPE_AUDIO == fmt_ctx_->streams[i]->codecpar->codec_type) {
+  for (int i = 0; i < static_cast<int>(fmt()->nb_streams); ++i) {
+    if (AVMEDIA_TYPE_AUDIO == fmt()->streams[i]->codecpar->codec_type) {
       return true;
     }
   }
@@ -276,14 +340,14 @@ int DemuxerImpl::get_default_stream_index(MediaType media) const {
   int idx;
   {
     TRACE_EVENT("demuxing", "av_find_best_stream");
-    idx = av_find_best_stream(fmt_ctx_, type, -1, -1, nullptr, 0);
+    idx = av_find_best_stream(fmt(), type, -1, -1, nullptr, 0);
   }
   if (idx < 0) {
     SPDL_FAIL(
         detail::format(
             "No {} stream was found in {}.",
             av_get_media_type_string(type),
-            fmt_ctx_->url));
+            fmt()->url));
   }
   ensure_stream_info(idx);
   return idx;
@@ -292,13 +356,13 @@ Generator<AVPacketPtr> DemuxerImpl::demux(
     int stream_index,
     std::optional<Rational> seek_time) {
   if (seek_time && stream_index >= 0) {
-    auto tb = fmt_ctx_->streams[stream_index]->time_base;
+    auto tb = fmt()->streams[stream_index]->time_base;
     auto t = av_rescale(seek_time->num, tb.den, seek_time->den * tb.num);
     auto start = to_double(*seek_time);
     {
       TRACE_EVENT("demuxing", "av_seek_frame");
       CHECK_AVERROR(
-          seek_backward(fmt_ctx_, stream_index, t - 1),
+          seek_backward(fmt(), stream_index, t - 1),
           "Failed to seek to the timestamp {} ({}/{}) [sec]",
           start,
           seek_time->num,
@@ -314,12 +378,11 @@ Generator<AVPacketPtr> DemuxerImpl::demux(
     AVPacketPtr packet{CHECK_AVALLOCATE(av_packet_alloc())};
     {
       TRACE_EVENT("demuxing", "av_read_frame");
-      errnum = av_read_frame(fmt_ctx_, packet.get());
+      errnum = av_read_frame(fmt(), packet.get());
     }
     if (errnum < 0 && errnum != AVERROR_EOF) {
       CHECK_AVERROR_NUM(
-          errnum,
-          detail::format("Failed to read a packet. ({})", fmt_ctx_->url))
+          errnum, detail::format("Failed to read a packet. ({})", fmt()->url))
     }
     if (errnum == AVERROR_EOF) {
       break;
@@ -339,7 +402,7 @@ Generator<AVPacketPtr> DemuxerImpl::demux(
     // RASL. So we seek again using DTS - 1
     if (is_first_packet) {
       is_first_packet = false;
-      auto tb = fmt_ctx_->streams[stream_index]->time_base;
+      auto tb = fmt()->streams[stream_index]->time_base;
       auto t = av_rescale(seek_time->num, tb.den, seek_time->den * tb.num);
 
       // If packet PTS is higher than seek time, it might be RASL.
@@ -349,7 +412,7 @@ Generator<AVPacketPtr> DemuxerImpl::demux(
         {
           TRACE_EVENT("demuxing", "av_seek_frame (retry)");
           CHECK_AVERROR(
-              seek_backward(fmt_ctx_, stream_index, dts_seek_target),
+              seek_backward(fmt(), stream_index, dts_seek_target),
               "Failed to seek to DTS-based timestamp {} [{}/{}]",
               dts_seek_target,
               tb.den,
@@ -396,10 +459,15 @@ PacketsPtr<media> DemuxerImpl::demux_window(
     const std::optional<TimeWindow>& window,
     const std::optional<std::string>& bsf) {
   TRACE_EVENT("demuxing", "detail::demux_window");
+  if constexpr (media == MediaType::Image) {
+    if (jpeg_ && !fmt_ctx_ && !jpeg_read_ && !window && !bsf) {
+      return demux_single_jpeg();
+    }
+  }
 
   auto index = get_default_stream_index(media);
-  enable_for_stream(fmt_ctx_, {index});
-  auto* stream = fmt_ctx_->streams[index];
+  enable_for_stream(fmt(), {index});
+  auto* stream = fmt()->streams[index];
 
   std::optional<Rational> seek_time = std::nullopt;
   if (window) {
@@ -411,13 +479,13 @@ PacketsPtr<media> DemuxerImpl::demux_window(
                     : std::nullopt;
 
   auto ret = std::make_unique<Packets<media>>(
-      fmt_ctx_->url,
+      fmt()->url,
       stream->index,
       make_codec<media>(
           bsf ? filter->get_output_codec_par() : stream->codecpar,
           // Bit stream filters keep the timestamps, as in `BSF::get_codec`.
           from_av(stream->time_base),
-          from_av(av_guess_frame_rate(fmt_ctx_, stream, nullptr))),
+          from_av(av_guess_frame_rate(fmt(), stream, nullptr))),
       window);
 
   if constexpr (media == MediaType::Audio) {
@@ -468,12 +536,12 @@ VideoPacketsPtr DemuxerImpl::demux_video_for_sampling() {
   const auto index = get_default_stream_index(MediaType::Video);
   packets_read_ = true;
   try {
-    if (auto packets = demux_video_metadata(fmt_ctx_, *di, index)) {
+    if (auto packets = demux_video_metadata(fmt(), *di, index)) {
       return std::move(*packets);
     }
   } catch (const std::runtime_error& e) {
     // Packets were read: demux all the packets with a new demuxer.
-    SPDL_VLOG(1) << "Demuxing all the packets of " << fmt_ctx_->url << ": "
+    SPDL_VLOG(1) << "Demuxing all the packets of " << fmt()->url << ": "
                  << e.what();
     DemuxerImpl demuxer{di->reopen()};
     return demuxer.demux_window<MediaType::Video>();
@@ -525,7 +593,7 @@ Generator<std::map<int, AnyPackets>> DemuxerImpl::streaming_demux(
   for (auto i : stream_indices) {
     ensure_stream_info(i);
   }
-  enable_for_stream(fmt_ctx_, stream_indices);
+  enable_for_stream(fmt(), stream_indices);
   std::map<int, AnyPackets> ret;
 
   // Some samples can start from negative PTS, like -0.023, so we use much
@@ -539,7 +607,7 @@ Generator<std::map<int, AnyPackets>> DemuxerImpl::streaming_demux(
 
   for (auto&& packet : this->demux()) {
     auto i = packet->stream_index;
-    auto* stream = fmt_ctx_->streams[i];
+    auto* stream = fmt()->streams[i];
     double pts =
         to_double(to_rational(packet->pts, from_av(stream->time_base)));
     if (t0 < -99) {
@@ -552,7 +620,7 @@ Generator<std::map<int, AnyPackets>> DemuxerImpl::streaming_demux(
 
     if (stream_indices.contains(i)) {
       if (!ret.contains(i)) {
-        ret.emplace(i, mk_packets(stream, fmt_ctx_->url, {}));
+        ret.emplace(i, mk_packets(stream, fmt()->url, {}));
       }
       std::visit(
           [&](auto& v) { detail::push_packet(v->pkts, packet.release()); },

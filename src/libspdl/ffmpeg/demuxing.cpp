@@ -8,6 +8,8 @@
 
 #include <libspdl/ffmpeg/demuxing.h>
 
+#include "libspdl/core/detail/env.h"
+#include "libspdl/core/detail/format.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/ffmpeg/detail/demuxer.h"
 #include "libspdl/ffmpeg/detail/payload_source.h"
@@ -34,6 +36,33 @@ DataInterfacePtr get_in_memory_interface(
   thread_local SourceAdaptorPtr adaptor = std::make_shared<BytesAdaptor>();
   return adaptor->get_interface(data, dmx_cfg.value_or(DemuxConfig{}), name);
 }
+// A demuxer that makes the packet of a single JPEG image in memory without
+// libavformat (see `get_single_jpeg_parameters`), or nullptr for other data,
+// for a demux configuration with a format or its options, and when the
+// environment variable `SPDL_SKIP_JPEG_DEMUXER` is "0" (read once per
+// process). Making the packet directly saves opening and closing the
+// libavformat context, its stream and its I/O context.
+std::unique_ptr<DemuxerImpl> make_single_jpeg_demuxer(
+    const std::string_view data,
+    const std::optional<DemuxConfig>& dmx_cfg,
+    const std::optional<std::string>& name) {
+  static const bool enabled = !is_turned_off_by_env("SPDL_SKIP_JPEG_DEMUXER");
+  if (!enabled || (dmx_cfg && (dmx_cfg->format || dmx_cfg->format_options))) {
+    return nullptr;
+  }
+  const auto params = get_single_jpeg_parameters(
+      {reinterpret_cast<const uint8_t*>(data.data()), data.size()});
+  if (!params) {
+    return nullptr;
+  }
+  // The name that `BytesInterface` gives.
+  auto url = name
+      ? *name
+      : detail::format("<Bytes: {}>", static_cast<const void*>(data.data()));
+  return std::make_unique<DemuxerImpl>(data, *params, std::move(url), [=]() {
+    return get_in_memory_interface(data, dmx_cfg, name);
+  });
+}
 } // namespace
 } // namespace detail
 
@@ -43,6 +72,9 @@ DataInterfacePtr get_in_memory_interface(
 
 Demuxer::Demuxer(DataInterfacePtr di)
     : pImpl_(std::make_unique<detail::DemuxerImpl>(std::move(di))) {}
+
+Demuxer::Demuxer(std::unique_ptr<detail::DemuxerImpl> impl)
+    : pImpl_(std::move(impl)) {}
 
 Demuxer::~Demuxer() = default;
 
@@ -115,6 +147,9 @@ DemuxerPtr make_demuxer(
     const std::optional<DemuxConfig>& dmx_cfg,
     const std::optional<std::string>& name) {
   TRACE_EVENT("demuxing", "make_demuxer");
+  if (auto impl = detail::make_single_jpeg_demuxer(data, dmx_cfg, name)) {
+    return std::make_unique<Demuxer>(std::move(impl));
+  }
   return std::make_unique<Demuxer>(
       detail::get_in_memory_interface(data, dmx_cfg, name));
 }

@@ -13,9 +13,11 @@
 #include <libspdl/ffmpeg/adaptor.h>
 
 #include "libspdl/ffmpeg/detail/bsf.h"
+#include "libspdl/ffmpeg/detail/stream_info.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
 #include <functional>
+#include <optional>
 #include <set>
 
 namespace spdl::core::detail {
@@ -26,16 +28,30 @@ namespace spdl::core::detail {
 using StreamInfoProbe = std::function<void(AVFormatContext*)>;
 
 class DemuxerImpl {
-  DataInterfacePtr di_;
-  AVFormatContext* fmt_ctx_ = nullptr;
+  // Opened when first needed, if the demuxer holds a single JPEG image (see
+  // the constructor for it).
+  mutable DataInterfacePtr di_;
+  mutable AVFormatContext* fmt_ctx_ = nullptr;
+  std::function<DataInterfacePtr()> open_;
+  // A single JPEG image in memory, whose packet is made without libavformat.
+  std::string_view jpeg_data_;
+  std::optional<JpegStreamParameters> jpeg_;
+  std::string jpeg_url_;
+  bool jpeg_read_ = false;
   // The stream whose codec parameters were filled without the stream-info
   // probe (see `fill_stream_info_without_decoding`, `fill_jpeg_stream_info`,
   // `fill_png_stream_info` and `fill_vorbis_stream_info`). -1 when the probe
   // ran.
   mutable int filled_stream_ = -1;
   // Whether packets were read (or a seek was made).
-  bool packets_read_ = false;
+  mutable bool packets_read_ = false;
   StreamInfoProbe probe_;
+
+  // The format context, opened at the first use for a single JPEG image.
+  AVFormatContext* fmt() const;
+
+  // The packet of the single JPEG image, as `jpeg_pipe` gives it.
+  ImagePacketsPtr demux_single_jpeg();
 
   // Runs the probe, unless the stream (or -1 for any stream) has its codec
   // parameters.
@@ -51,6 +67,15 @@ class DemuxerImpl {
   explicit DemuxerImpl(DataInterfacePtr di);
   /// Uses `probe` in place of `avformat_find_stream_info` (for tests).
   DemuxerImpl(DataInterfacePtr di, StreamInfoProbe probe);
+  /// A demuxer of `data`, a single JPEG image with the stream parameters
+  /// `params` (see `get_single_jpeg_parameters`), named `url`. Demuxing the
+  /// image makes its packet without libavformat. `open` opens the data with
+  /// libavformat for the other operations.
+  DemuxerImpl(
+      std::string_view data,
+      JpegStreamParameters params,
+      std::string url,
+      std::function<DataInterfacePtr()> open);
   DemuxerImpl(const DemuxerImpl&) = delete;
   DemuxerImpl& operator=(const DemuxerImpl&) = delete;
   DemuxerImpl(DemuxerImpl&&) = delete;
