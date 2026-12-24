@@ -1945,7 +1945,15 @@ def _flatten_args(
     return tree, leaves, mask
 
 
-def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]:
+def _cached(
+    fn: Callable[P, T],
+    sources: Sequence[str] | None,
+    run_eagerly_if: Callable[[object], bool] | None = None,
+) -> Callable[P, T]:
+    """``fuse(fn, cache=True, sources=sources)``. With ``run_eagerly_if``, a
+    call whose first source makes it return ``True`` runs ``fn`` without
+    fusion (for example, a source that another decoder than FFmpeg decodes).
+    """
     # Argument structure -> how to run. `_TRACE` means trace on the next call.
     state = _ProgramCache()
     with _CACHE_REGISTRY_LOCK:
@@ -1973,6 +1981,15 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
     # or storages (e.g. `load_image(data, storage=buffer)`), by their types
     # and keywords (see `_source_shape`).
     shapes: dict[tuple[object, ...], tuple[Any, _TreeDef, list[bool]]] = {}
+    # The source that `run_eagerly_if` checks: the first parameter, when it
+    # is a source.
+    first_source = (
+        params.positional[0]
+        if declared is not None
+        and params.positional[:1]
+        and params.positional[0] in declared
+        else None
+    )
 
     def keep_single(key: object, program: object, generation: int) -> None:
         # Called with the lock held, for the program of the cache entry, so
@@ -1995,13 +2012,19 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
             and type(args[0]) is bytes
             and fast[0] == state.generation
             and not _run_eagerly(switch)
+            and (run_eagerly_if is None or not run_eagerly_if(args[0]))
         ):
             try:
                 return fast[1].run([memoryview(args[0])])
             except Exception:
                 # Raise and handle the error as without `fuse`.
                 return fn(*args, **kwargs)
-        if _run_eagerly(switch):
+        if _run_eagerly(switch) or (
+            run_eagerly_if is not None
+            and first_source is not None
+            and (args or first_source in kwargs)
+            and run_eagerly_if(args[0] if args else kwargs[first_source])
+        ):
             return fn(*args, **kwargs)
         if (
             single is not None
