@@ -185,14 +185,19 @@ DecoderImpl<media>::DecoderImpl(
     const Codec<media>& codec,
     const std::optional<DecodeConfig>& cfg,
     const std::optional<std::string>& filter_desc)
-    : codec_ctx_([&codec, &cfg]() {
+    : codec_ctx_([this, &codec, &cfg]() {
         static const std::optional<std::string> default_decoder = std::nullopt;
         static const std::optional<OptionDict> empty_option = std::nullopt;
+        const auto* params = detail::get_codecpar(codec);
+        const auto& decoder = cfg ? cfg->decoder : default_decoder;
+        const auto& options = cfg ? cfg->decoder_options : empty_option;
+        if (media == MediaType::Image &&
+            is_reusable_mjpeg_decoder(params, decoder, options)) {
+          mjpeg_.emplace();
+          return get_mjpeg_decoder(params, codec.get_time_base(), *mjpeg_);
+        }
         return get_decode_codec_ctx_ptr(
-            detail::get_codecpar(codec),
-            codec.get_time_base(),
-            cfg ? cfg->decoder : default_decoder,
-            cfg ? cfg->decoder_options : empty_option);
+            params, codec.get_time_base(), decoder, options);
       }()),
       skip_frame_(codec_ctx_->skip_frame),
       filter_desc_(filter_desc),
@@ -202,6 +207,10 @@ DecoderImpl<media>::DecoderImpl(
 
 template <MediaType media>
 DecoderImpl<media>::~DecoderImpl() {
+  if (mjpeg_) {
+    put_mjpeg_decoder(std::move(codec_ctx_), *mjpeg_);
+    return;
+  }
   release_codec_context(std::move(codec_ctx_));
 }
 
@@ -329,6 +338,10 @@ template <>
 ImageFramesPtr DecoderImpl<MediaType::Image>::decode_packets(
     ImagePacketsPtr packets,
     int /*num_frames*/) {
+  if (mjpeg_) {
+    prepare_mjpeg_decoder(
+        codec_ctx_, *mjpeg_, detail::get_packets(packets->pkts));
+  }
   auto ret = std::make_unique<ImageFrames>(packets->id, get_output_time_base());
   decode_image(
       codec_ctx_,
@@ -340,6 +353,9 @@ ImageFramesPtr DecoderImpl<MediaType::Image>::decode_packets(
         ret->push_back(convert_to_rgb24(frame).release());
       },
       [&](AVFramePtr frame) { ret->push_back(frame.release()); });
+  if (mjpeg_) {
+    mark_mjpeg_decoded(*mjpeg_);
+  }
   return ret;
 }
 
@@ -401,6 +417,10 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
   requires VisualMedia<media>
 {
   if constexpr (media == MediaType::Image) {
+    if (mjpeg_) {
+      prepare_mjpeg_decoder(
+          codec_ctx_, *mjpeg_, detail::get_packets(packets->pkts));
+    }
     // The frame is converted straight into the buffer (see `decode_image`).
     VideoBufferWriter writer{1, std::move(storage)};
     auto check = [&] {
@@ -435,6 +455,9 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     auto ret = writer.finish(get_output_time_base());
     // Remove the frame dimension, as `convert_frames` of an image does.
     ret->shape.erase(ret->shape.begin());
+    if (mjpeg_) {
+      mark_mjpeg_decoded(*mjpeg_);
+    }
     return ret;
   } else {
     // Each packet of the window carries one frame.

@@ -16,6 +16,7 @@
 #include <libspdl/ffmpeg/frames.h>
 
 #include "libspdl/ffmpeg/detail/filter_graph.h"
+#include "libspdl/ffmpeg/detail/mjpeg_decoder_cache.h"
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
 namespace spdl::core::detail {
@@ -24,6 +25,9 @@ namespace spdl::core::detail {
 ////////////////////////////////////////////////////////////////////////////////
 template <MediaType media>
 class DecoderImpl {
+  // Set for an MJPEG decoder that the thread can keep after use (see
+  // `mjpeg_decoder_cache.h`).
+  std::optional<MjpegDecoderState> mjpeg_;
   AVCodecContextPtr codec_ctx_;
   // The configured `skip_frame`, restored by `reset`.
   int skip_frame_;
@@ -52,7 +56,8 @@ class DecoderImpl {
       const Codec<media>& codec,
       const std::optional<DecodeConfig>& cfg,
       const std::optional<std::string>& filter_desc);
-  // Frees the context off the calling thread (see `release_codec_context`).
+  // Frees the context off the calling thread (see `release_codec_context`),
+  // or keeps it for the thread (see `put_mjpeg_decoder`).
   ~DecoderImpl();
 
   DecoderImpl(const DecoderImpl&) = delete;
