@@ -7,11 +7,13 @@
  */
 
 #include "libspdl/ffmpeg/detail/png_decoder.h"
+#include "libspdl/ffmpeg/detail/png_filters.h"
 
 #include "libspdl/core/detail/deflate.h"
 #include "libspdl/core/detail/env.h"
 #include "libspdl/core/detail/tracing.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <limits>
@@ -74,108 +76,6 @@ Buffers& get_buffers() {
   return buffers;
 }
 
-////////////////////////////////////////////////////////////////////////////////
-// Row filters (PNG specification, 9.2)
-////////////////////////////////////////////////////////////////////////////////
-inline uint8_t paeth(int a, int b, int c) {
-  const int pa = std::abs(b - c);
-  const int pb = std::abs(a - c);
-  const int pc = std::abs(a + b - 2 * c);
-  if (pa <= pb && pa <= pc) {
-    return static_cast<uint8_t>(a);
-  }
-  return static_cast<uint8_t>(pb <= pc ? b : c);
-}
-
-// Reverses the filter of one row. `prev` is the previous unfiltered row, or
-// nullptr for the first row.
-template <int BPP>
-void unfilter(
-    uint8_t filter,
-    const uint8_t* __restrict in,
-    const uint8_t* __restrict prev,
-    uint8_t* __restrict out,
-    size_t n) {
-  switch (filter) {
-    case 0:
-      std::memcpy(out, in, n);
-      return;
-    case 1: // Sub
-      for (size_t i = 0; i < BPP; ++i) {
-        out[i] = in[i];
-      }
-      for (size_t i = BPP; i < n; ++i) {
-        out[i] = static_cast<uint8_t>(in[i] + out[i - BPP]);
-      }
-      return;
-    case 2: // Up
-      if (!prev) {
-        std::memcpy(out, in, n);
-        return;
-      }
-      for (size_t i = 0; i < n; ++i) {
-        out[i] = static_cast<uint8_t>(in[i] + prev[i]);
-      }
-      return;
-    case 3: // Average
-      if (!prev) {
-        for (size_t i = 0; i < BPP; ++i) {
-          out[i] = in[i];
-        }
-        for (size_t i = BPP; i < n; ++i) {
-          out[i] = static_cast<uint8_t>(in[i] + (out[i - BPP] >> 1));
-        }
-        return;
-      }
-      for (size_t i = 0; i < BPP; ++i) {
-        out[i] = static_cast<uint8_t>(in[i] + (prev[i] >> 1));
-      }
-      for (size_t i = BPP; i < n; ++i) {
-        out[i] = static_cast<uint8_t>(in[i] + ((out[i - BPP] + prev[i]) >> 1));
-      }
-      return;
-    default: // Paeth
-      if (!prev) {
-        // The predictor is the left pixel (as Sub).
-        for (size_t i = 0; i < BPP; ++i) {
-          out[i] = in[i];
-        }
-        for (size_t i = BPP; i < n; ++i) {
-          out[i] = static_cast<uint8_t>(in[i] + out[i - BPP]);
-        }
-        return;
-      }
-      for (size_t i = 0; i < BPP; ++i) {
-        out[i] = static_cast<uint8_t>(in[i] + prev[i]);
-      }
-      for (size_t i = BPP; i < n; ++i) {
-        out[i] = static_cast<uint8_t>(
-            in[i] + paeth(out[i - BPP], prev[i], prev[i - BPP]));
-      }
-      return;
-  }
-}
-
-using UnfilterFn = void (*)(
-    uint8_t,
-    const uint8_t* __restrict,
-    const uint8_t* __restrict,
-    uint8_t* __restrict,
-    size_t);
-
-UnfilterFn get_unfilter(int bpp) {
-  switch (bpp) {
-    case 1:
-      return &unfilter<1>;
-    case 2:
-      return &unfilter<2>;
-    case 3:
-      return &unfilter<3>;
-    default:
-      return &unfilter<4>;
-  }
-}
-
 // Writes an unfiltered row of the color type as RGB24.
 void to_rgb24(
     const PngImage& image,
@@ -228,7 +128,8 @@ bool inflate(const PngImage& image, Buffers& b, size_t raw_size) {
     }
     in = b.idat;
   }
-  b.raw.resize(raw_size);
+  // One more byte, which `unfilter_rows` may read (see `png_filters.h`).
+  b.raw.resize(raw_size + 1);
   TRACE_EVENT("decoding", "zlib_decompress");
   return b.decompressor.zlib_decompress(
       in.data(), in.size(), b.raw.data(), raw_size);
@@ -319,24 +220,32 @@ void write_png_rgb24(const PngImage& image, uint8_t* dst, ptrdiff_t stride) {
   const size_t row_bytes = size_t{image.width} * bpp;
   const size_t h = image.height;
   auto& b = get_buffers();
-  const auto unfilter_row = get_unfilter(bpp);
-  if (image.color_type == 2) {
-    // The unfiltered rows are the output rows.
-    for (size_t y = 0; y < h; ++y) {
-      const uint8_t* in = b.raw.data() + y * (row_bytes + 1);
-      uint8_t* out = dst + static_cast<ptrdiff_t>(y) * stride;
-      unfilter_row(in[0], in + 1, y ? out - stride : nullptr, out, row_bytes);
-    }
-    return;
+  // RGB rows are unfiltered into the output. The rows of the other color
+  // types go through `rows`, whose first row is the last row of the previous
+  // chunk.
+  const bool direct = image.color_type == 2;
+  if (!direct) {
+    b.rows.resize((kMaxUnfilterRows + 1) * row_bytes + 1);
   }
-  b.rows.resize(2 * row_bytes);
-  for (size_t y = 0; y < h; ++y) {
-    const uint8_t* in = b.raw.data() + y * (row_bytes + 1);
-    uint8_t* row = b.rows.data() + (y % 2) * row_bytes;
-    const uint8_t* prev =
-        y ? b.rows.data() + ((y + 1) % 2) * row_bytes : nullptr;
-    unfilter_row(in[0], in + 1, prev, row, row_bytes);
-    to_rgb24(image, row, dst + static_cast<ptrdiff_t>(y) * stride);
+  const uint8_t* in[kMaxUnfilterRows];
+  uint8_t* out[kMaxUnfilterRows];
+  for (size_t y0 = 0; y0 < h; y0 += kMaxUnfilterRows) {
+    const size_t n = (std::min)(kMaxUnfilterRows, h - y0);
+    for (size_t i = 0; i < n; ++i) {
+      in[i] = b.raw.data() + (y0 + i) * (row_bytes + 1);
+      out[i] = direct ? dst + static_cast<ptrdiff_t>(y0 + i) * stride
+                      : b.rows.data() + (i + 1) * row_bytes;
+    }
+    const uint8_t* prev = y0 == 0 ? nullptr
+        : direct                  ? out[0] - stride
+                                  : b.rows.data();
+    unfilter_rows(bpp, image.width, in, prev, out, n);
+    if (!direct) {
+      for (size_t i = 0; i < n; ++i) {
+        to_rgb24(image, out[i], dst + static_cast<ptrdiff_t>(y0 + i) * stride);
+      }
+      std::memcpy(b.rows.data(), out[n - 1], row_bytes);
+    }
   }
 }
 
