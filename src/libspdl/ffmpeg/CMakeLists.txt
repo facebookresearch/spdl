@@ -38,6 +38,7 @@ set(srcs
   detail/vorbis_stream_info.cpp
   detail/webp_stream_info.cpp
   detail/filter_graph.cpp
+  detail/flac_packet.cpp
   detail/wrappers.cpp
   adaptor/adaptor.cpp
   adaptor/bytes.cpp

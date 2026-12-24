@@ -137,6 +137,9 @@ class Bytes {
   const char* get_src() const {
     return buffer.data();
   }
+  std::string_view get_buffer() const {
+    return buffer;
+  }
 };
 
 class BytesInterface : public DataInterface {
@@ -170,6 +173,10 @@ class BytesInterface : public DataInterface {
 
   AVFormatContext* get_fmt_ctx() override {
     return fmt_ctx.get();
+  }
+
+  std::optional<std::string_view> get_data() const override {
+    return obj.get_buffer();
   }
 };
 } // namespace

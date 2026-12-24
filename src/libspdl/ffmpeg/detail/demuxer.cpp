@@ -8,6 +8,7 @@
 
 #include "libspdl/ffmpeg/detail/demuxer.h"
 #include "libspdl/core/detail/format.h"
+#include "libspdl/ffmpeg/detail/flac_packet.h"
 
 #include <libspdl/core/rational_utils.h>
 
@@ -418,6 +419,18 @@ PacketsPtr<media> DemuxerImpl::demux_window(
           from_av(stream->time_base),
           from_av(av_guess_frame_rate(fmt_ctx_, stream, nullptr))),
       window);
+
+  if constexpr (media == MediaType::Audio) {
+    if (auto data = di_->get_data(); data && !window && !bsf) {
+      if (auto pkt = make_flac_packet(*data, fmt_ctx_, stream)) {
+        detail::push_packet(ret->pkts, pkt.release());
+        // The stream is read, as after reading all its packets.
+        avio_seek(fmt_ctx_->pb, 0, SEEK_END);
+        packets_read_ = true;
+        return ret;
+      }
+    }
+  }
 
   Rational end = {1, 0};
   if (window) {

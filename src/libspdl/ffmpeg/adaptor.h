@@ -11,6 +11,7 @@
 #include <libspdl/core/types.h>
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -43,6 +44,13 @@ struct DataInterface {
   ///
   /// @return Pointer to AVFormatContext.
   virtual AVFormatContext* get_fmt_ctx() = 0;
+
+  /// Get the data of the source, if the whole source is in memory.
+  ///
+  /// @return The data, or `std::nullopt`.
+  virtual std::optional<std::string_view> get_data() const {
+    return std::nullopt;
+  }
 };
 
 /// Unique pointer to a DataInterface.
