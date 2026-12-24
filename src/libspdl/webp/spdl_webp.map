@@ -1,0 +1,14 @@
+/* The symbols that libspdl_webp exports: SPDL's API only. See
+   CMakeLists.txt. The type information and the vtables are matched by their
+   mangled names, because a quoted demangled name in `extern "C++"` is an exact
+   match, not a pattern. */
+{
+  global:
+    extern "C++" {
+      spdl::*;
+    };
+    _ZTIN4spdl*;
+    _ZTSN4spdl*;
+    _ZTVN4spdl*;
+  local: *;
+};

@@ -101,3 +101,17 @@ foreach(version 9 8 7 6 5 4)
       )
   endif()
 endforeach()
+
+# libspdl_webp does not depend on FFmpeg, so its test is built once.
+if (TARGET spdl_webp)
+  set(target libspdl_webp_test)
+  add_executable("${target}" webp_decoding_test.cpp)
+  target_link_libraries("${target}" PRIVATE spdl_webp GTest::gtest_main)
+  add_dependencies(libspdl_tests "${target}")
+  gtest_discover_tests("${target}"
+    TEST_PREFIX "webp."
+    DISCOVERY_MODE PRE_TEST
+    DISCOVERY_TIMEOUT 30
+    PROPERTIES TIMEOUT 120 LABELS "webp"
+    )
+endif()
