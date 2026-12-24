@@ -1517,11 +1517,16 @@ class _ProgramCache:
         self.tracing: set[object] = set()
         self.lock = threading.Lock()
         self.generation = 0
+        # The program of a call with only a source, as bytes (e.g.
+        # `load_image(data)`), and the generation it belongs to. Such a call
+        # runs it without the lock and the LRU.
+        self.single: tuple[int, _Program] | None = None
 
     def clear(self) -> None:
         with self.lock:
             self.entries.clear()
             self.generation += 1
+            self.single = None
 
 
 _CACHE_REGISTRY: weakref.WeakSet[_ProgramCache] = weakref.WeakSet()
@@ -1971,6 +1976,20 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
 
     @functools.wraps(fn)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
+        fast = state.single
+        if (
+            fast is not None
+            and not kwargs
+            and len(args) == 1
+            and type(args[0]) is bytes
+            and fast[0] == state.generation
+            and not _run_eagerly(switch)
+        ):
+            try:
+                return fast[1].run([memoryview(args[0])])
+            except Exception:
+                # Raise and handle the error as without `fuse`.
+                return fn(*args, **kwargs)
         if _run_eagerly(switch):
             return fn(*args, **kwargs)
         if (
@@ -2035,6 +2054,8 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
                         cache[key] = traced
                         cache.move_to_end(key)
         if isinstance(program, _Program):
+            if single is not None and key == single[0] and not program.dests:
+                state.single = (generation, program)
             srcs = [
                 leaf if _is_storage(leaf) else _resolve_src(leaf)
                 for leaf, src in zip(leaves, is_src, strict=True)
