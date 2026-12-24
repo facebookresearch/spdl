@@ -1974,6 +1974,17 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
     # and keywords (see `_source_shape`).
     shapes: dict[tuple[object, ...], tuple[Any, _TreeDef, list[bool]]] = {}
 
+    def keep_single(key: object, program: object, generation: int) -> None:
+        # Called with the lock held, for the program of the cache entry, so
+        # that the fast path never runs a program that the cache evicted.
+        if (
+            single is not None
+            and key == single[0]
+            and isinstance(program, _Program)
+            and not program.dests
+        ):
+            state.single = (generation, program)
+
     @functools.wraps(fn)
     def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
         fast = state.single
@@ -2039,6 +2050,7 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
             program = cache.get(key)
             if isinstance(program, _Program):
                 cache.move_to_end(key)
+                keep_single(key, program, generation)
             elif key in tracing:
                 program = _TRACING
             elif program is _TRACE:
@@ -2053,9 +2065,8 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
                     if generation == state.generation and key in cache:
                         cache[key] = traced
                         cache.move_to_end(key)
+                        keep_single(key, traced, generation)
         if isinstance(program, _Program):
-            if single is not None and key == single[0] and not program.dests:
-                state.single = (generation, program)
             srcs = [
                 leaf if _is_storage(leaf) else _resolve_src(leaf)
                 for leaf, src in zip(leaves, is_src, strict=True)
@@ -2077,7 +2088,9 @@ def _cached(fn: Callable[P, T], sources: Sequence[str] | None) -> Callable[P, T]
                 ):
                     cache[key] = _TRACE if straight else _LAZY
                     if len(cache) > _CACHE_SIZE:
-                        cache.popitem(last=False)
+                        evicted, _ = cache.popitem(last=False)
+                        if single is not None and evicted == single[0]:
+                            state.single = None
         return result
 
     return wrapper
