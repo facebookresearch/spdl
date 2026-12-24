@@ -25,19 +25,32 @@ from ..fixture import FFMPEG_CLI, get_sample
 
 _ENV = "SPDL_NATIVE_PNG"
 
-# (pixel format of the image, prediction method of the encoder)
-_CASES = [
-    (pix_fmt, pred)
-    for pix_fmt in ["rgb24", "rgba", "gray", "ya8", "pal8"]
-    for pred in ["none", "sub", "up", "avg", "paeth", "mixed"]
-] + [("rgb48be", "paeth"), ("gray16be", "mixed"), ("monob", "none")]
+# (pixel format of the image, prediction method of the encoder, size)
+_CASES = (
+    [
+        (pix_fmt, pred, "67x45")
+        for pix_fmt in ["rgb24", "rgba", "gray", "ya8", "pal8"]
+        for pred in ["none", "sub", "up", "avg", "paeth", "mixed"]
+    ]
+    + [
+        (pix_fmt, "mixed", size)
+        for pix_fmt in ["rgb24", "rgba"]
+        for size in ["456x256", "33x9", "1x3", "5x1", "2x2"]
+    ]
+    + [
+        ("rgb48be", "paeth", "67x45"),
+        ("gray16be", "mixed", "67x45"),
+        ("monob", "none", "67x45"),
+    ]
+)
 
 
-def _encode(pix_fmt: str, pred: str) -> bytes:
+def _encode(pix_fmt: str, pred: str, size: str) -> bytes:
     # fmt: off
     cmd = f"""
-    {FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size=67x45 \
-        -frames:v 1 -pix_fmt {pix_fmt} -pred {pred} -update 1 sample.png
+    {FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc2=size=64x48 \
+        -vf scale={size.replace("x", ":")} -frames:v 1 -pix_fmt {pix_fmt} \
+        -pred {pred} -update 1 sample.png
     """
     # fmt: on
     sample = get_sample(cmd)

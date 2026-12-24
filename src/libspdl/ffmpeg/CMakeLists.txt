@@ -34,6 +34,7 @@ set(srcs
   detail/muxer.cpp
   detail/payload_source.cpp
   detail/png_decoder.cpp
+  detail/png_filters.cpp
   detail/png_stream_info.cpp
   detail/stream_info.cpp
   detail/vorbis_stream_info.cpp
