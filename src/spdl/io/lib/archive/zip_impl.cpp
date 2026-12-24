@@ -8,8 +8,9 @@
 
 #include "zip_impl.h"
 
+#include <libspdl/core/detail/deflate.h>
+
 extern "C" {
-#include <libdeflate.h> // @manual
 #include <zlib.h>
 }
 
@@ -460,50 +461,21 @@ std::vector<ZipMetaData> parse_zip(const char* root, const size_t len) {
 }
 
 void verify_crc32(const char* data, size_t size, uint32_t expected) {
-  if (libdeflate_crc32(0, data, size) != expected) {
+  if (spdl::core::detail::crc32(data, size) != expected) {
     throw std::runtime_error("ZIP entry failed CRC-32 validation.");
   }
 }
-
-namespace {
-
-struct Decompressor {
-  libdeflate_decompressor* p;
-
-  Decompressor() : p(libdeflate_alloc_decompressor()) {
-    if (!p) {
-      throw std::runtime_error("Failed to allocate decompressor.");
-    }
-  }
-  Decompressor(const Decompressor&) = default;
-  Decompressor(Decompressor&&) = delete;
-  Decompressor& operator=(const Decompressor&) = default;
-  Decompressor& operator=(Decompressor&&) = delete;
-
-  ~Decompressor() {
-    libdeflate_free_decompressor(p);
-  }
-};
-
-} // namespace
 
 void inflate(
     const char* src,
     size_t compressed_size,
     void* dst,
     size_t uncompressed_size) {
-  Decompressor d{};
-  size_t actual_decompressed_size = 0;
-  enum libdeflate_result result = libdeflate_deflate_decompress(
-      d.p,
-      src,
-      compressed_size,
-      dst,
-      uncompressed_size,
-      &actual_decompressed_size);
-
-  if (result != LIBDEFLATE_SUCCESS ||
-      actual_decompressed_size != uncompressed_size) {
+  spdl::core::detail::DeflateDecompressor d;
+  if (!d.valid()) {
+    throw std::runtime_error("Failed to allocate decompressor.");
+  }
+  if (!d.deflate_decompress(src, compressed_size, dst, uncompressed_size)) {
     throw std::runtime_error("Failed to decompress the data");
   }
 }

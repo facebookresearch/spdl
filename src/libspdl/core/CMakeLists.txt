@@ -23,6 +23,7 @@ set(defs)
 set(deps)
 set(srcs
   detail/container_ops.cpp
+  detail/deflate.cpp
   detail/logging.cpp
   detail/yuv_to_rgb.cpp
   buffer.cpp
@@ -36,6 +37,10 @@ set(srcs
   storage.cpp
   tracing.cpp
   )
+
+# The deflate decompressor of the PNG decoder and of `_archive`: one static
+# copy, used through `detail/deflate.h`.
+list(APPEND deps libdeflate::libdeflate_static)
 
 if (WIN32)
   # Sockets signal completions to event loops (`CompletionQueue`).
@@ -66,6 +71,15 @@ target_include_directories(
   "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}>"
   "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>")
 target_compile_options("${name}" PRIVATE "${SPDL_CXX_CPU_COMPILE_FLAGS}")
+# Do not export the symbols of the deflate decompressor. (On Windows, only
+# the objects of the library itself are exported.)
+if (APPLE)
+  target_link_options("${name}" PRIVATE "LINKER:-unexported_symbol,_libdeflate_*")
+elseif (UNIX)
+  target_link_options(
+    "${name}" PRIVATE
+    "LINKER:--exclude-libs,$<TARGET_LINKER_FILE_NAME:libdeflate::libdeflate_static>")
+endif()
 
 install(
   TARGETS "${name}"
