@@ -7,6 +7,8 @@ option(SPDL_USE_NVCODEC "Enable NVCODEC support" OFF)
 option(SPDL_USE_NVJPEG "Enable nvJPEG support" OFF)
 option(SPDL_USE_ROCM "Enable the AMD GPU video decoder" OFF)
 option(SPDL_LINK_STATIC_NVJPEG "Link nvJPEG statically." OFF)
+option(SPDL_USE_WEBP "Decode WebP images with libwebp" OFF)
+option(SPDL_USE_SYSTEM_LIBWEBP "Link the libwebp of the environment instead of building it" OFF)
 
 option(SPDL_DEBUG_REFCOUNT "Enable debug print for reference counting of AVFrame objects." OFF)
 option(SPDL_IS_GIL_ENABLED "Whether the target Python has the GIL enabled" ON)
@@ -88,6 +90,10 @@ endif()
 
 if (SPDL_USE_ROCM)
   add_subdirectory(third_party/libva)
+endif()
+
+if (SPDL_USE_WEBP)
+  add_subdirectory(third_party/libwebp)
 endif()
 
 if (NOT DEFINED SPDL_PYTHON_BINDING_INSTALL_PREFIX)
