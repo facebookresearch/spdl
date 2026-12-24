@@ -56,6 +56,7 @@ set(test_sources
   direct_conversion_test.cpp
   encoder_test.cpp
   frames_test.cpp
+  mjpeg_decoder_cache_test.cpp
   muxer_test.cpp
   packets_serialization_test.cpp
   packets_test.cpp

@@ -12,6 +12,7 @@
 
 #include "libspdl/ffmpeg/detail/wrappers.h"
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -54,6 +55,23 @@ struct HuffmanTables {
   uint8_t non_default = 0;
   // Whether the image has segments that leave state in the decoder.
   bool leaves_state = false;
+
+  // A DHT segment.
+  struct Segment {
+    // The position of the marker code (0xC4) in the image.
+    size_t marker = 0;
+    // The tables that the segment defines.
+    uint8_t tables = 0;
+    // The tables that the segment defines with other values than the default
+    // tables.
+    uint8_t non_default = 0;
+  };
+  static constexpr size_t kMaxSegments = 8;
+  // The first `kMaxSegments` DHT segments, in order.
+  std::array<Segment, kMaxSegments> segments{};
+  size_t num_segments = 0;
+  // Whether the image has more DHT segments than `segments`.
+  bool more_segments = false;
 };
 
 // The Huffman tables that `jpeg` defines, or `std::nullopt` if the markers
@@ -87,11 +105,38 @@ AVCodecContextPtr get_mjpeg_decoder(
     Rational pkt_timebase,
     MjpegDecoderState& state);
 
+// The DHT segments that define only tables that the decoder already has
+// are turned into APP15 segments, which the decoder skips, so that it does
+// not build these tables again. The packet is restored when this is
+// destroyed. Only a writable packet is changed.
+class SkippedHuffmanTables {
+  uint8_t* data_ = nullptr;
+  std::array<size_t, HuffmanTables::kMaxSegments> markers_{};
+  size_t num_markers_ = 0;
+
+ public:
+  SkippedHuffmanTables() = default;
+  SkippedHuffmanTables(
+      uint8_t* data,
+      const HuffmanTables& tables,
+      uint8_t decoder_tables);
+  SkippedHuffmanTables(const SkippedHuffmanTables&) = delete;
+  SkippedHuffmanTables& operator=(const SkippedHuffmanTables&) = delete;
+  SkippedHuffmanTables(SkippedHuffmanTables&& other) noexcept;
+  SkippedHuffmanTables& operator=(SkippedHuffmanTables&&) = delete;
+  ~SkippedHuffmanTables();
+
+  size_t size() const {
+    return num_markers_;
+  }
+};
+
 // Call before decoding `packets` (one JPEG image). Replaces `ctx` with a new
 // decoder when the image does not define the changed tables of `ctx`, and
 // records the tables of the image in `state`. The decoder is not kept after
-// use unless `mark_mjpeg_decoded` is called.
-void prepare_mjpeg_decoder(
+// use unless `mark_mjpeg_decoded` is called. The returned object must live
+// until the image is decoded.
+[[nodiscard]] SkippedHuffmanTables prepare_mjpeg_decoder(
     AVCodecContextPtr& ctx,
     MjpegDecoderState& state,
     const std::vector<AVPacket*>& packets);
