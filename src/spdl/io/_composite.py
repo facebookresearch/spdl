@@ -17,13 +17,22 @@ __all__ = [
 ]
 
 import builtins
+import functools
 import logging
 import warnings
 from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import cast, overload, TYPE_CHECKING
 
-from . import _config, _core, _cuda_video_decoders, _fuse, _preprocessing, _sampling
+from . import (
+    _config,
+    _core,
+    _cuda_video_decoders,
+    _fuse,
+    _preprocessing,
+    _sampling,
+    _webp,
+)
 from ._common import _check_no_overlap, _resolve_src
 from ._core import _FILTER_DESC_DEFAULT, TimeWindow
 from .lib import _libspdl, _libspdl_cuda
@@ -326,7 +335,12 @@ def load_image(
 ) -> "CUDABuffer": ...
 
 
-@_fuse.fuse(cache=True, sources=("src", "storage"))
+# A WebP image runs without fusion (see `_webp.uses_libwebp`), so that libwebp
+# decodes it: the fused program records the source as a placeholder, so it
+# cannot look at the data.
+@functools.partial(
+    _fuse._cached, sources=("src", "storage"), run_eagerly_if=_webp.uses_libwebp
+)
 def load_image(
     src: "SourceType",
     *,
@@ -364,6 +378,18 @@ def load_image(
     .. versionadded:: 0.10.0
        The ``storage`` argument.
 
+    .. versionchanged:: 0.11.0
+       Still WebP images are decoded with libwebp instead of FFmpeg, when the
+       output is the default RGB24 (``filter_desc``, ``demux_config`` and
+       ``decode_config`` at their defaults) and the source is in memory or is
+       a path ending with ``.webp``. Decoding is faster, especially for
+       lossless images. The output of lossless images does not change. The
+       output of lossy images is the same as libwebp's (and Pillow's), and it
+       can differ from that of FFmpeg near sharp color edges, because libwebp
+       interpolates the chroma samples. The buffer has no metadata
+       (``metadata`` is ``None``). To decode with FFmpeg, set the environment
+       variable ``SPDL_USE_LIBWEBP=0`` before the first WebP image is loaded.
+
     Args:
         src, demux_config: See :py:func:`~spdl.io.demux_video`.
         decode_config, filter_desc: See :py:func:`~spdl.io.decode_packets`.
@@ -389,6 +415,11 @@ def load_image(
         - :doc:`../io/decoding_overview` - Understanding the decoding pipeline
         - :doc:`../io/filtering` - Customizing output with filters
     """
+    buffer = _load_webp(
+        src, demux_config, decode_config, filter_desc, device_config, storage
+    )
+    if buffer is not None:
+        return buffer
     _core.log_api_usage_once("spdl.io.load_image")
     _check_no_overlap([src], storage)
 
@@ -400,6 +431,31 @@ def load_image(
         device_config=device_config,
         storage=storage,
     )
+
+
+def _load_webp(
+    src: "SourceType",
+    demux_config: "DemuxConfig | None",
+    decode_config: "DecodeConfig | None",
+    filter_desc: str | None,
+    device_config: "CUDAConfig | None",
+    storage: "CPUStorage | memoryview | None",
+) -> "CPUBuffer | CUDABuffer | None":
+    """Decode a still WebP image with libwebp, when the output is the default
+    RGB24. ``None`` when FFmpeg decodes the source (see `_webp.load_webp`)."""
+    if (
+        demux_config is not None
+        or decode_config is not None
+        or filter_desc != _FILTER_DESC_DEFAULT
+    ):
+        return None
+    buffer = _webp.load_webp(src, storage)
+    if buffer is None:
+        return None
+    _core.log_api_usage_once("spdl.io.load_image")
+    if device_config is not None:
+        return _core.transfer_buffer(buffer, device_config=device_config)
+    return buffer
 
 
 ################################################################################
