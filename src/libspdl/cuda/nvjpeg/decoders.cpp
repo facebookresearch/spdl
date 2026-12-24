@@ -567,6 +567,37 @@ class DecoderState {
   UseEvent done_;
 };
 
+// The resize kernel of a call is queued on the stream of the call, after the
+// hardware decoding. If it is queued before the decoding completes, it waits
+// on the GPU at the head of a hardware work queue, which other streams share
+// (8 by default). Then the work of the other streams in that queue waits
+// behind it, including the decoding of the caller that holds the decoder
+// lock. So with `sync`, the host waits for the decoding before it queues the
+// resize. It spins, because a sleeping thread wakes up later and delays the
+// resize. (Without `sync`, the kernel is queued at once, and can delay the
+// other streams in this way.)
+void wait_before_resize(cudaStream_t stream) {
+  CHECK_CUDA(
+      cudaStreamSynchronize(stream),
+      "Failed to synchronize stream before NVJPEG resize.");
+}
+
+// Wait for the work of a call before it returns. The thread sleeps after a
+// resize. Without a resize, the thread spins, because the next decoding
+// waits for this thread to return, and a sleeping thread wakes up later.
+void wait_after_decoding(
+    DecoderState& state,
+    cudaStream_t stream,
+    bool resized) {
+  if (resized) {
+    state.synchronize(stream);
+    return;
+  }
+  CHECK_CUDA(
+      cudaStreamSynchronize(stream),
+      "Failed to synchronize stream after NVJPEG decoding.");
+}
+
 } // namespace
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -900,10 +931,13 @@ CUDABufferPtr CudaJpegDecoders::decode_image(
       SPDL_FAIL_INTERNAL("NVJPEG output allocation returned a null buffer.");
     }
     const auto stream = as_cuda_stream(cuda_config.stream);
+    if (sync) {
+      wait_before_resize(stream);
+    }
     resize_batch({decoded}, {src_meta}, buffer2->data(), meta2, stream);
 
     if (sync) {
-      state->synchronize(stream);
+      wait_after_decoding(*state, stream, true);
     } else {
       detail::retain_cuda_storage_dependencies(
           buffer2->storage, {buffer->storage});
@@ -912,7 +946,7 @@ CUDABufferPtr CudaJpegDecoders::decode_image(
   }
 
   if (sync) {
-    state->synchronize(as_cuda_stream(cuda_config.stream));
+    wait_after_decoding(*state, as_cuda_stream(cuda_config.stream), false);
   }
   return std::move(buffer);
 }
@@ -1005,12 +1039,15 @@ CUDABufferPtr CudaJpegDecoders::decode(
     state->decode_batch(
         dataset, infos, decoded, fmt, stream, options_.max_batch_size, sync);
     if (temp_data) {
+      if (sync) {
+        wait_before_resize(stream);
+      }
       resize_batch(decoded, layouts, out_buffer->data(), out_meta, stream);
     }
   }
 
   if (sync) {
-    state->synchronize(stream);
+    wait_after_decoding(*state, stream, temp_data != nullptr);
   } else if (decoded_buffer) {
     // If dependency-owner allocation throws, the caller must retain the sole
     // source-storage reference until cleanup_guard synchronizes the stream
