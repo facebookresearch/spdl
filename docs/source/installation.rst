@@ -54,6 +54,12 @@ Build can be customized through the environment variables;
   headers at build time (ROCm, or TheRock's ``rocm-sdk-devel``), and links the
   HIP runtime; rocDecode, libva and Mesa's VA-API driver are loaded at run
   time. Build it for the ROCm major version of the PyTorch it is used with.
+- ``SPDL_USE_WEBP=1``: Decode still WebP images with
+  `libwebp <https://developers.google.com/speed/webp>`_ instead of FFmpeg's WebP
+  decoder. The build downloads libwebp and links its decoder statically into the
+  separate library ``libspdl_webp``.
+- ``SPDL_USE_SYSTEM_LIBWEBP=1``: With ``SPDL_USE_WEBP``, link the libwebp of
+  the environment (for example, conda-forge ``libwebp``) instead of building it.
 - ``SPDL_USE_TRACING=1``: Enable `Perfetto <https://perfetto.dev/>`_
   integration for performance profiling.
 - ``SPDL_USE_FFMPEG_VERSION``: Specify the version of FFmpeg you want to use
@@ -179,6 +185,11 @@ The libspdl uses the following third party libraries, which are fetched and buil
 Optional Dependencies
 ---------------------
 
+* `libwebp <https://github.com/webmproject/libwebp>`_ (`BSD-3 <https://github.com/webmproject/libwebp/blob/v1.6.0/COPYING>`_,
+  with an `additional patent grant <https://github.com/webmproject/libwebp/blob/v1.6.0/PATENTS>`_)
+
+  The decoder of libwebp is fetched, built and linked statically when SPDL is
+  built with ``SPDL_USE_WEBP=1``. Its license files are installed with SPDL.
 * `Perfetto <https://perfetto.dev/docs/instrumentation/tracing-sdk>`_ (`Apache 2.0 <https://github.com/google/perfetto/blob/v41.0/LICENSE>`_)
 * `CUDA Toolkit <https://developer.nvidia.com/cuda-toolkit>`_ †† (`CUDA Toolkit EULA <https://docs.nvidia.com/cuda/eula/index.html>`_) and the following family of libraries covered by the same EULA
     * `nvJPEG <https://docs.nvidia.com/cuda/nvjpeg/index.html>`_
