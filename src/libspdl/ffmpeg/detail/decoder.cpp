@@ -338,10 +338,10 @@ template <>
 ImageFramesPtr DecoderImpl<MediaType::Image>::decode_packets(
     ImagePacketsPtr packets,
     int /*num_frames*/) {
-  if (mjpeg_) {
-    prepare_mjpeg_decoder(
-        codec_ctx_, *mjpeg_, detail::get_packets(packets->pkts));
-  }
+  const auto skipped = mjpeg_
+      ? prepare_mjpeg_decoder(
+            codec_ctx_, *mjpeg_, detail::get_packets(packets->pkts))
+      : SkippedHuffmanTables{};
   auto ret = std::make_unique<ImageFrames>(packets->id, get_output_time_base());
   decode_image(
       codec_ctx_,
@@ -417,10 +417,10 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
   requires VisualMedia<media>
 {
   if constexpr (media == MediaType::Image) {
-    if (mjpeg_) {
-      prepare_mjpeg_decoder(
-          codec_ctx_, *mjpeg_, detail::get_packets(packets->pkts));
-    }
+    const auto skipped = mjpeg_
+        ? prepare_mjpeg_decoder(
+              codec_ctx_, *mjpeg_, detail::get_packets(packets->pkts))
+        : SkippedHuffmanTables{};
     // The frame is converted straight into the buffer (see `decode_image`).
     VideoBufferWriter writer{1, std::move(storage)};
     auto check = [&] {

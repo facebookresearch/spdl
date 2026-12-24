@@ -22,6 +22,7 @@ extern "C" {
 #include <array>
 #include <cstring>
 #include <string_view>
+#include <utility>
 
 namespace spdl::core::detail {
 namespace {
@@ -120,9 +121,15 @@ size_t skip_entropy_coded_data(std::span<const uint8_t> data, size_t pos) {
   return n;
 }
 
-// Records the tables of a DHT segment (without the marker and the length).
-// Returns false if the segment is malformed.
-bool read_dht(std::span<const uint8_t> segment, HuffmanTables& tables) {
+// Records the tables of a DHT segment. `marker` is the position of its
+// marker code. Returns false if the segment is malformed.
+bool read_dht(
+    std::span<const uint8_t> jpeg,
+    size_t marker,
+    size_t length,
+    HuffmanTables& tables) {
+  const auto segment = jpeg.subspan(marker + 3, length - 2);
+  HuffmanTables::Segment info{.marker = marker};
   size_t pos = 0;
   while (pos < segment.size()) {
     if (segment.size() - pos < 17) {
@@ -145,15 +152,27 @@ bool read_dht(std::span<const uint8_t> segment, HuffmanTables& tables) {
     const auto default_table = get_default_table(table_class, id);
     const uint8_t bit = uint8_t{1} << (4 * table_class + id);
     tables.defined |= bit;
+    info.tables |= bit;
     if (std::ranges::equal(table, default_table)) {
       tables.non_default &= static_cast<uint8_t>(~bit);
+      info.non_default &= static_cast<uint8_t>(~bit);
     } else {
       tables.non_default |= bit;
+      info.non_default |= bit;
     }
     pos += 1 + size;
   }
+  if (tables.num_segments < HuffmanTables::kMaxSegments) {
+    tables.segments[tables.num_segments++] = info;
+  } else {
+    tables.more_segments = true;
+  }
   return true;
 }
+
+// APP15, which the decoder skips (the segment does not start with an
+// identifier that the decoder reads).
+constexpr uint8_t kApp15 = 0xEF;
 
 uint16_t read_u16(std::span<const uint8_t> data, size_t pos) {
   return static_cast<uint16_t>((data[pos] << 8) | data[pos + 1]);
@@ -281,11 +300,11 @@ std::optional<HuffmanTables> get_huffman_tables(std::span<const uint8_t> jpeg) {
     if (length < 2 || pos + 1 + length > n) {
       return std::nullopt;
     }
-    const auto data = jpeg.subspan(pos + 3, length - 2);
-    if (marker == kDht && !read_dht(data, tables)) {
+    if (marker == kDht && !read_dht(jpeg, pos, length, tables)) {
       return std::nullopt;
     }
-    tables.leaves_state |= leaves_state(marker, data);
+    tables.leaves_state |=
+        leaves_state(marker, jpeg.subspan(pos + 3, length - 2));
     pos += 1 + length;
     if (marker == kSos) {
       pos = skip_entropy_coded_data(jpeg, pos);
@@ -324,7 +343,44 @@ AVCodecContextPtr get_mjpeg_decoder(
   return get_decode_codec_ctx_ptr(params, pkt_timebase);
 }
 
-void prepare_mjpeg_decoder(
+SkippedHuffmanTables::SkippedHuffmanTables(
+    uint8_t* data,
+    const HuffmanTables& tables,
+    uint8_t decoder_tables)
+    : data_(data) {
+  for (size_t i = 0; i < tables.num_segments; ++i) {
+    const auto& seg = tables.segments[i];
+    // The decoder has default tables where `decoder_tables` is not set.
+    if (seg.non_default == 0 && (seg.tables & decoder_tables) == 0) {
+      data_[seg.marker] = kApp15;
+      markers_[num_markers_++] = seg.marker;
+    }
+    decoder_tables =
+        (decoder_tables & static_cast<uint8_t>(~seg.tables)) | seg.non_default;
+  }
+}
+
+SkippedHuffmanTables::SkippedHuffmanTables(
+    SkippedHuffmanTables&& other) noexcept
+    : data_(std::exchange(other.data_, nullptr)),
+      markers_(other.markers_),
+      num_markers_(std::exchange(other.num_markers_, 0)) {}
+
+SkippedHuffmanTables::~SkippedHuffmanTables() {
+  for (size_t i = 0; i < num_markers_; ++i) {
+    data_[markers_[i]] = kDht;
+  }
+}
+
+namespace {
+bool is_writable(const AVPacket* packet) {
+  return packet->buf && av_buffer_is_writable(packet->buf) &&
+      packet->data >= packet->buf->data &&
+      packet->data + packet->size <= packet->buf->data + packet->buf->size;
+}
+} // namespace
+
+SkippedHuffmanTables prepare_mjpeg_decoder(
     AVCodecContextPtr& ctx,
     MjpegDecoderState& state,
     const std::vector<AVPacket*>& packets) {
@@ -341,7 +397,7 @@ void prepare_mjpeg_decoder(
       ctx = get_decode_codec_ctx_ptr(state.params.get(), state.pkt_timebase);
     }
     state.params.reset();
-    return;
+    return {};
   }
   // A table that the image does not define keeps its value in the decoder.
   if (state.changed_tables & ~tables->defined) {
@@ -350,9 +406,14 @@ void prepare_mjpeg_decoder(
     ctx = get_decode_codec_ctx_ptr(state.params.get(), state.pkt_timebase);
     state.changed_tables = 0;
   }
+  const uint8_t decoder_tables = state.changed_tables;
   state.changed_tables =
       (state.changed_tables & ~tables->defined) | tables->non_default;
   state.leaves_state = tables->leaves_state;
+  if (tables->more_segments || !is_writable(packets[0])) {
+    return {};
+  }
+  return {packets[0]->data, *tables, decoder_tables};
 }
 
 void mark_mjpeg_decoded(MjpegDecoderState& state) {
