@@ -154,4 +154,10 @@ std::optional<std::string> get_jpeg_input_format(std::span<const uint8_t> data);
 // caller opens the input with the probe.
 AVFormatInputContextPtr open_jpeg_path(const std::string& path);
 
+// The stream parameters of in-memory `data` that `get_jpeg_input_format`
+// opens with `jpeg_pipe`, and whose parameters `fill_jpeg_stream_info` finds
+// from the header. `std::nullopt` for other data.
+std::optional<JpegStreamParameters> get_single_jpeg_parameters(
+    std::span<const uint8_t> data);
+
 } // namespace spdl::core::detail

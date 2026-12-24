@@ -1248,6 +1248,21 @@ std::optional<std::string> get_jpeg_input_format(
   return "jpeg_pipe";
 }
 
+std::optional<JpegStreamParameters> get_single_jpeg_parameters(
+    std::span<const uint8_t> data) {
+  if (!get_jpeg_input_format(data)) {
+    return std::nullopt;
+  }
+  // `read_jpeg_stream_parameters` reads at most `kMaxJpegHeaderBytes`.
+  JpegStreamParameters params;
+  if (parse_jpeg_stream_parameters(
+          data.first((std::min)(data.size(), kMaxJpegHeaderBytes)), params) !=
+      JpegHeaderStatus::Found) {
+    return std::nullopt;
+  }
+  return params;
+}
+
 AVFormatInputContextPtr open_jpeg_path(const std::string& path) {
   if (!jpeg_format_probe_skip_enabled() || !has_jpeg_extension(path) ||
       path.find("://") != std::string::npos ||

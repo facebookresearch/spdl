@@ -46,6 +46,9 @@ class Demuxer {
   /// @param di Data interface providing access to media data.
   explicit Demuxer(DataInterfacePtr di);
 
+  /// Construct a demuxer from its implementation.
+  explicit Demuxer(std::unique_ptr<detail::DemuxerImpl> impl);
+
   Demuxer(const Demuxer&) = delete;
   Demuxer& operator=(const Demuxer&) = delete;
   Demuxer(Demuxer&&) = delete;
