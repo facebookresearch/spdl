@@ -41,6 +41,7 @@ _SPDL_USE_NVCODEC = _env("SPDL_USE_NVCODEC")
 _SPDL_USE_NVJPEG = _env("SPDL_USE_NVJPEG")
 _SPDL_USE_CUDA = _env("SPDL_USE_CUDA", _SPDL_USE_NVCODEC or _SPDL_USE_NVJPEG)
 _SPDL_USE_ROCM = _env("SPDL_USE_ROCM")
+_SPDL_USE_WEBP = _env("SPDL_USE_WEBP", True)
 
 
 def _is_gil_enabled():
@@ -76,6 +77,15 @@ def _get_ext_modules():
             [
                 Extension("spdl.io.lib.libspdl_rocm", sources=[]),
                 Extension("spdl.io.lib._spdl_rocm", sources=[]),
+            ]
+        )
+    if _SPDL_USE_WEBP:
+        # libwebp is in its own libraries, so that it loads only when a WebP
+        # image is decoded.
+        ext_modules.extend(
+            [
+                Extension("spdl.io.lib.libspdl_webp", sources=[]),
+                Extension("spdl.io.lib._spdl_webp", sources=[]),
             ]
         )
     for v in ["4", "5", "6", "7", "8"]:
@@ -154,6 +164,8 @@ def _get_cmake_commands(build_dir, install_dir, debug):
                 else []
             ),
             f"-DSPDL_LINK_STATIC_NVJPEG={_b(_env('SPDL_LINK_STATIC_NVJPEG'))}",
+            f"-DSPDL_USE_WEBP={_b(_SPDL_USE_WEBP)}",
+            f"-DSPDL_USE_SYSTEM_LIBWEBP={_b(_env('SPDL_USE_SYSTEM_LIBWEBP'))}",
             f"-DSPDL_USE_FFMPEG_VERSION={_SPDL_USE_FFMPEG_VERSION}",
             f"-DSPDL_DEBUG_REFCOUNT={_b(_env('SPDL_DEBUG_REFCOUNT'))}",
             ###################################################################

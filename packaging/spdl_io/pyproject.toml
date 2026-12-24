@@ -5,7 +5,7 @@ authors = [
 ]
 readme = "README.md"
 description = "SPDL plugin for loading media data into array format."
-license = "BSD-2-Clause"
+license = "BSD-2-Clause AND BSD-3-Clause"
 license-files = ["LICENSE"]
 dynamic = ["version"]
 requires-python = ">=3.10"
