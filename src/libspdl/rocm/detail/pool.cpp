@@ -288,6 +288,12 @@ Codec Pool::check_supported(const core::VideoCodec& codec) const {
   const int w = codec.get_width();
   const int h = codec.get_height();
   const auto& caps = device.caps[static_cast<int>(kernel_codec(*c))];
+  if (device.caps_reported && !caps.valid) {
+    throw UnsupportedStreamError(
+        core::detail::format(
+            "The hardware decoder of this GPU does not decode {}.",
+            codec_name(*c)));
+  }
   if (caps.max_width && caps.max_height &&
       (uint32_t(w) > caps.max_width || uint32_t(h) > caps.max_height)) {
     throw UnsupportedStreamError(

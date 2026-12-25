@@ -317,6 +317,7 @@ DeviceInfo query_device(int device_index) {
   }
   AmdgpuCodecInfo caps[8] = {};
   if (amdgpu_info(fd, kInfoVideoCaps, caps, sizeof(caps), kVideoCapsDecode)) {
+    info.caps_reported = true;
     for (int i = 0; i < 8; ++i) {
       info.caps[i] = {
           caps[i].valid != 0, caps[i].max_width, caps[i].max_height};

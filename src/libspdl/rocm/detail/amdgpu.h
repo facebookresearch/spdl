@@ -29,6 +29,8 @@ struct DeviceInfo {
   // The number of video decode engines of the device (or of its partition),
   // `amdgpu_query_hw_ip_count(AMDGPU_HW_IP_VCN_DEC)`.
   uint32_t num_decode_engines = 0;
+  // Whether the kernel driver reported `caps`. Older drivers do not.
+  bool caps_reported = false;
   CodecCaps caps[8];
 };
 
