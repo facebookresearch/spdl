@@ -12,8 +12,10 @@ Each function loads the extension of its decoder only when it is called.
 from dataclasses import dataclass
 
 __all__ = [
+    "NvJpegCaps",
     "VideoDecoderCaps",
     "get_nvdec_caps",
+    "get_nvjpeg_caps",
 ]
 
 
@@ -152,3 +154,84 @@ def get_nvdec_caps(device_index: int = 0) -> list[VideoDecoderCaps]:
 
     caps = _libspdl_cuda._get_nvdec_caps(device_index)  # type: ignore[attr-defined]
     return [VideoDecoderCaps(**c) for c in caps]
+
+
+@dataclass(frozen=True)
+class NvJpegCaps:
+    """What the JPEG decoding of :py:func:`spdl.io.cuda_jpeg_decoders` uses on
+    a GPU.
+
+    .. versionadded:: 0.10.0
+    """
+
+    hardware_available: bool
+    """The GPU has hardware JPEG decoders, and nvJPEG can use them."""
+
+    num_engines: int | None
+    """The number of hardware JPEG decoder engines, or ``None`` if there is no
+    hardware decoder or nvJPEG does not report it."""
+
+    num_cores_per_engine: int | None
+    """The number of cores of each engine, or ``None`` if there is no hardware
+    decoder or nvJPEG does not report it."""
+
+    default_backend: str
+    """The backend that the decoders use without the ``backend`` argument:
+    ``"hardware"`` or ``"single"`` (the GPU-and-CPU decoder of nvJPEG, one
+    image at a time)."""
+
+    hardware_inputs: tuple[tuple[str, str], ...]
+    """The kinds of images that the ``"hardware"`` backend sends to the
+    hardware decoder, as pairs of the encoding (``"baseline"`` or
+    ``"progressive"``) and the chroma subsampling (``"4:4:4"``, ``"4:2:2"``,
+    ``"4:2:0"``, ``"4:4:0"``, ``"4:1:1"`` or ``"gray"``).
+
+    The decoders ask nvJPEG about each image, and decode the other images with
+    the GPU-and-CPU decoder of nvJPEG. This list comes from the same question,
+    asked about small images of each kind."""
+
+    def __str__(self) -> str:
+        if not self.hardware_available:
+            return "nvJPEG: no hardware decoder; default backend: single"
+        inputs = ", ".join(f"{e} {s}" for e, s in self.hardware_inputs) or "-"
+        return (
+            f"nvJPEG: {_count(self.num_engines, 'hardware engine')}, "
+            f"{_count(self.num_cores_per_engine, 'core')} each; "
+            f"default backend: {self.default_backend}; "
+            f"hardware inputs: {inputs}"
+        )
+
+
+def get_nvjpeg_caps(device_index: int = 0) -> NvJpegCaps:
+    """Get what the JPEG decoding of a GPU uses.
+
+    Use it to check whether :py:func:`spdl.io.cuda_jpeg_decoders` decodes a
+    kind of image with the hardware JPEG decoder, before sending data there.
+
+    The result is computed once for each device.
+
+    Args:
+        device_index: The index of the GPU.
+
+    Returns:
+        The capabilities.
+
+    Raises:
+        RuntimeError: If SPDL is not built with NVJPEG support, nvJPEG cannot
+            be loaded, or the GPU or its driver cannot be used.
+
+    Example:
+
+        .. code-block:: python
+
+           caps = spdl.io.utils.get_nvjpeg_caps()
+           print(caps)
+           if ("baseline", "4:2:0") in caps.hardware_inputs:
+               ...
+
+    .. versionadded:: 0.10.0
+    """
+    from spdl.io.lib import _libspdl_nvjpeg
+
+    caps = _libspdl_nvjpeg._get_nvjpeg_caps(device_index)  # type: ignore[attr-defined]
+    return NvJpegCaps(**caps)

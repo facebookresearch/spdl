@@ -86,6 +86,7 @@ install(
 ###############################################################################
 if (SPDL_USE_NVJPEG)
   set(nvjpeg_srcs
+    nvjpeg/caps.cpp
     nvjpeg/decoders.cpp
     nvjpeg/decoding.cpp
     nvjpeg/detail/utils.cpp

@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+#include <libspdl/cuda/nvjpeg/caps.h>
 #include <libspdl/cuda/nvjpeg/decoders.h>
 #include <libspdl/cuda/nvjpeg/decoding.h>
 
@@ -37,6 +38,33 @@ namespace spdl::cuda {
 using namespace spdl::core;
 
 void register_decoding_nvjpeg(nb::module_& m) {
+  // The record is converted to `spdl.io.utils.NvJpegCaps` in Python.
+  m.def(
+      "_get_nvjpeg_caps",
+      [](int _(device_index)) -> nb::dict {
+#ifndef SPDL_USE_NVJPEG
+        NOT_SUPPORTED_NVJPEG;
+#else
+        NvJpegCaps caps;
+        {
+          nb::gil_scoped_release release;
+          caps = get_nvjpeg_caps(device_index);
+        }
+        nb::dict d;
+        d["hardware_available"] = caps.hardware_available;
+        d["num_engines"] = caps.num_engines;
+        d["num_cores_per_engine"] = caps.num_cores_per_engine;
+        d["default_backend"] = caps.default_backend;
+        nb::list inputs;
+        for (const auto& [encoding, subsampling] : caps.hardware_inputs) {
+          inputs.append(nb::make_tuple(encoding, subsampling));
+        }
+        d["hardware_inputs"] = nb::tuple(inputs);
+        return d;
+#endif
+      },
+      nb::arg("device_index"));
+
   m.def(
       "decode_image_nvjpeg",
       [](const nb::memoryview& _(data),
