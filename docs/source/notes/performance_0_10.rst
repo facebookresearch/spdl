@@ -1,0 +1,510 @@
+.. _performance-0-10:
+
+Performance of SPDL 0.10.0 Compared with 0.9.0
+==============================================
+
+This note compares the speed of SPDL 0.9.0 and SPDL 0.10.0. Version 0.10.0
+changes many parts of SPDL: the decoders of video, audio and images on the
+CPU, the decoding on the GPU, and the pipeline. This note shows how these
+changes affect the speed of common tasks. Both versions do the same tasks on
+the same machines. Each figure shows one kind of task, and the table under it
+gives the same values as numbers.
+
+All the values in this note are results of our benchmarks. The speed of
+decoding depends on the CPU, the GPU, the media format and the number of
+threads, so your results can be different. To measure the speed on your own
+hardware and data, use the benchmark scripts on the :doc:`../examples` page.
+
+How to read the figures
+-----------------------
+
+Each row of a figure is one task. The open circle is the value of v0.9.0. The
+filled square is the value of v0.10.0. The number next to each marker is the
+measured value. The x-axis title tells you if a higher value or a lower value
+is better. Most figures use a log scale, because the values of the tasks are
+very different.
+
+A "caller" is a Python thread that calls the SPDL function. With 16 callers,
+16 threads call the function at the same time.
+
+Some tasks need a function or an argument that only v0.10.0 has. For these
+tasks, each version uses its best public API for the same result. An asterisk
+(*) after the name of a task marks these tasks. The text under each figure
+names the API of each version.
+
+A dagger (†) marks tasks where many callers make very short calls, from a
+few to tens of microseconds each. At that rate, the Python loop that calls
+SPDL holds the global interpreter lock (GIL) for a large part of each call,
+so the callers keep only some of the CPU cores busy, in both versions. These
+values show the speed of a Python program that calls the function in a loop,
+not the limit of the library.
+
+Hardware and software
+---------------------
+
+- x86-64 CPU: one server type with 176 logical CPUs, in a machine without a
+  GPU. Before and after each run, a short speed test confirmed that the
+  machine ran at the normal clock speed of this type.
+- Arm CPU: the Arm (AArch64) CPU of an NVIDIA GB300 machine, with 35 cores
+  for the benchmark.
+- GPU: one NVIDIA H100 GPU.
+- Software: Python 3.12, FFmpeg 7.1.1 and PyTorch 2.14.1, in one environment
+  for both SPDL versions.
+- SPDL v0.9.0: the packages from the Python Package Index (PyPI). The PyPI
+  package of v0.9.0 does not include nvJPEG, so the nvJPEG tasks use v0.9.0
+  built from source with nvJPEG.
+- SPDL v0.10.0: the packages that the SPDL repository builds for the release.
+
+How we measured
+---------------
+
+The v0.9.0 build and the v0.10.0 build ran on the same machine. The order of
+the two builds changed in each round, and there were 3 rounds. Each round had
+one untimed pass and 3 timed passes. Each value is the mean of the 3 rounds.
+The caller threads stayed alive across the passes.
+
+The input data was in memory (``bytes``), unless the task says otherwise. The
+functions used their default settings: RGB24 output and one decoder thread,
+unless the task says otherwise.
+
+v0.10.0 changes some decoded values slightly, for example the conversion from
+YUV to RGB. An untimed pass compared the outputs of the two versions. The
+differences agree with the changes that the v0.10.0 release notes list.
+
+Video decoding on the CPU
+-------------------------
+
+.. image:: ../_static/data/benchmark_versions_video_cpu.png
+   :width: 100%
+   :alt: Frames per second of v0.9.0 and v0.10.0 for seven video decoding tasks on the CPU. v0.10.0 is faster in each task.
+
+The first five tasks use :py:func:`spdl.io.load_video`. The last two tasks use
+:py:func:`spdl.io.sample_decode_video` in a fused function. "Automatic decoder
+threads" means that FFmpeg selects the number of decoder threads.
+
+.. list-table:: Video decoding on the CPU
+   :header-rows: 1
+
+   * - Task
+     - Callers and decoder threads
+     - Hardware
+     - v0.9.0, frames/s (higher is better)
+     - v0.10.0, frames/s (higher is better)
+   * - 1080p H.264
+     - 1 caller, automatic decoder threads
+     - x86-64 CPU
+     - 540
+     - 1,138
+   * - 1080p H.264
+     - 16 callers, 1 decoder thread
+     - x86-64 CPU
+     - 1,668
+     - 2,121
+   * - 1080p H.264
+     - 1 caller, automatic decoder threads
+     - Arm CPU
+     - 308
+     - 1,315
+   * - 456x256 H.264, 8-second clips
+     - 1 caller, automatic decoder threads
+     - x86-64 CPU
+     - 5,135
+     - 10,843
+   * - 1080p HEVC Main10 (10-bit)
+     - 1 caller, automatic decoder threads
+     - x86-64 CPU
+     - 85
+     - 871
+   * - 4 clips of 8 frames, 456x256 H.264
+     - 1 caller, automatic decoder threads
+     - x86-64 CPU
+     - 1,084
+     - 3,272
+   * - 8 random frames of a 2-minute 1080p H.264 video
+     - 1 caller, automatic decoder threads
+     - x86-64 CPU
+     - 17.1
+     - 70.5
+
+Video decoding on the GPU
+-------------------------
+
+.. image:: ../_static/data/benchmark_versions_video_gpu.png
+   :width: 100%
+   :alt: Frames per second of v0.9.0 and v0.10.0 for four GPU video decoding tasks on an NVIDIA H100 GPU.
+
+The "200 mixed clips" are 200 short clips at 9 sizes, in H.264, HEVC (8-bit
+and 10-bit) and VP9. The first two tasks use
+:py:func:`spdl.io.decode_packets_nvdec` with 1 caller. In the second task, the
+decoder crops 16 pixels from each edge and resizes the frames to 224x224.
+
+The two tasks with an asterisk use these APIs:
+
+- 8 random frames of a 2-minute 1080p H.264 video. v0.9.0 decodes one short
+  window for each frame with :py:func:`spdl.io.decode_packets_nvdec`. v0.10.0
+  uses ``CudaVideoDecoders.sample_decode``, which decodes only the groups of
+  frames that hold the selected frames.
+- HEVC 4:4:4 1080p to RGB, with 8 callers. v0.9.0 cannot decode this format
+  on the GPU, so it uses :py:func:`spdl.io.load_video` on the CPU. v0.10.0
+  uses ``CudaVideoDecoders.decode`` on the GPU.
+
+.. list-table:: Video decoding on the GPU, NVIDIA H100
+   :header-rows: 1
+
+   * - Task
+     - v0.9.0, frames/s (higher is better)
+     - v0.10.0, frames/s (higher is better)
+   * - 200 mixed clips to RGB
+     - 1,524
+     - 1,644
+   * - 200 mixed clips, crop, 224x224
+     - 354
+     - 1,671
+   * - 8 random frames, 2-minute 1080p (*)
+     - 8.7
+     - 82.3
+   * - HEVC 4:4:4 1080p to RGB (*)
+     - 299
+     - 5,053
+
+Decoding many clips on one GPU
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The next figure compares how the two versions decode many clips at the same
+time on one GPU. In v0.9.0, each thread owns one
+:py:class:`~spdl.io.NvDecDecoder`. In v0.10.0, one
+:py:class:`~spdl.io.CudaVideoDecoders` object serves the GPU. It runs a number
+of lanes (decoding threads), which share one pool of hardware decoders. In
+v0.10.0, ``NvDecDecoder`` itself runs on ``CudaVideoDecoders``, so in v0.10.0
+the two are not separate paths, and this figure is a comparison of the two
+versions. The figure also shows ``NvDecDecoder`` of v0.8.0, before the NVDEC
+fixes of v0.9.0.
+
+.. image:: ../_static/data/benchmark_versions_cuda_video_decoders.png
+   :width: 100%
+   :alt: Clips per second and peak GPU memory of NvDecDecoder (v0.8.0 and v0.9.0) and CudaVideoDecoders (v0.10.0) against the number of decoder threads, for mixed clips and Kinetics clips.
+
+These values come from one NVIDIA GPU with 7 NVDEC engines. The "mixed clips"
+are 200 clips of 1 to 5 seconds, in H.264, HEVC (8-bit and 10-bit) and VP9,
+at nine sizes from 240p to 1080p. "Kinetics" is 500 clips of about 10
+seconds, in H.264 at 720p or less. The output is NV12. A decoder thread is a
+thread that owns one ``NvDecDecoder``, or one lane of ``CudaVideoDecoders``.
+The solid lines with filled markers show warm decoders (the median of 3
+passes). The dashed lines with open markers show the first pass, which also
+creates the decoders.
+
+With warm decoders, the two versions decode at the same speed with the same
+number of decoder threads. When the decoders must be created, for example at
+the start of a job with varied clips, v0.10.0 is faster, because the lanes
+share the decoders and destroy them outside the decoding path. On Kinetics,
+both versions reach the limit of the NVDEC engines, about 60 clips per
+second. With a crop, v0.10.0 is also much faster: for example, 12 against 85
+clips per second with 14 threads on the mixed clips, because ``NvDecDecoder``
+of v0.9.0 creates and destroys a decoder for each cropped clip.
+
+In this run, two threads fed each lane, and the queued clips kept their
+output buffers, so ``CudaVideoDecoders`` used more GPU memory. With one thread
+for each lane, it uses the same peak GPU memory as one ``NvDecDecoder`` for
+each thread (7.4 GB against 7.2 GB with 14 threads on the mixed clips), at the
+same speed.
+
+.. list-table:: Decoding many clips on one GPU (NV12 output)
+   :header-rows: 1
+
+   * - Clips
+     - Decoder threads
+     - v0.9.0 NvDecDecoder, warm, clips/s (higher is better)
+     - v0.10.0 CudaVideoDecoders, warm, clips/s (higher is better)
+     - v0.9.0 NvDecDecoder, first pass, clips/s (higher is better)
+     - v0.10.0 CudaVideoDecoders, first pass, clips/s (higher is better)
+   * - Mixed clips
+     - 14
+     - 85.3
+     - 87.4
+     - 35.6
+     - 55.3
+   * - Mixed clips
+     - 28
+     - 105.4
+     - 101.5
+     - 24.4
+     - 50.3
+   * - Kinetics
+     - 14
+     - 59.4
+     - 60.1
+     - 54.8
+     - 55.9
+   * - Kinetics
+     - 28
+     - 60.4
+     - 60.9
+     - 54.6
+     - 52.5
+
+Audio decoding on the CPU
+-------------------------
+
+.. image:: ../_static/data/benchmark_versions_audio.png
+   :width: 100%
+   :alt: Throughput of v0.9.0 and v0.10.0 for AAC, Ogg Vorbis, FLAC and WAV audio decoding on the x86-64 CPU.
+
+The AAC, Ogg Vorbis and FLAC tasks use :py:func:`spdl.io.load_audio`. The
+AAC task decodes 10-second windows of a 917-second file. The Ogg Vorbis and
+FLAC tasks decode complete 10-second clips from memory. The unit is seconds of
+audio that SPDL decodes in one second.
+
+The WAV tasks use :py:func:`spdl.io.load_wav` on 16-bit PCM files of about 10
+seconds at 44.1 kHz. The default output is a view of the input data, without a
+copy. In the tasks with an asterisk, the caller needs float32 samples. v0.9.0
+loads the samples, and then the caller converts them to float32. v0.10.0 gives
+float32 samples directly with ``load_wav(..., sample_fmt="fltp")``.
+
+All the tasks ran on the x86-64 CPU.
+
+.. list-table:: Audio decoding on the CPU, x86-64 CPU
+   :header-rows: 1
+
+   * - Task
+     - Callers
+     - Unit
+     - v0.9.0 (higher is better)
+     - v0.10.0 (higher is better)
+   * - AAC, 10-second windows
+     - 1
+     - audio seconds/s
+     - 1,292
+     - 1,481
+   * - AAC, 10-second windows
+     - 16
+     - audio seconds/s
+     - 10,268
+     - 18,002
+   * - Ogg Vorbis, 10-second clips
+     - 1
+     - audio seconds/s
+     - 1,238
+     - 1,451
+   * - Ogg Vorbis, 10-second clips
+     - 16
+     - audio seconds/s
+     - 13,333
+     - 20,858
+   * - FLAC, 10-second clips
+     - 1
+     - audio seconds/s
+     - 847
+     - 1,286
+   * - FLAC, 10-second clips
+     - 16
+     - audio seconds/s
+     - 13,006
+     - 19,932
+   * - WAV, default output (†)
+     - 16
+     - files/s
+     - 28,587
+     - 39,766
+   * - WAV, float32 output (*)
+     - 1
+     - files/s
+     - 3,919
+     - 4,819
+   * - WAV, float32 output (*) (†)
+     - 16
+     - files/s
+     - 11,038
+     - 21,428
+
+Image decoding on the CPU
+-------------------------
+
+.. image:: ../_static/data/benchmark_versions_image_cpu.png
+   :width: 100%
+   :alt: Images per second of v0.9.0 and v0.10.0 for JPEG, PNG and WebP decoding on the x86-64 CPU.
+
+The single-image tasks call ``to_torch(load_image(...))``. The batch task uses
+:py:func:`spdl.io.load_image_batch` to decode 16 JPEG images of 456x256 and
+resize them to 224x224. All the tasks ran on the x86-64 CPU.
+
+The WebP images are lossy (quality 90) or lossless. v0.9.0 decodes WebP with
+the WebP decoder of FFmpeg, and v0.10.0 decodes it with libwebp. Lossy WebP is
+stored as YUV, so the RGB values of the two versions can differ by a few
+levels. Lossless WebP gives the same values in both versions.
+
+.. list-table:: Image decoding on the CPU, x86-64 CPU
+   :header-rows: 1
+
+   * - Task
+     - Callers
+     - v0.9.0, images/s (higher is better)
+     - v0.10.0, images/s (higher is better)
+   * - JPEG 456x256
+     - 1
+     - 1,086
+     - 2,174
+   * - JPEG 456x256 (†)
+     - 16
+     - 6,618
+     - 15,693
+   * - JPEG 1920x1080
+     - 1
+     - 106
+     - 143
+   * - JPEG 1920x1080
+     - 16
+     - 1,299
+     - 1,998
+   * - PNG 456x256
+     - 1
+     - 210
+     - 1,218
+   * - PNG 456x256
+     - 16
+     - 3,247
+     - 13,933
+   * - PNG 1920x1080
+     - 1
+     - 16
+     - 91
+   * - WebP lossy 456x256
+     - 1
+     - 485
+     - 1,025
+   * - WebP lossy 456x256
+     - 16
+     - 6,105
+     - 8,034
+   * - WebP lossless 456x256
+     - 1
+     - 123
+     - 237
+   * - WebP lossless 456x256
+     - 16
+     - 1,946
+     - 3,680
+   * - WebP lossy 1920x1080
+     - 1
+     - 36
+     - 74
+   * - WebP lossy 1920x1080
+     - 16
+     - 540
+     - 1,089
+   * - Batch of 16 JPEG images, resize to 224x224
+     - 1
+     - 728
+     - 1,093
+
+JPEG decoding on the GPU
+------------------------
+
+.. image:: ../_static/data/benchmark_versions_image_gpu.png
+   :width: 100%
+   :alt: Images per second of v0.9.0 and v0.10.0 for nvJPEG decoding on an NVIDIA H100 GPU.
+
+These tasks use :py:func:`spdl.io.load_image_batch_nvjpeg`, which decodes
+JPEG images on the GPU with the NVIDIA nvJPEG library. Each call decodes a
+batch of 16 images from memory. "Caching allocator" means that SPDL gets the
+GPU memory from the PyTorch caching allocator, not from the default allocator.
+
+In the task with an asterisk, the images keep their size. v0.9.0 needs a width
+and a height, so the caller sets them to the image size. In v0.10.0, the
+caller does not give a width or a height.
+
+.. list-table:: JPEG decoding on the GPU, NVIDIA H100
+   :header-rows: 1
+
+   * - Task
+     - v0.9.0, images/s (higher is better)
+     - v0.10.0, images/s (higher is better)
+   * - 456x256 to 224x224, 1 thread
+     - 5,069
+     - 18,659
+   * - 456x256 to 224x224, 8 threads
+     - 9,950
+     - 19,877
+   * - 456x256 to 224x224, 8 threads, caching allocator
+     - 23,893
+     - 34,094
+   * - 1920x1080 to 224x224, 8 threads
+     - 1,960
+     - 3,920
+   * - 1920x1080 to 224x224, 8 threads, caching allocator
+     - 3,371
+     - 4,263
+   * - 456x256, no resize, 1 thread (*)
+     - 5,109
+     - 20,930
+
+Pipeline overhead
+-----------------
+
+.. image:: ../_static/data/benchmark_versions_pipeline.png
+   :width: 100%
+   :alt: CPU time for each item, and the start and stop time of a process region, for v0.9.0 and v0.10.0. Lower values are better.
+
+The pipeline adds a small CPU cost to each item that goes through it. The
+first four tasks measure this cost. Each item runs one small asynchronous task
+in a default pipeline, with a concurrency of 64 or 256. The value is the CPU
+time of the process for each item. On the x86-64 CPU, the pipeline handles
+about 12,100 items per second in v0.10.0 and about 9,500 items per second in
+v0.9.0.
+
+A process region runs a stage of the pipeline in worker processes. The other
+tasks measure how long it takes to start and to stop a process region:
+
+- Start: a region with 12 worker processes (``forkserver``) and a stage
+  argument of 64 MiB. The time is from ``build()`` to the first output.
+- Stop: a region with 8 worker processes (``spawn``) that are blocked because
+  nothing reads their output. The time is from the stop request until the
+  pipeline stops.
+
+.. list-table:: Pipeline overhead
+   :header-rows: 1
+
+   * - Task
+     - Hardware
+     - Unit
+     - v0.9.0 (lower is better)
+     - v0.10.0 (lower is better)
+   * - CPU time for each item, concurrency 64
+     - x86-64 CPU
+     - µs per item
+     - 115.4
+     - 93.2
+   * - CPU time for each item, concurrency 256
+     - x86-64 CPU
+     - µs per item
+     - 116.6
+     - 94.1
+   * - CPU time for each item, concurrency 64
+     - Arm CPU
+     - µs per item
+     - 103.3
+     - 83.4
+   * - CPU time for each item, concurrency 256
+     - Arm CPU
+     - µs per item
+     - 105.9
+     - 83.5
+   * - Start of a process region
+     - x86-64 CPU
+     - seconds
+     - 1.50
+     - 0.44
+   * - Start of a process region
+     - Arm CPU
+     - seconds
+     - 1.05
+     - 0.28
+   * - Stop of a process region
+     - x86-64 CPU
+     - seconds
+     - 27.04
+     - 3.31
+   * - Stop of a process region
+     - Arm CPU
+     - seconds
+     - 27.03
+     - 3.30

@@ -10,3 +10,4 @@ Development Notes
    shared_memory_ownership
    gpu_video_decoding
    gpu_jpeg_decoding
+   performance_0_10
