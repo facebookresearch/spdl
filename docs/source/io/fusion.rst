@@ -1,5 +1,17 @@
-Fusing IO Calls
-===============
+Fusing Your Own IO Calls
+========================
+
+When a function is fused, SPDL runs the IO calls of the function in one
+native call. The high-level loading functions (:py:func:`~spdl.io.load_audio`,
+:py:func:`~spdl.io.load_video`, :py:func:`~spdl.io.load_image` and
+:py:func:`~spdl.io.load_image_batch`) are already fused, and the programs that
+they record are cached. You get this when you call them, and you do not have
+to do anything else. See `Fused loading functions`_.
+
+You can also fuse your own loading function, which calls several SPDL IO
+functions, for example to demux a video once and decode several parts of it.
+This page explains why fusion makes such a function faster in a busy process,
+and how to fuse it.
 
 .. warning::
 
