@@ -92,6 +92,9 @@ The relationship between high-level and low-level functions can be expressed as:
    # Optionally:
    buffer = spdl.io.transfer_buffer(buffer, device_config=device_config)
 
+The output is the same, but the high-level functions are faster than this chain. They run
+the steps in one native call and take the fast paths that :doc:`index` describes.
+
 Using low-level functions is useful when you need to:
 
 - Inspect or modify packets/frames between steps
@@ -324,6 +327,9 @@ This is less commonly used but necessary for certain scenarios.
        device_config=spdl.io.cuda_config(device_index=0)
    )
 
+To decode many clips on the GPU, use :py:class:`~spdl.io.CudaVideoDecoders` instead
+(see :doc:`gpu_decoding`).
+
 Complete Example
 ----------------
 
@@ -352,7 +358,6 @@ Here's a complete example showing all stages:
 
    # Stage 4: Buffer Conversion
    buffer = spdl.io.convert_frames(frames)
-   print(f"Buffer shape: {buffer.shape}")
 
    # Convert to array
    tensor = spdl.io.to_torch(buffer)

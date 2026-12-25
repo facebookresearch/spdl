@@ -282,17 +282,19 @@ NVDEC outputs video in NV12 format by default, but can convert to RGB during dec
 Default Output (NV12)
 ~~~~~~~~~~~~~~~~~~~~~
 
-By default, NVDEC outputs NV12 format (YUV 4:2:0 with interleaved UV plane):
+By default, NVDEC outputs NV12 format (YUV 4:2:0 with interleaved UV plane).
+:py:meth:`CudaVideoDecoders.decode <spdl.io.CudaVideoDecoders.decode>` gives this output
+when you do not give ``pix_fmt``. (:py:func:`~spdl.io.decode_packets_nvdec` outputs only RGB
+or BGR.)
 
 .. code-block:: python
 
    import spdl.io
 
-   packets = spdl.io.demux_video("video.mp4")
-   buffer = spdl.io.decode_packets_nvdec(
-       packets,
-       device_config=spdl.io.cuda_config(device_index=0)
-   )
+   cfg = spdl.io.cuda_config(device_index=0)
+   with spdl.io.cuda_video_decoders(cfg) as decoders:
+       packets = spdl.io.demux_video("video.mp4", bsf="h264_mp4toannexb")
+       buffer = decoders.decode(packets)  # pix_fmt="nv12" (default)
 
    tensor = spdl.io.to_torch(buffer)
    # tensor.shape: (num_frames, 1, height * 3 // 2, width)
@@ -327,19 +329,15 @@ Alternatively, convert NV12 to RGB after decoding using :py:func:`~spdl.io.nv12_
 
    import spdl.io
 
-   packets = spdl.io.demux_video("video.mp4")
+   cfg = spdl.io.cuda_config(device_index=0)
+   with spdl.io.cuda_video_decoders(cfg) as decoders:
+       packets = spdl.io.demux_video("video.mp4", bsf="h264_mp4toannexb")
 
-   # Decode to NV12
-   nv12_buffer = spdl.io.decode_packets_nvdec(
-       packets,
-       device_config=spdl.io.cuda_config(device_index=0)
-   )
+       # Decode to NV12
+       nv12_buffer = decoders.decode(packets)
 
-   # Convert NV12 to RGB on GPU
-   rgb_buffer = spdl.io.nv12_to_rgb(
-       [nv12_buffer],  # Must be a list
-       device_config=spdl.io.cuda_config(device_index=0)
-   )
+       # Convert NV12 to RGB on GPU
+       rgb_buffer = spdl.io.nv12_to_rgb(nv12_buffer, device_config=cfg)
 
    tensor = spdl.io.to_torch(rgb_buffer)
    # tensor.shape: (num_frames, 3, height, width)
@@ -416,10 +414,10 @@ For long videos, use streaming to avoid loading everything into memory:
        }
    )
 
-   for buffers in streamer:
-       # buffers is a list of CUDABuffer objects (NV12 format)
+   for buffer in streamer:
+       # buffer is a CUDABuffer of 32 frames (NV12 format)
        # Convert to RGB
-       rgb_buffer = spdl.io.nv12_to_rgb(buffers, device_config=device_config)
+       rgb_buffer = spdl.io.nv12_to_rgb(buffer, device_config=device_config)
        tensor = spdl.io.to_torch(rgb_buffer)
 
        # Process tensor...
@@ -442,9 +440,10 @@ For hardware-accelerated streaming video decoding with manual control, use :py:c
    demuxer = spdl.io.Demuxer("video.mp4")
    codec = demuxer.video_codec
 
-   # Initialize NVDEC decoder
+   # Initialize NVDEC decoder, with batches of 32 frames
    cuda_config = spdl.io.cuda_config(device_index=0)
    decoder = spdl.io.nvdec_decoder(cuda_config, codec)
+   decoder.init_buffer(32)
 
    # IMPORTANT: Bitstream filtering is REQUIRED when using NvDecDecoder
    # Apply bitstream filtering for H.264/HEVC
@@ -453,29 +452,28 @@ For hardware-accelerated streaming video decoding with manual control, use :py:c
        bsf = spdl.io.BSF(codec, f"{codec.name}_mp4toannexb")
 
    # Stream and decode
-   for packets in demuxer.streaming_demux_video(num_packets=10):
+   for packets in demuxer.streaming_demux(demuxer.video_stream_index, num_packets=10):
        # Apply bitstream filter if needed
        if bsf is not None:
            packets = bsf.filter(packets)
+           if packets is None:
+               continue
 
-       buffers = decoder.decode(packets)  # Returns list[CUDABuffer]
-
-       # Convert from NV12 to RGB
-       for buffer in buffers:
-           rgb_buffer = spdl.io.nv12_to_rgb(buffer)
+       # Yields CUDABuffer batches of 32 NV12 frames
+       for buffer in decoder.streaming_decode_packets(packets):
+           # Convert from NV12 to RGB
+           rgb_buffer = spdl.io.nv12_to_rgb(buffer, device_config=cuda_config)
            tensor = spdl.io.to_torch(rgb_buffer)  # CUDA tensor
            # Process tensor...
 
    # Flush bitstream filter and decoder
-   if bsf is not None:
-       packets = bsf.flush()
-       if len(packets):
-           buffers = decoder.decode(packets)
+   if bsf is not None and (packets := bsf.flush()) is not None:
+       for buffer in decoder.streaming_decode_packets(packets):
+           rgb_buffer = spdl.io.nv12_to_rgb(buffer, device_config=cuda_config)
            # Process remaining buffers...
 
-   buffers = decoder.flush()
-   for buffer in buffers:
-       rgb_buffer = spdl.io.nv12_to_rgb(buffer)
+   for buffer in decoder.flush():
+       rgb_buffer = spdl.io.nv12_to_rgb(buffer, device_config=cuda_config)
        # Process buffer...
 
 .. note::
@@ -525,8 +523,8 @@ Here's a complete example combining all features:
 
        # Prepare decode options
        decode_options = {
-           "width": target_size[0],
-           "height": target_size[1],
+           "scale_width": target_size[0],
+           "scale_height": target_size[1],
            "pix_fmt": "rgb",
        }
 
@@ -564,6 +562,11 @@ Here's a complete example combining all features:
    print(f"Device: {video_tensor.device}")  # cuda:0
    print(f"Dtype: {video_tensor.dtype}")  # torch.uint8
 
+This function decodes one video per call. To decode many videos, create one
+:py:class:`~spdl.io.CudaVideoDecoders` and call its
+:py:meth:`~spdl.io.CudaVideoDecoders.decode` method, which takes the same crop, scale and
+``pix_fmt`` arguments (see :doc:`gpu_decoding`).
+
 Performance Considerations
 --------------------------
 
@@ -579,7 +582,10 @@ Hardware Limitations
 Benchmarking
 ~~~~~~~~~~~~
 
-Compare CPU vs hardware-accelerated decoding for your use case:
+Compare CPU vs hardware-accelerated decoding for your use case. The following functions
+time one call each, which includes the first-use setup. For a fair comparison, call each
+function a few times before you measure. To measure GPU decoding of many clips, use
+:py:class:`~spdl.io.CudaVideoDecoders` (see :doc:`gpu_decoding`).
 
 .. code-block:: python
 
@@ -690,11 +696,6 @@ Verify NVDEC is available:
        print("NVDEC support is available")
    else:
        print("NVDEC support not available")
-
-   # Check FFmpeg configuration
-   config = spdl.io.utils.get_ffmpeg_config()
-   if "nvdec" in config.lower():
-       print("FFmpeg has NVDEC support")
 
 See Also
 --------

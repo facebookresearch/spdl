@@ -4,6 +4,9 @@ Packets and Frames
 This page documents the conceptual base classes ``Packets`` and ``Frames`` that are common to all media types in SPDL.
 While these base classes don't exist as concrete Python classes, their behavior and properties are inherited by all specific media type implementations.
 
+The examples on this page call the low-level functions to show the objects. To load data,
+the high-level functions are faster (see :doc:`index`).
+
 Packets
 -------
 

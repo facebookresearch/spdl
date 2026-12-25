@@ -122,6 +122,10 @@ Decorate the function that loads data with SPDL IO functions.
 
    buffer = load_images([data1, data2, data3])  # One call into the native code
 
+This example only shows how ``fuse`` works. For this task,
+:py:func:`~spdl.io.load_image_batch` already runs as one cached native call, so use it.
+Fuse your own function when it combines steps that the high-level functions do not give.
+
 The function runs as usual, but the SPDL IO functions do not execute
 immediately. They record operations and return placeholders for their
 results (packets, frames, buffers and their metadata). The recorded

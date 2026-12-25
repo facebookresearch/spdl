@@ -546,6 +546,10 @@ NVDEC / nvJPEG — *not* a 1:1 of ``*_cuvid``
    the color conversion, scaling resampler, and post-processing differ, so output
    will not be byte-exact. These APIs are also experimental.
 
+To decode many clips, :py:class:`~spdl.io.CudaVideoDecoders` takes the same ``pix_fmt``,
+crop and scale arguments in its :py:meth:`~spdl.io.CudaVideoDecoders.decode` method (see
+:doc:`gpu_decoding`).
+
 ``decode_packets_nvdec(...)`` / ``nvdec_decoder(...)``:
 
 .. list-table::
@@ -588,6 +592,9 @@ NVDEC / nvJPEG — *not* a 1:1 of ``*_cuvid``
           scale_width=224, scale_height=224,
           crop_left=8, crop_top=8, crop_right=8, crop_bottom=8,
       )
+
+To decode many JPEG images, :py:func:`~spdl.io.cuda_jpeg_decoders` takes the same
+``scale_width``, ``scale_height`` and ``pix_fmt`` arguments (see :doc:`gpu_decoding`).
 
 ``decode_image_nvjpeg(...)``:
 
