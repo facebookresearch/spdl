@@ -320,8 +320,12 @@ class Demuxer:
                   packet_stream = demuxer.streaming_demux([index], duration=3)
                   for packets in packet_stream:
                       if index in packets:
-                          frames = decoder.decode(packets[index])
-                          buffer = spd.io.convert_frames(frames)
+                          for frames in audio_decoder.streaming_decode_packets(
+                              packets[index]
+                          ):
+                              buffer = spdl.io.convert_frames(frames)
+                  for frames in audio_decoder.flush():
+                      buffer = spdl.io.convert_frames(frames)
 
         """
         log_api_usage_once("spdl.io.Demuxer.streaming_demux")
@@ -505,19 +509,21 @@ class BSF(Generic[TCodec, TPackets]):
 
     .. admonition:: Example
 
-       src = "foo.mp4"
-       demuxer = spdl.io.Demuxer(src)
-       # Note: When demuxing in streaming fashion, the packets does not have codec information.
-       # To initialize BSF, the codec must be retrieved from Demuxer class.
-       bsf = spdl.io.BSF(demuxer.video_codec)
+       .. code-block::
 
-       for packets in demuxer.streaming_demux_video(...):
-           packets = bsf.filter(packets)
+          src = "foo.mp4"
+          demuxer = spdl.io.Demuxer(src)
+          # Note: When demuxing in streaming fashion, the packets do not have
+          # codec information. To initialize BSF, get the codec from Demuxer.
+          bsf = spdl.io.BSF(demuxer.video_codec, "h264_mp4toannexb")
 
-           ...
+          index = demuxer.video_stream_index
+          for packets in demuxer.streaming_demux(index, num_packets=10):
+              if (packets := bsf.filter(packets)) is not None:
+                  ...
 
-        packets = bsf.flush()
-        ...
+          if (packets := bsf.flush()) is not None:
+              ...
 
     Args:
         codec: The input codec.
@@ -574,9 +580,11 @@ def apply_bsf(packets: TPackets, bsf: str) -> TPackets | None:
 
     .. admonition:: Example - One-off demuxing
 
-       src = "foo.mp4"
-       packets = spdl.io.demux_video(src)
-       packets = spdl.io.apply_bsf(packets)
+       .. code-block::
+
+          src = "foo.mp4"
+          packets = spdl.io.demux_video(src)
+          packets = spdl.io.apply_bsf(packets, "h264_mp4toannexb")
 
     Args:
         packets: Packets (audio/video/image) object
@@ -691,7 +699,7 @@ def Decoder(
 
           demuxer = spdl.io.Demuxer(src)
           decoder = spdl.io.Decoder(demuxer.video_codec)
-          for packets in demuxer.streaming_demux_video(num_frames):
+          for packets in demuxer.streaming_demux(demuxer.video_stream_index, num_packets=10):
               for frames in decoder.streaming_decode_packets(packets):
                   # Process frames
                   ...
@@ -1744,14 +1752,17 @@ class Muxer:
 
         .. admonition:: Example
 
-           demuxer = spdl.io.Demuxer("source_video.mp4")
+           .. code-block::
 
-           muxer = spdl.io.Muxer("stripped_audio.aac")
-           muxer.add_remux_stream(demuxer.audio_codec)
+              demuxer = spdl.io.Demuxer("source_video.mp4")
 
-           with muxer.open():
-            for packets in demuxer.streaming_demux(num_packets=5):
-                muxer.write(0, packets)
+              muxer = spdl.io.Muxer("stripped_audio.aac")
+              muxer.add_remux_stream(demuxer.audio_codec)
+
+              with muxer.open():
+                  index = demuxer.audio_stream_index
+                  for packets in demuxer.streaming_demux(index, num_packets=5):
+                      muxer.write(0, packets)
         """
         self._muxer.add_remux_stream(codec)  # pyre-ignore[6]
 

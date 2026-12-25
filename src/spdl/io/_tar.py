@@ -67,7 +67,7 @@ def iter_tarfile(
           with open(path, "rb") as f:
               data = f.read()
 
-          for filepath, contents_view in iter_tarfile(tar_data):
+          for filepath, contents_view in iter_tarfile(data):
               print(f"File: {filepath}, ({len(contents_view)} bytes)")
               print(f"Preview: {contents_view[:30]}")
 
