@@ -21,6 +21,7 @@ from ._ffmpeg import (
 from ._gpu import (
     get_nvdec_caps,
     get_nvjpeg_caps,
+    get_rocm_decoder_caps,
     NvJpegCaps,
     VideoDecoderCaps,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "get_ffmpeg_versions",
     "get_nvdec_caps",
     "get_nvjpeg_caps",
+    "get_rocm_decoder_caps",
     "NvJpegCaps",
     "set_ffmpeg_log_level",
     "trace_counter",
