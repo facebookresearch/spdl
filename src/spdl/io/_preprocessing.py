@@ -366,10 +366,10 @@ def get_abuffer_desc(
           # use `anull` filter which does nothing for the illustration purpose
           filter_graph = spdl.io.FilterGraph(f"{get_abuffer_desc(codec)},anull,abuffersink")
 
-          for packets in demuxer.streaming_demux(duration=1):
-              frames = decoder.decode(packets)
-              filter_graph.add_frames(frames)
-              frames = filter_graph.get_frames()
+          for packets in demuxer.streaming_demux(demuxer.audio_stream_index, duration=1):
+              for frames in decoder.streaming_decode_packets(packets):
+                  filter_graph.add_frames(frames)
+                  frames = filter_graph.get_frames()
 
     Args:
         codec: The source audio codec
@@ -418,10 +418,10 @@ def get_buffer_desc(
           # use `null` filter which does nothing for the illustration purpose
           filter_graph = spdl.io.FilterGraph(f"{get_buffer_desc(codec)},null,buffersink")
 
-          for packets in demuxer.streaming_demux(duration=1):
-              frames = decoder.decode(packets)
-              filter_graph.add_frames(frames)
-              frames = filter_graph.get_frames()
+          for packets in demuxer.streaming_demux(demuxer.video_stream_index, duration=1):
+              for frames in decoder.streaming_decode_packets(packets):
+                  filter_graph.add_frames(frames)
+                  frames = filter_graph.get_frames()
 
     Args:
         codec: The source video/image codec

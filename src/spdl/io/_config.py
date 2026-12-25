@@ -60,7 +60,7 @@ def demux_config(
        >>> src = "sample.raw"
        >>>
        >>> # This won't work
-       >>> # packets = spdl.io.demux_media("audio", src)
+       >>> # packets = spdl.io.demux_audio(src)
        >>>
        >>> # This works.
        >>> cfg = demux_config(format="s16le")
@@ -91,10 +91,10 @@ def decode_config(
     .. admonition:: Example: Specifying the decoder for H264
 
        >>> # Use libopenh264 decoder to decode video
-       >>> cfg = DecodeConfig(decoder="libopenh264")
+       >>> cfg = spdl.io.decode_config(decoder="libopenh264")
        >>>
        >>> frames = spdl.io.decode_packets(
-       ...     spdl.io.demux_media("video", src),
+       ...     spdl.io.demux_video(src),
        ...     decode_config=cfg)
 
     .. admonition:: Example: Change the number of threads internal to FFmpeg decoder
@@ -332,7 +332,7 @@ def cpu_storage(size: int, pin_memory: bool = True) -> "CPUStorage":
        >>> buffer = spdl.io.convert_frames(frames, storage=storage)
        >>> stream = torch.cuda.Stream(device=0)
        >>> cuda_config = spdl.io.cuda_config(device_index=0, stream=stream.cuda_stream)
-       >>> buffer = spdl.io.transfer_buffer(buffer, cuda_config=cuda_config)
+       >>> buffer = spdl.io.transfer_buffer(buffer, device_config=cuda_config)
        >>> tensor = spdl.io.to_torch(buffer)
 
     Args:
