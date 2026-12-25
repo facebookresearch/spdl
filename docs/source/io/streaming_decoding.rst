@@ -18,6 +18,10 @@ inefficient or impractical for:
 
 SPDL provides streaming APIs that allow you to process media data incrementally, chunk by chunk.
 
+If you need only some frames of a long video, you do not have to stream it. In a fused
+function, :py:func:`~spdl.io.sample_decode_video` reads and decodes only the groups of
+pictures that hold the selected frames (see :ref:`sample-decoding-from-source`).
+
 Basic Streaming Pattern
 -----------------------
 
@@ -42,14 +46,13 @@ Here's a minimal example:
 
        # Step 3 & 4: Stream and decode packets
        for packets in demuxer.streaming_demux(demuxer.video_stream_index, num_packets=10):
-           frames = decoder.decode(packets)
-           if frames is not None:
+           for frames in decoder.streaming_decode_packets(packets):
                buffer = spdl.io.convert_frames(frames)
                # Process buffer here...
                tensor = spdl.io.to_torch(buffer)
 
        # Step 5: Flush remaining frames
-       if (frames := decoder.flush()) is not None:
+       for frames in decoder.flush():
            buffer = spdl.io.convert_frames(frames)
            tensor = spdl.io.to_torch(buffer)
 
@@ -73,13 +76,12 @@ Use :py:meth:`spdl.io.Demuxer.streaming_demux` to stream video packets in chunks
        # Process 30 packets at a time
        for packets in demuxer.streaming_demux(demuxer.video_stream_index, num_packets=30):
            print(f"Processing {len(packets)} packets")
-           frames = decoder.decode(packets)
-           if frames is not None:
+           for frames in decoder.streaming_decode_packets(packets):
                buffer = spdl.io.convert_frames(frames)
                # Process frames...
 
        # Always flush
-       if (frames := decoder.flush()) is not None:
+       for frames in decoder.flush():
            buffer = spdl.io.convert_frames(frames)
 
 Streaming Audio
@@ -96,14 +98,13 @@ Audio streaming works similarly to video streaming:
 
        # Stream audio packets
        for packets in demuxer.streaming_demux(demuxer.audio_stream_index, num_packets=20):
-           frames = decoder.decode(packets)
-           if frames is not None:
+           for frames in decoder.streaming_decode_packets(packets):
                buffer = spdl.io.convert_frames(frames)
                array = spdl.io.to_numpy(buffer)
                # Process audio chunk...
 
        # Flush
-       if (frames := decoder.flush()) is not None:
+       for frames in decoder.flush():
            buffer = spdl.io.convert_frames(frames)
 
 Multi-Stream Decoding
@@ -135,21 +136,21 @@ You can chunk streams by duration (e.g., 5-second chunks) or by packet count (e.
    for packets in packet_stream:
        # Process audio if present in this chunk
        if audio_index in packets:
-           frames = audio_decoder.decode(packets[audio_index])
-           buffer = spdl.io.convert_frames(frames)
-           # Process audio...
+           for frames in audio_decoder.streaming_decode_packets(packets[audio_index]):
+               buffer = spdl.io.convert_frames(frames)
+               # Process audio...
 
        # Process video if present in this chunk
        if video_index in packets:
-           frames = video_decoder.decode(packets[video_index])
-           buffer = spdl.io.convert_frames(frames)
-           # Process video...
+           for frames in video_decoder.streaming_decode_packets(packets[video_index]):
+               buffer = spdl.io.convert_frames(frames)
+               # Process video...
 
    # Flush both decoders
-   if (frames := audio_decoder.flush()) is not None:
+   for frames in audio_decoder.flush():
        buffer = spdl.io.convert_frames(frames)
 
-   if (frames := video_decoder.flush()) is not None:
+   for frames in video_decoder.flush():
        buffer = spdl.io.convert_frames(frames)
 
 .. note::
@@ -181,14 +182,14 @@ This example shows how to apply a common preprocessing filter that resizes video
    decoder = spdl.io.Decoder(demuxer.video_codec, filter_desc=filter_desc)
 
    # Stream with filtering applied
-   for packets in demuxer.streaming_demux_video(num_packets=20):
-       frames = decoder.decode(packets)  # Frames are already filtered
-       buffer = spdl.io.convert_frames(frames)
-       tensor = spdl.io.to_torch(buffer)
-       # Process filtered tensor...
+   for packets in demuxer.streaming_demux(demuxer.video_stream_index, num_packets=20):
+       for frames in decoder.streaming_decode_packets(packets):  # Frames are already filtered
+           buffer = spdl.io.convert_frames(frames)
+           tensor = spdl.io.to_torch(buffer)
+           # Process filtered tensor...
 
    # Flush
-   if (frames := decoder.flush()) is not None:
+   for frames in decoder.flush():
        buffer = spdl.io.convert_frames(frames)
 
 Advanced: Custom Filter Graph Streaming
@@ -208,42 +209,44 @@ This example demonstrates adding a watermark overlay to video frames during stre
    # Create decoder without filter
    decoder = spdl.io.Decoder(codec, filter_desc=None)
 
-   # Load watermark image
-   watermark_buffer = spdl.io.load_image("logo.png")
-   watermark_desc = spdl.io.get_vbuffer_desc(watermark_buffer)
+   # Decode the watermark image into frames
+   logo_packets = spdl.io.demux_image("logo.png")
+   logo_codec = logo_packets.codec
+   logo_frames = spdl.io.decode_packets(logo_packets, filter_desc=None)
 
    # Create filter graph with overlay
    # Format: buffer (main video) -> scale -> overlay <- buffer (watermark)
-   filter_desc = (
-       f"{spdl.io.get_vbuffer_desc(codec)}[main];"
-       f"{watermark_desc}[logo];"
-       "[main]scale=1280:720[scaled];"
-       "[scaled][logo]overlay=W-w-10:H-h-10"  # Position logo at bottom-right with 10px margin
-   )
+   filter_desc = ";".join([
+       f"{spdl.io.get_buffer_desc(codec, label='main')} [main]",
+       f"{spdl.io.get_buffer_desc(logo_codec, label='logo')} [logo]",
+       "[main] scale=1280:720 [scaled]",
+       # Position logo at bottom-right with 10px margin
+       "[scaled][logo] overlay=W-w-10:H-h-10 [out]",
+       "[out] buffersink",
+   ])
    filter_graph = spdl.io.FilterGraph(filter_desc)
 
    # Add watermark to filter graph (only once)
-   filter_graph.add_frames(watermark_buffer)
+   filter_graph.add_frames(logo_frames, key="buffer@logo")
 
    # Stream with manual filter graph control
-   for packets in demuxer.streaming_demux_video(num_packets=10):
-       frames = decoder.decode(packets)
-       if frames is not None:
+   for packets in demuxer.streaming_demux(demuxer.video_stream_index, num_packets=10):
+       for frames in decoder.streaming_decode_packets(packets):
            # Add video frames to filter graph
-           filter_graph.add_frames(frames)
+           filter_graph.add_frames(frames, key="buffer@main")
 
            # Get filtered frames with watermark applied
            output_frames = filter_graph.get_frames()
-           if len(output_frames):
+           if output_frames is not None:
                buffer = spdl.io.convert_frames(output_frames)
                # Process watermarked buffer...
 
    # Flush decoder
-   if (frames := decoder.flush()) is not None:
-       filter_graph.add_frames(frames)
+   for frames in decoder.flush():
+       filter_graph.add_frames(frames, key="buffer@main")
 
    # Flush filter graph
    filter_graph.flush()
    output_frames = filter_graph.get_frames()
-   if len(output_frames):
+   if output_frames is not None:
        buffer = spdl.io.convert_frames(output_frames)

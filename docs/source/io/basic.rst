@@ -44,6 +44,17 @@ Loading Audio
    # Load specific time window
    buffer = spdl.io.load_audio("audio.wav", timestamp=(5.0, 10.0))  # 5-10 seconds
 
+For WAV data in memory, :py:func:`~spdl.io.load_wav` is faster. It reads the samples
+without a decoder, and its default output is a view of the input data, without a copy:
+
+.. code-block:: python
+
+   data: bytes = download_from_remote_storage("audio.wav")
+   array = spdl.io.load_wav(data)  # shape: (time, channel), dtype: int16 for 16-bit PCM
+
+   # Load specific time window
+   array = spdl.io.load_wav(data, time_offset_seconds=5.0, duration_seconds=5.0)
+
 Loading Video
 ~~~~~~~~~~~~~
 
@@ -95,6 +106,20 @@ Loading Image
    # Load from bytes
    data: bytes = download_from_remote_storage("image.png")
    buffer = spdl.io.load_image(data)
+
+Loading a Batch of Images
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+To make a batch, use :py:func:`~spdl.io.load_image_batch`. It decodes the images,
+resizes them to one size and puts them in one buffer, in one native call:
+
+.. code-block:: python
+
+   import spdl.io
+
+   srcs = ["image1.jpg", "image2.png", "image3.webp"]
+   buffer = spdl.io.load_image_batch(srcs, width=224, height=224)
+   array = spdl.io.to_numpy(buffer)  # shape: (3, 224, 224, 3), dtype: uint8
 
 Buffer Objects
 --------------
@@ -167,6 +192,10 @@ These helper functions allow you to specify common preprocessing operations such
 - Trimming to specific number of frames/samples
 
 For detailed information about custom filter creation, see :doc:`filtering`.
+
+A ``filter_desc`` other than the default makes FFmpeg's filter graph convert the
+output. For images, SPDL then does not use its own PNG decoder, libwebp, or its JPEG
+conversion to RGB24. So, use the default output where it is sufficient.
 
 Custom Audio Format Example
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -313,6 +342,11 @@ High-level loading functions accept a ``device_config`` parameter to automatical
    It does **not** use hardware-accelerated video decoding.
 
    For hardware-accelerated video decoding using NVIDIA's NVDEC hardware decoder, see :doc:`gpu_decoding`.
+
+The ``device_config`` parameter copies the data in the thread that calls the function,
+after the decoding. In a training pipeline, decode on the CPU and make the batch first.
+Then copy the batch in a separate stage with :py:func:`~spdl.io.transfer_tensor_h2d`, which
+uses a dedicated CUDA stream, so that the copy runs at the same time as the model computation.
 
 .. _custom-allocators:
 
