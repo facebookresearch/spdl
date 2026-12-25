@@ -20,6 +20,8 @@ from ._ffmpeg import (
 )
 from ._gpu import (
     get_nvdec_caps,
+    get_nvjpeg_caps,
+    NvJpegCaps,
     VideoDecoderCaps,
 )
 from ._tracing import (
@@ -38,6 +40,8 @@ __all__ = [
     "get_ffmpeg_log_level",
     "get_ffmpeg_versions",
     "get_nvdec_caps",
+    "get_nvjpeg_caps",
+    "NvJpegCaps",
     "set_ffmpeg_log_level",
     "trace_counter",
     "trace_event",
