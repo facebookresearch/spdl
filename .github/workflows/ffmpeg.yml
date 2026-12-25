@@ -35,7 +35,7 @@ jobs:
     runs-on: "${{ matrix.conf.os }}"
     container: "quay.io/pypa/manylinux_2_28_${{ matrix.conf.arch }}"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
@@ -52,7 +52,7 @@ jobs:
           mkdir -p "${artifact_dir}"
           mv ffmpeg.tar.gz "${artifact_dir}/ffmpeg_${FFMPEG_VERSION}_manylinux_2_28_${{ matrix.conf.arch }}.tar.gz"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         name: Upload build artifact
         with:
           name: "ffmpg_${{ matrix.ffmpeg_version }}_manylinux_2_28_${{ matrix.conf.arch }}"
@@ -68,7 +68,7 @@ jobs:
         ffmpeg_version: ["4.4.5", "5.1.6", "6.1.2", "7.1.1", "8.0", "9.0", "master"]
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
@@ -85,7 +85,7 @@ jobs:
           mkdir -p "${artifact_dir}"
           mv ffmpeg.tar.gz "${artifact_dir}/ffmpeg_${FFMPEG_VERSION}_macos_aarch64.tar.gz"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         name: Upload build artifact
         with:
           name: "ffmpg_${{ matrix.ffmpeg_version }}_macos_aarch64"
@@ -101,7 +101,7 @@ jobs:
         ffmpeg_version: ["4.4.5", "5.1.6", "6.1.2", "7.1.1", "8.0", "9.0", "master"]
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
@@ -119,7 +119,7 @@ jobs:
           mkdir -p "${artifact_dir}"
           mv ffmpeg.tar.gz "${artifact_dir}/ffmpeg_${FFMPEG_VERSION}_win64.tar.gz"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         name: Upload build artifact
         with:
           name: "ffmpg_${{ matrix.ffmpeg_version }}_windows"

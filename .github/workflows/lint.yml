@@ -20,28 +20,36 @@ jobs:
   pre-commit:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v5
       with:
         # Required so --from-ref/--to-ref can resolve; the default shallow
         # clone does not contain the base commit.
         fetch-depth: 0
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v6
       with:
         # The cached Pyrefly hook needs a NumPy-compatible interpreter.
         python-version: '3.12'
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v6
       with:
         # Keep the existing default interpreter for format and mypy hooks.
         python-version: '3.14'
-    - uses: pre-commit/action@v3.0.1
+    # The steps of pre-commit/action, which uses a Node.js 20 version of
+    # actions/cache.
+    - run: python -m pip install pre-commit
+    - run: python -m pip freeze --local
+    - uses: actions/cache@v5
       with:
-        # This action defaults to `--all-files`, which fails on every file that
-        # predates the ruff import-sort config. On PRs, check only the files the
-        # PR touches — matching fbcode's per-diff model. Manual dispatch still
-        # scans the whole tree, so you can watch the backlog shrink.
-        extra_args: >-
-          ${{ github.event_name == 'pull_request'
-              && format('--from-ref {0} --to-ref {1}',
-                        github.event.pull_request.base.sha,
-                        github.event.pull_request.head.sha)
-              || '--all-files' }}
+        path: ~/.cache/pre-commit
+        key: pre-commit-3|${{ env.pythonLocation }}|${{ hashFiles('.pre-commit-config.yaml') }}
+    # Checking with `--all-files` fails on every file that
+    # predates the ruff import-sort config. On PRs, check only the files the
+    # PR touches — matching fbcode's per-diff model. Manual dispatch still
+    # scans the whole tree, so you can watch the backlog shrink.
+    - run: pre-commit run --show-diff-on-failure --color=always ${{ env.PRE_COMMIT_ARGS }}
+      env:
+        PRE_COMMIT_ARGS: >-
+            ${{ github.event_name == 'pull_request'
+                && format('--from-ref {0} --to-ref {1}',
+                          github.event.pull_request.base.sha,
+                          github.event.pull_request.head.sha)
+                || '--all-files' }}

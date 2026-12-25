@@ -35,11 +35,11 @@ jobs:
   build:
     runs-on: "${{ inputs.machine }}"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v5
         with:
           path: src/third_party/cache
           key: "cmake-build-dependencies-${{ hashFiles('src/third_party/**/CMakeLists.txt') }}"
@@ -58,7 +58,7 @@ jobs:
           uv build --no-python-downloads --all-packages --wheel
           mv ./dist ~/package
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         name: Upload build artifact
         with:
           name: "${{ env.ARTIFACT }}"
@@ -72,7 +72,7 @@ jobs:
           source .github/scripts/helper.sh
           check_wheel_artifacts "${HOME}/package"
 
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v5
         with:
           path: src/third_party/cache
           key: "cmake-build-dependencies-${{ hashFiles('src/third_party/**/CMakeLists.txt') }}"
@@ -90,11 +90,11 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: "${{ env.ARTIFACT }}"
           path: ~/package

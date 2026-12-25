@@ -68,11 +68,11 @@ jobs:
     runs-on: "${{ inputs.machine }}"
     container: "quay.io/pypa/manylinux_2_28_${{ inputs.arch }}"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v5
         with:
           path: src/third_party/cache
           key: "cmake-build-dependencies-${{ hashFiles('src/third_party/**/CMakeLists.txt') }}"
@@ -123,7 +123,7 @@ jobs:
           uv build --no-python-downloads --all-packages --wheel
           ./packaging/repair_wheels.sh "manylinux_2_27_${{ inputs.arch }}" ./dist ~/package
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         name: Upload build artifact
         with:
           name: "${{ env.ARTIFACT }}"
@@ -138,7 +138,7 @@ jobs:
           # Use latest Python. (it shuold not matter)
           check_wheel_artifacts "${HOME}/package" /opt/python/cp314-cp314/bin/python
 
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v5
         with:
           path: src/third_party/cache
           key: "cmake-build-dependencies-${{ hashFiles('src/third_party/**/CMakeLists.txt') }}"
@@ -149,21 +149,21 @@ jobs:
     runs-on: ${{ inputs.machine }}
     steps:
       # Note: the suffix 't' is different
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         if: ${{ inputs.free-threaded == 'ft' }}
         with:
           python-version: "${{ inputs.python-version }}t"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         if: ${{ inputs.free-threaded != 'ft' }}
         with:
           python-version: "${{ inputs.python-version }}"
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: "${{ env.ARTIFACT }}"
           path: ~/package
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Dependency Check
         run: |
           source .github/scripts/helper.sh
@@ -189,11 +189,11 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: "${{ env.ARTIFACT }}"
           path: ~/package
@@ -272,11 +272,11 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: "${{ env.ARTIFACT }}"
           path: ~/package
@@ -339,11 +339,11 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: "${{ env.ARTIFACT }}"
           path: ~/package
@@ -399,7 +399,7 @@ jobs:
           conda run -n test_env python src/spdl/io/lib/stubgen.py --output-dir src/spdl/io/lib
           git diff --exit-code
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         name: Upload stub
         if: failure()
         with:

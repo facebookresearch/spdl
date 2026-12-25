@@ -50,11 +50,11 @@ jobs:
   build:
     runs-on: "${{ inputs.machine }}"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v5
         with:
           path: src/third_party/cache
           key: "cmake-build-dependencies-${{ hashFiles('src/third_party/**/CMakeLists.txt') }}"
@@ -70,7 +70,7 @@ jobs:
           # note the `inputs.free-threaded` can be empty so that the most outer
           # single bracket is necessary
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         name: Upload build artifact
         with:
           name: "${{ env.ARTIFACT }}"
@@ -85,7 +85,7 @@ jobs:
             bash                                       `
               .github/scripts/windows/check_package.sh
 
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v5
         with:
           path: src/third_party/cache
           key: "cmake-build-dependencies-${{ hashFiles('src/third_party/**/CMakeLists.txt') }}"
@@ -103,11 +103,11 @@ jobs:
       run:
         shell: bash -el {0}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: "${{ env.ARTIFACT }}"
           path: package
