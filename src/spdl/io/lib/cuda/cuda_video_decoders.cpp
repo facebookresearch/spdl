@@ -12,6 +12,7 @@
 #include <libspdl/core/color.h>
 #include <libspdl/core/packets.h>
 #include <libspdl/cuda/nvdec/batcher.h>
+#include <libspdl/cuda/nvdec/caps.h>
 #include <libspdl/cuda/nvdec/decoders.h>
 #include <libspdl/cuda/nvdec/shared.h>
 
@@ -306,6 +307,35 @@ void register_cuda_video_decoders(nb::module_& m) {
       &CudaVideoDecoders::wait_background_shutdowns,
       nb::call_guard<nb::gil_scoped_release>(),
       nb::arg("timeout"));
+  // The records are converted to `spdl.io.utils.VideoDecoderCaps` in Python.
+  m.def(
+      "_get_nvdec_caps",
+      [](int device_index) {
+        std::vector<NvDecCaps> caps;
+        {
+          nb::gil_scoped_release release;
+          caps = get_nvdec_caps(device_index);
+        }
+        nb::list ret;
+        for (const auto& c : caps) {
+          nb::dict d;
+          d["codec"] = c.codec;
+          d["chroma_format"] = c.chroma_format;
+          d["bit_depth"] = c.bit_depth;
+          d["supported"] = c.supported;
+          d["spdl_supported"] = c.spdl_supported;
+          d["num_engines"] = c.num_engines;
+          d["min_width"] = c.min_width;
+          d["min_height"] = c.min_height;
+          d["max_width"] = c.max_width;
+          d["max_height"] = c.max_height;
+          d["max_macroblocks"] = c.max_macroblocks;
+          d["output_formats"] = nb::tuple(nb::cast(c.output_formats));
+          ret.append(d);
+        }
+        return ret;
+      },
+      nb::arg("device_index"));
 }
 #else
 namespace {
@@ -321,6 +351,12 @@ void register_cuda_video_decoders(nb::module_& m) {
   nb::exception<NvDecUnsupportedStreamError>(
       m, "NvDecUnsupportedStreamError", PyExc_RuntimeError)
       .doc() = kNvDecUnsupportedStreamErrorDoc;
+  m.def(
+      "_get_nvdec_caps",
+      [](int) -> nb::list {
+        throw std::runtime_error("SPDL is not built with NVCODEC support.");
+      },
+      nb::arg("device_index"));
 }
 #endif
 } // namespace spdl::cuda

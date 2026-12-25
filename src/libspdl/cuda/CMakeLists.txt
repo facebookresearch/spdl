@@ -35,6 +35,7 @@ set(srcs
 if (SPDL_USE_NVCODEC)
   list(APPEND srcs
     nvdec/batcher.cpp
+    nvdec/caps.cpp
     nvdec/decoders.cpp
     nvdec/detail/codec.cpp
     nvdec/detail/create_info.cpp
