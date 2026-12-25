@@ -228,6 +228,61 @@ Custom Image Format Example
    )
    array = spdl.io.to_numpy(buffer)
 
+.. _io-storage:
+
+Decoding into Memory That You Allocate
+--------------------------------------
+
+By default, each call of a loading function allocates the memory of its
+output buffer. :py:func:`~spdl.io.load_image`,
+:py:func:`~spdl.io.load_image_batch`, :py:func:`~spdl.io.load_video`,
+:py:func:`~spdl.io.load_audio` and :py:func:`~spdl.io.load_wav` also take a
+``storage`` argument. With this argument, the function writes its output into
+memory that you give. The memory can be a storage object from
+:py:func:`~spdl.io.cpu_storage`, or a writable, C-contiguous ``memoryview``,
+for example of a NumPy array. The buffer starts at the first byte of the
+memory, and the memory must be at least as large as the output.
+
+The following example writes each image into its slot of a batch array, so
+the batch needs no copy:
+
+.. code-block:: python
+
+   import numpy as np
+   import spdl.io
+
+   filter_desc = spdl.io.get_video_filter_desc(scale_width=224, scale_height=224)
+   batch = np.empty((len(srcs), 224, 224, 3), dtype=np.uint8)
+   for i, src in enumerate(srcs):
+       spdl.io.load_image(src, filter_desc=filter_desc, storage=memoryview(batch[i]))
+
+The next example uses one storage again for each call. The storage is
+page-locked (pinned) memory, which the GPU can copy from directly:
+
+.. code-block:: python
+
+   import spdl.io
+
+   storage = spdl.io.cpu_storage(224 * 224 * 3, pin_memory=True)
+   for src in srcs:
+       buffer = spdl.io.load_image(src, filter_desc=filter_desc, storage=storage)
+       tensor = spdl.io.to_torch(buffer)
+       # Use the tensor before the next call. The next call writes into the
+       # same memory.
+
+A storage helps in these ways. The output goes directly to the memory where
+you need it, so you do not copy it there: into a slot of a batch, into shared
+memory, or into pinned memory for the copy to the GPU. A storage that you use
+again is allocated only once, so the calls do not allocate memory or touch new
+memory pages for the output. SPDL also keeps some large freed buffers for the
+next calls, so for large outputs, most of the gain comes from the copy that
+you do not do. In our measurements, decoding into a storage was as fast as
+decoding into memory that SPDL allocates.
+
+The storage must not overlap the memory of the source. The buffer that a call
+returns uses the memory of the storage, so a later call with the same storage
+overwrites it.
+
 Transferring to GPU
 -------------------
 
@@ -295,4 +350,4 @@ via the ``allocator`` parameter in :py:func:`spdl.io.cuda_config`:
 .. note::
 
    Custom allocators work with all GPU operations in SPDL, including hardware-accelerated
-   video decoding. See :doc:`gpu_decoding` for more details.
+   video decoding. See :doc:`nvdec_details` for more details.
