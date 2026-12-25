@@ -360,7 +360,8 @@ class RocmDecodingTest(_GpuTestCase):
 
     def test_sample_decode(self) -> None:
         """Only the selected frames of the time window are returned, through
-        each sample decoding method; a repeated index repeats its frame."""
+        each sample decoding method, in the requested order; a repeated index
+        repeats its frame."""
         path = _encode("h264", 320, 240, seconds=2)
         window = (0.5, 1.5)
         ref = torch.from_dlpack(
@@ -384,11 +385,17 @@ class RocmDecodingTest(_GpuTestCase):
         ):
             hyp = torch.from_dlpack(buffer).cpu()
             torch.testing.assert_close(hyp, ref[indices], rtol=0, atol=0)
-        for indices in ([2, 1], []):
-            with self.subTest(indices=indices), self.assertRaises(ValueError):
-                self.decoders.sample_decode(
-                    _demux(path, "h264", window), sampling_config=indices
-                )
+        # Unsorted indices are output in the requested order.
+        hyp = torch.from_dlpack(
+            self.decoders.sample_decode(
+                _demux(path, "h264", window), sampling_config=[2, 1]
+            )
+        ).cpu()
+        torch.testing.assert_close(hyp, ref[[2, 1]], rtol=0, atol=0)
+        with self.assertRaises(ValueError):
+            self.decoders.sample_decode(
+                _demux(path, "h264", window), sampling_config=[]
+            )
         # An index beyond the frames is rejected before decoding.
         with self.assertRaises(IndexError):
             self.decoders.sample_decode(
