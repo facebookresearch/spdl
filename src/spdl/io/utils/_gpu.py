@@ -16,6 +16,7 @@ __all__ = [
     "VideoDecoderCaps",
     "get_nvdec_caps",
     "get_nvjpeg_caps",
+    "get_rocm_decoder_caps",
 ]
 
 
@@ -58,11 +59,11 @@ class VideoDecoderCaps:
     min_height: int | None
     """The minimum height, or ``None`` if the driver does not report it."""
 
-    max_width: int
-    """The maximum width."""
+    max_width: int | None
+    """The maximum width, or ``None`` if the driver does not report it."""
 
-    max_height: int
-    """The maximum height."""
+    max_height: int | None
+    """The maximum height, or ``None`` if the driver does not report it."""
 
     max_macroblocks: int | None
     """The maximum number of 16x16 macroblocks of a picture, or ``None`` if the
@@ -235,3 +236,71 @@ def get_nvjpeg_caps(device_index: int = 0) -> NvJpegCaps:
 
     caps = _libspdl_nvjpeg._get_nvjpeg_caps(device_index)  # type: ignore[attr-defined]
     return NvJpegCaps(**caps)
+
+
+def get_rocm_decoder_caps(device_index: int = 0) -> list[VideoDecoderCaps]:
+    """Get what the video decoder of an AMD GPU supports.
+
+    Use it to check whether :py:func:`spdl.io.rocm_video_decoders` decodes a
+    kind of video on the GPU, before sending data there.
+
+    There is one record for each codec that SPDL sends to the GPU, in 8-bit
+    and 10-bit 4:2:0. SPDL decodes other codecs, chroma formats and bit depths
+    on the CPU.
+
+    The records come from the kernel driver, as the decoders use it.
+    ``supported`` is whether the driver reports that the hardware decodes the
+    codec. ``spdl_supported`` is whether the decoders send the stream to the
+    GPU: the hardware decodes the codec, and SPDL decodes the bit depth on the
+    GPU (10-bit H.264 is decoded on the CPU). With an older driver that
+    reports no capabilities, ``supported`` is ``False`` for every codec, and
+    the decoders send the streams to the GPU anyway.
+
+    The driver reports the maximum size, but not the minimum size or the
+    maximum number of macroblocks, so those fields are ``None``.
+
+    Args:
+        device_index: The index of the GPU.
+
+    Returns:
+        The capabilities, one record for each combination of codec and bit
+        depth.
+
+    Raises:
+        RuntimeError: If SPDL is not built with ROCm support, or the GPU or
+            its driver cannot be used.
+
+    Example:
+
+        .. code-block:: python
+
+           for caps in spdl.io.utils.get_rocm_decoder_caps():
+               print(caps)
+
+    .. versionadded:: 0.10.0
+    """
+    from spdl.io.lib import _spdl_core
+
+    if not _spdl_core.built_with_rocm():
+        raise RuntimeError("SPDL is not built with ROCm support.")
+
+    from spdl.io.lib import _libspdl_rocm
+
+    caps = _libspdl_rocm._get_rocm_decoder_caps(device_index)  # type: ignore[attr-defined]
+    return [
+        VideoDecoderCaps(
+            codec=c["codec"],
+            chroma_format=c["chroma_format"],
+            bit_depth=c["bit_depth"],
+            supported=c["supported"],
+            spdl_supported=c["spdl_supported"],
+            num_engines=c["num_engines"],
+            min_width=None,
+            min_height=None,
+            max_width=c["max_width"] or None,
+            max_height=c["max_height"] or None,
+            max_macroblocks=None,
+            output_formats=(c["output_format"],),
+        )
+        for c in caps
+    ]

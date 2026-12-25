@@ -8,6 +8,7 @@
 
 #include "register_spdl_rocm_extensions.h"
 
+#include <libspdl/rocm/caps.h>
 #include <libspdl/rocm/utils.h>
 
 #include <nanobind/nanobind.h>
@@ -31,5 +32,31 @@ void register_utils(nb::module_& m) {
       "hip_runtime_path",
       &hip_runtime_path,
       nb::call_guard<nb::gil_scoped_release>());
+  // The records are converted to `spdl.io.utils.VideoDecoderCaps` in Python.
+  m.def(
+      "_get_rocm_decoder_caps",
+      [](int device_index) {
+        std::vector<RocmDecoderCaps> caps;
+        {
+          nb::gil_scoped_release release;
+          caps = get_rocm_decoder_caps(device_index);
+        }
+        nb::list ret;
+        for (const auto& c : caps) {
+          nb::dict d;
+          d["codec"] = c.codec;
+          d["chroma_format"] = c.chroma_format;
+          d["bit_depth"] = c.bit_depth;
+          d["supported"] = c.supported;
+          d["spdl_supported"] = c.spdl_supported;
+          d["num_engines"] = c.num_engines;
+          d["max_width"] = c.max_width;
+          d["max_height"] = c.max_height;
+          d["output_format"] = c.output_format;
+          ret.append(d);
+        }
+        return ret;
+      },
+      nb::arg("device_index"));
 }
 } // namespace spdl::rocm

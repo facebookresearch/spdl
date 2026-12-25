@@ -35,6 +35,7 @@ find_path(ROCDECODE_INCLUDE_DIR rocdecode/rocparser.h
 
 set(srcs
   buffer.cpp
+  caps.cpp
   decoders.cpp
   utils.cpp
   detail/amdgpu.cpp
