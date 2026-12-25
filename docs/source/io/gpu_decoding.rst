@@ -42,6 +42,53 @@ When to Decode on the GPU
 - High concurrency is required (more CPU threads than GPU decoders)
 - Decoded frames are used on CPU
 
+.. _checking-gpu-decoder-support:
+
+Checking What the GPU Decoders Support
+--------------------------------------
+
+.. versionadded:: 0.10.0
+
+The hardware decoders do not decode every video or image. What they decode
+depends on the GPU, its driver, the codec, the chroma format, the bit depth
+and the size. The functions below tell you, before you send data to the GPU,
+what the decoders of a GPU support. Each function loads the extension of its
+decoder only when you call it.
+
+- :py:func:`spdl.io.utils.get_nvdec_caps` and
+  :py:func:`spdl.io.utils.get_rocm_decoder_caps` return a list of
+  :py:class:`~spdl.io.utils.VideoDecoderCaps`, one for each combination of
+  codec, chroma format and bit depth. ``supported`` tells whether the hardware
+  can decode the combination. ``spdl_supported`` tells whether SPDL sends it
+  to the decoder (:py:class:`~spdl.io.CudaVideoDecoders` or
+  :py:func:`~spdl.io.rocm_video_decoders`). A stream must also be within the
+  size limits of its record.
+- :py:func:`spdl.io.utils.get_nvjpeg_caps` returns a
+  :py:class:`~spdl.io.utils.NvJpegCaps`. It tells whether the GPU has
+  hardware JPEG decoders, and which kinds of images
+  :py:class:`~spdl.io.CudaJpegDecoders` decodes with them.
+
+.. code-block:: python
+
+   import spdl.io.utils
+
+   for caps in spdl.io.utils.get_nvdec_caps(device_index=0):
+       if caps.spdl_supported:
+           print(caps)
+   print(spdl.io.utils.get_nvjpeg_caps(device_index=0))
+
+On an H100 GPU, it prints the following (some lines are left out).
+
+.. code-block:: text
+
+   h264 4:2:0 8-bit: SPDL uses it; 7 engines, 48x16 to 4096x4096, at most 65536 macroblocks; output: NV12
+   hevc 4:2:0 8-bit: SPDL uses it; 7 engines, 144x144 to 8192x8192, at most 262144 macroblocks; output: NV12
+   hevc 4:2:0 10-bit: SPDL uses it; 7 engines, 144x144 to 8192x8192, at most 262144 macroblocks; output: NV12, P016
+   hevc 4:4:4 8-bit: SPDL uses it; 7 engines, 144x144 to 8192x8192, at most 262144 macroblocks; output: YUV444
+   vp9 4:2:0 8-bit: SPDL uses it; 7 engines, 128x128 to 8192x8192, at most 262144 macroblocks; output: NV12
+   ...
+   nvJPEG: 7 hardware engines, 1 core each; default backend: hardware; hardware inputs: baseline 4:4:4, baseline 4:2:2, baseline 4:2:0, baseline 4:4:0, baseline gray
+
 .. _bulk-decoding-cuda-decoders:
 
 Decoding Many Clips with CudaVideoDecoders
