@@ -121,6 +121,60 @@ resizes them to one size and puts them in one buffer, in one native call:
    buffer = spdl.io.load_image_batch(srcs, width=224, height=224)
    array = spdl.io.to_numpy(buffer)  # shape: (3, 224, 224, 3), dtype: uint8
 
+WebP Images and libwebp
+~~~~~~~~~~~~~~~~~~~~~~~
+
+When SPDL is built with libwebp, :py:func:`~spdl.io.load_image` decodes still WebP
+images with libwebp instead of FFmpeg. This applies when the output is the default
+RGB24 (``filter_desc``, ``demux_config`` and ``decode_config`` at their defaults),
+and the source is in memory or is a path that ends with ``.webp``.
+
+To decode WebP images with FFmpeg instead, set the environment variable
+``SPDL_USE_LIBWEBP=0``. SPDL reads the variable once, when the first WebP image is
+loaded, so set it before that. Other values have no effect. The variable does not
+change encoding.
+
+Saving and Encoding Images
+--------------------------
+
+The following functions encode images (RGB or RGBA arrays of ``uint8``) to WebP
+with libwebp. They release the GIL, and many threads can call them at the same
+time.
+
+- :py:func:`spdl.io.encode_image` encodes one image to ``bytes`` in memory.
+- :py:func:`spdl.io.encode_images` encodes many images on a thread pool, with one
+  release of the GIL. It returns a list of ``bytes``, or the images one after
+  another in one ``bytes`` object with their offsets.
+- :py:func:`spdl.io.save_image` saves an image to a file. A path that ends with
+  ``.webp`` is encoded with libwebp; other paths are encoded with FFmpeg.
+- :py:func:`spdl.io.save_images` saves many WebP images on a thread pool. The
+  threads encode the images and write the files.
+
+By default, the images are encoded without loss, as fast as possible. To change
+that, give a configuration from :py:func:`spdl.io.webp_encode_config`.
+
+.. code-block:: python
+
+   import numpy as np
+   import spdl.io
+
+   frames = np.zeros((64, 144, 320, 3), dtype=np.uint8)
+
+   # One image, in memory. `load_image` decodes it back to the same values.
+   data = spdl.io.encode_image(frames[0], "webp")
+
+   # Many images, packed in one `bytes` object: image `i` is
+   # `data[offsets[i]:offsets[i + 1]]`.
+   data, offsets = spdl.io.encode_images(frames, "webp", packed=True)
+
+   # Smaller lossless output, at about half the speed of the default.
+   config = spdl.io.webp_encode_config(effort=2)
+   spdl.io.save_image("frame.webp", frames[0], encode_config=config)
+
+   # Many files.
+   paths = [f"frames/{i:05d}.webp" for i in range(len(frames))]
+   spdl.io.save_images(paths, frames)
+
 Buffer Objects
 --------------
 

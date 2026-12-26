@@ -29,6 +29,7 @@ from . import (
     _core,
     _cuda_video_decoders,
     _fuse,
+    _image_encoding,
     _preprocessing,
     _sampling,
     _webp,
@@ -46,6 +47,9 @@ if TYPE_CHECKING:
 
     from ._core import SourceType
     from ._sampling import IndexLike, SamplingConfig
+    from .lib._spdl_webp import (  # pyrefly: ignore [missing-import]
+        WebPEncodeConfig,
+    )
 
     AudioPackets = _libspdl.AudioPackets
     CPUBuffer = _libspdl.CPUBuffer
@@ -1307,15 +1311,27 @@ def save_image(
     colorspace: str | None = None,
     color_primaries: str | None = None,
     color_trc: str | None = None,
+    encode_config: "WebPEncodeConfig | None" = None,
 ) -> None:
     """Save the given image tensor.
 
+    A path that ends with ``.webp`` (in any case) is saved as WebP with
+    libwebp, with the same encoder as :py:func:`encode_image`. ``pix_fmt``
+    must be ``"rgb24"`` (``(height, width, 3)``) or ``"rgba"``
+    (``(height, width, 4)``), and the data 8-bit unsigned integers.
+    ``encode_config`` (from :py:func:`webp_encode_config`) configures the
+    encoder; the FFmpeg arguments (``bit_rate`` to ``color_trc``) do not
+    apply. To save many WebP images, use :py:func:`save_images`.
+
+    Other paths are saved with FFmpeg.
+
     .. note::
 
-       The current implementation only supports writing data without changing
-       the pixel format. If you need to apply preprocessing including pixel
-       format conversion or rescaling, then construct such pipeline using
-       :py:class:`FilterGraph` and :py:class:`Muxer`.
+       For other formats than WebP, the current implementation only supports
+       writing data without changing the pixel format. If you need to apply
+       preprocessing including pixel format conversion or rescaling, then
+       construct such pipeline using :py:class:`FilterGraph` and
+       :py:class:`Muxer`.
 
     Args:
         path: The output path
@@ -1335,7 +1351,53 @@ def save_image(
             ``"gray16be"``, ``"gray16le"``, ``"gray"``, ``"yuv444p"``.
 
         **kwargs: Extra arguments passed to :py:func:`video_encode_config`.
+            They do not apply to WebP.
+
+        encode_config: WebP only. The configuration of the encoder, from
+            :py:func:`webp_encode_config`. The default encodes without loss,
+            as fast as possible.
+
+    Raises:
+        ValueError: If an argument does not apply to the format of the path.
+        RuntimeError: If the path ends with ``.webp`` and SPDL is built
+            without libwebp.
+
+    .. versionchanged:: 0.10.0
+       Paths that end with ``.webp`` are encoded with libwebp, from RGB and
+       RGBA data, configured with ``encode_config``. Before, they were
+       encoded with FFmpeg, which fails when FFmpeg has no WebP encoder (as
+       in most builds) and for RGB data.
     """
+    ffmpeg_args = {
+        "bit_rate": bit_rate != -1,
+        "compression_level": compression_level != -1,
+        "qscale": qscale != -1,
+        "gop_size": gop_size != -1,
+        "max_b_frames": max_b_frames != -1,
+        "colorspace": colorspace is not None,
+        "color_primaries": color_primaries is not None,
+        "color_trc": color_trc is not None,
+    }
+    if _image_encoding._is_webp_path(path):
+        if given := [k for k, v in ffmpeg_args.items() if v]:
+            raise ValueError(
+                "These arguments do not apply to WebP: "
+                + ", ".join(f"`{k}`" for k in given)
+            )
+        channels = {"rgb24": 3, "rgba": 4}.get(pix_fmt)
+        if channels is None:
+            raise ValueError(
+                f'For WebP, `pix_fmt` must be "rgb24" or "rgba". Found: "{pix_fmt}"'
+            )
+        _image_encoding._save_webp(path, data, channels, encode_config)
+        return
+
+    if encode_config is not None:
+        raise ValueError(
+            "`encode_config` applies to WebP only (a path that ends with "
+            f'".webp"). Found: "{path}"'
+        )
+
     match pix_fmt:
         case "rgb24" | "bgr24":
             if data.ndim != 3 or data.shape[2] != 3:

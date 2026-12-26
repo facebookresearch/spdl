@@ -8,6 +8,8 @@
 decodes back: bit-exact for lossless images, also from many threads."""
 
 import importlib
+import os
+import tempfile
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -219,6 +221,126 @@ class EncodeWebpTest(unittest.TestCase):
         self.assertGreater(ticks, 1000)
 
 
+@unittest.skipUnless(_has_webp_encoder(), "SPDL is built without libwebp")
+class SaveWebpTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._dir = tempfile.TemporaryDirectory()
+        self.dir: str = self._dir.name
+
+    def tearDown(self) -> None:
+        self._dir.cleanup()
+
+    def _read(self, path: str) -> bytes:
+        with open(path, "rb") as f:
+            return f.read()
+
+    def test_save_image(self) -> None:
+        """`save_image` writes the bytes of `encode_image`, for each case of
+        the extension, and they decode back bit-exact."""
+        frame = _frames(1)[0]
+        for name in ("a.webp", "b.WEBP"):
+            path = os.path.join(self.dir, name)
+            spdl.io.save_image(path, frame)
+            data = self._read(path)
+            self.assertEqual(data, spdl.io.encode_image(frame, "webp"))
+            np.testing.assert_array_equal(
+                spdl.io.to_numpy(spdl.io.load_image(path)), frame
+            )
+
+    def test_save_image_options(self) -> None:
+        """The WebP options and RGBA data are passed to the encoder."""
+        frame = _frames(1)[0]
+        path = os.path.join(self.dir, "lossy.webp")
+        config = spdl.io.webp_encode_config(lossless=False, quality=50, effort=2)
+        spdl.io.save_image(path, frame, encode_config=config)
+        self.assertEqual(
+            self._read(path), spdl.io.encode_image(frame, encode_config=config)
+        )
+        rgba = _frames(1, channels=4)[0]
+        path = os.path.join(self.dir, "rgba.webp")
+        spdl.io.save_image(path, rgba, pix_fmt="rgba")
+        self.assertEqual(self._read(path), spdl.io.encode_image(rgba, "webp"))
+
+    def test_save_image_errors(self) -> None:
+        frame = _frames(1)[0]
+        path = os.path.join(self.dir, "x.webp")
+        with self.assertRaisesRegex(ValueError, "qscale"):
+            spdl.io.save_image(path, frame, qscale=3)
+        with self.assertRaisesRegex(ValueError, "colorspace"):
+            spdl.io.save_image(path, frame, colorspace="bt709")
+        with self.assertRaisesRegex(ValueError, "pix_fmt"):
+            spdl.io.save_image(path, frame, pix_fmt="bgr24")
+        with self.assertRaisesRegex(ValueError, "shape"):
+            spdl.io.save_image(path, frame, pix_fmt="rgba")
+        with self.assertRaisesRegex(ValueError, "WebP only"):
+            spdl.io.save_image(
+                os.path.join(self.dir, "x.png"),
+                frame,
+                encode_config=spdl.io.webp_encode_config(effort=1),
+            )
+        self.assertFalse(os.path.exists(path))
+
+    def test_save_images(self) -> None:
+        """The files are the same as `encode_image` one image at a time, with
+        1 and 4 threads, for an array and for a list of arrays."""
+        frames = _frames(9)
+        expected = [spdl.io.encode_image(f, "webp") for f in frames]
+        for num_threads in (1, 4):
+            with self.subTest(num_threads=num_threads):
+                paths = [
+                    os.path.join(self.dir, f"t{num_threads}_{i}.webp")
+                    for i in range(len(frames))
+                ]
+                spdl.io.save_images(paths, frames, num_threads=num_threads)
+                self.assertEqual([self._read(p) for p in paths], expected)
+        paths = [os.path.join(self.dir, f"list_{i}.webp") for i in range(3)]
+        spdl.io.save_images(paths, list(frames[:3]))
+        for p, f in zip(paths, frames[:3], strict=True):
+            np.testing.assert_array_equal(spdl.io.to_numpy(spdl.io.load_image(p)), f)
+
+    def test_save_images_errors(self) -> None:
+        """A path that is not WebP and a wrong number of paths are rejected
+        before any file is written; a file that cannot be written raises an
+        error that names its path."""
+        frames = _frames(3)
+        good = [os.path.join(self.dir, f"{i}.webp") for i in range(3)]
+        bad = os.path.join(self.dir, "1.png")
+        with self.assertRaisesRegex(ValueError, "1.png"):
+            spdl.io.save_images([good[0], bad, good[2]], frames)
+        with self.assertRaisesRegex(ValueError, "numbers"):
+            spdl.io.save_images(good[:2], frames)
+        self.assertFalse(any(os.path.exists(p) for p in good))
+        missing = os.path.join(self.dir, "no_such_dir", "1.webp")
+        with self.assertRaisesRegex(RuntimeError, "no_such_dir"):
+            spdl.io.save_images([good[0], missing, good[2]], frames, num_threads=1)
+
+    def test_save_images_releases_gil(self) -> None:
+        """Other Python threads run while `save_images` encodes and writes."""
+        frames = _frames(64)
+        paths = [os.path.join(self.dir, f"{i}.webp") for i in range(len(frames))]
+        ticks = 0
+        done = threading.Event()
+
+        def count() -> None:
+            nonlocal ticks
+            while not done.is_set():
+                ticks += 1
+
+        t = threading.Thread(target=count)
+        t.start()
+        try:
+            spdl.io.save_images(
+                paths,
+                frames,
+                encode_config=spdl.io.webp_encode_config(effort=3),
+                num_threads=1,
+            )
+        finally:
+            done.set()
+            t.join()
+        self.assertGreater(ticks, 1000)
+
+
 class EncodeWithoutLibwebpTest(unittest.TestCase):
     def test_error_without_extension(self) -> None:
         """Without the extension, the error tells that SPDL is built without
@@ -231,3 +353,12 @@ class EncodeWithoutLibwebpTest(unittest.TestCase):
         with mock.patch("spdl.io.lib._import_libspdl_webp", fail):
             with self.assertRaisesRegex(RuntimeError, "libwebp"):
                 _image_encoding.encode_image(_frames(1)[0], "webp")
+
+    def test_save_image_error_without_extension(self) -> None:
+        def fail() -> object:
+            raise ImportError("not built")
+
+        with tempfile.TemporaryDirectory() as d:
+            with mock.patch("spdl.io.lib._import_libspdl_webp", fail):
+                with self.assertRaisesRegex(RuntimeError, "libwebp"):
+                    spdl.io.save_image(os.path.join(d, "a.webp"), _frames(1)[0])
