@@ -254,6 +254,14 @@ class CudaVideoDecoders:
        :ref:`example-benchmark-video-training`: end-to-end training throughput
        with these decoders, and where to place them.
 
+    The lanes use CUDA streams with the highest priority of the GPU, so that
+    their small work on the GPU (the post-processing of NVDEC, the copies and
+    the color conversion) is not delayed by other work, such as a training
+    step. To use streams with the default priority instead, set the
+    environment variable ``SPDL_NVDEC_HIGH_PRIORITY_STREAM=0`` before the
+    first decode. It is read once for each process, when the first lane
+    starts. See :ref:`gpu-video-decoding-priority-stream`.
+
     .. versionadded:: 0.10.0
     """
 
@@ -886,6 +894,12 @@ def cuda_video_decoders(
 
     Returns:
         The decoders.
+
+    The lanes use CUDA streams with the highest priority of the GPU. To use
+    streams with the default priority instead, set the environment variable
+    ``SPDL_NVDEC_HIGH_PRIORITY_STREAM=0`` before the first decode. It is read
+    once for each process, when the first lane starts. See
+    :ref:`gpu-video-decoding-priority-stream`.
 
     .. versionadded:: 0.10.0
     """

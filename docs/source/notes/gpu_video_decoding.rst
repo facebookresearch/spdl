@@ -233,6 +233,50 @@ Hand-off without host synchronization
 - ``frames_in_flight`` sets how many decoded frames may wait to be copied out while the engine keeps decoding. It is a runtime knob, because the best value depends on the workload.
 - The buffer carries an event recorded after the last copy. ``__dlpack__(stream=...)`` makes the consumer stream wait on it, so ``torch.from_dlpack`` is ordered without a host synchronization.
 
+.. _gpu-video-decoding-priority-stream:
+
+The streams of the lanes (NVIDIA)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The work of a lane on the GPU is small: the post-processing of each decoded frame by NVDEC (crop, scale, format), and the copy or the color conversion into the output. The lane waits for this work before it reuses a decode surface.
+When other work fills the GPU, for example a training step, this small work waits until running kernels of the other work complete, and the decoding slows down.
+So each lane of :py:class:`~spdl.io.CudaVideoDecoders` has a stream with the highest priority of the GPU. Then the small work starts as soon as blocks of the other kernels complete.
+To use streams with the default priority instead, set the environment variable ``SPDL_NVDEC_HIGH_PRIORITY_STREAM=0`` before the first decode.
+SPDL reads the variable once for each process, when the first lane starts (when the first ``CudaVideoDecoders`` is entered or decodes its first clip). A change after that has no effect.
+
+The effect depends on the GPU and on the other work.
+We decoded 16 clips (1080p, 30 fps, H.264) with 8 threads, while a matrix multiplication (8192x8192) ran on another stream.
+The values are frames per second (higher is better), and the throughput of the matrix multiplication during the decoding. The decoded frames are the same with both priorities.
+
+.. list-table::
+   :header-rows: 1
+
+   * - GPU, matrix multiplication
+     - GPU idle
+     - Default priority
+     - Highest priority
+     - Matrix multiplication, TFLOPS (alone; default; highest)
+   * - A100, bfloat16
+     - 2,850
+     - 2,308
+     - 2,362
+     - 243; 240; 240
+   * - H100, float32
+     - 4,869
+     - 1,786
+     - 4,589
+     - 46; 46; 44
+   * - H100, bfloat16
+     - 4,856
+     - 3,291
+     - 3,289
+     - 582; 572; 572
+
+(RGB output, crop of 8 pixels and scale to 640x360; NV12 output, with and without crop and scale, gives the same results.)
+
+On H100 with a bfloat16 matrix multiplication, the decoding is about 32% slower than on an idle GPU, and neither the high-priority streams nor leaving compute units free for other work (PyTorch's experimental ``torch._C._set_sm_carveout_experimental(n)``, with ``n`` up to 16) recovers it.
+The matrix multiplication runs a kernel that keeps all the compute units until it completes, but the cause of this slowdown is not known yet: even with free compute units, the stream of a lane waits about 1 ms for each synchronization.
+
 Completion without the GIL
 ~~~~~~~~~~~~~~~~~~~~~~~~~~
 
