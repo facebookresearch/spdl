@@ -2,18 +2,19 @@ message(STATUS "########################################")
 message(STATUS "# Configuring libwebp")
 message(STATUS "########################################")
 
-# `spdl_libwebp`: the libwebp decoder that libspdl_webp links.
+# `spdl_libwebp`: the libwebp decoder and encoder that libspdl_webp links.
 add_library(spdl_libwebp INTERFACE)
 
 if (SPDL_USE_SYSTEM_LIBWEBP)
   # The libwebp of the environment (for example, conda-forge `libwebp`).
   find_package(WebP CONFIG REQUIRED)
-  target_link_libraries(spdl_libwebp INTERFACE WebP::webpdecoder)
+  target_link_libraries(spdl_libwebp INTERFACE WebP::webp)
   return()
 endif()
 
-# Decoder only (`libwebpdecoder`), static, position independent, with hidden
-# symbols. libspdl_webp exports only SPDL's symbols (see its CMakeLists.txt).
+# The decoder and the encoder (`libwebp`, which links `libsharpyuv`), static,
+# position independent, with hidden symbols. libspdl_webp exports only SPDL's
+# symbols (see its CMakeLists.txt).
 set(BUILD_SHARED_LIBS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_C_VISIBILITY_PRESET hidden)
@@ -43,7 +44,7 @@ if(NOT libwebp_POPULATED)
   add_subdirectory("${libwebp_SOURCE_DIR}" "${libwebp_BINARY_DIR}" EXCLUDE_FROM_ALL)
 endif()
 
-target_link_libraries(spdl_libwebp INTERFACE webpdecoder)
+target_link_libraries(spdl_libwebp INTERFACE webp)
 target_include_directories(spdl_libwebp INTERFACE "${libwebp_SOURCE_DIR}/src")
 
 # The license of libwebp ships with the binaries that contain it.
