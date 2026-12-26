@@ -7,6 +7,7 @@
  */
 
 #include "libspdl/cuda/nvdec/detail/lane.h"
+#include "libspdl/core/detail/env.h"
 #include "libspdl/core/detail/format.h"
 
 #include <libspdl/core/rational_utils.h>
@@ -26,6 +27,38 @@
 #include <limits>
 
 namespace spdl::cuda::detail {
+namespace {
+
+// The stream of a lane, with the highest priority of the device, unless
+// `SPDL_NVDEC_HIGH_PRIORITY_STREAM=0`.
+//
+// The work of a lane on the GPU (the post-processing of `cuvidMapVideoFrame`,
+// the copies and the color conversion) is small, and the lane waits for it
+// before it reuses a decode surface. When other work fills the GPU, for example
+// a training step, this small work waits until running kernels of the other
+// work complete. On a stream with a higher priority, it starts as soon as
+// blocks of the running kernels complete.
+CUstream create_lane_stream() {
+  static const bool high_priority =
+      !core::detail::is_turned_off_by_env("SPDL_NVDEC_HIGH_PRIORITY_STREAM");
+  CUstream stream = nullptr;
+  if (!high_priority) {
+    CHECK_CU(
+        cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING),
+        "Failed to create a CUDA stream.");
+    return stream;
+  }
+  int least = 0, greatest = 0;
+  CHECK_CU(
+      cuCtxGetStreamPriorityRange(&least, &greatest),
+      "Failed to get the range of stream priorities.");
+  CHECK_CU(
+      cuStreamCreateWithPriority(&stream, CU_STREAM_NON_BLOCKING, greatest),
+      "Failed to create a CUDA stream.");
+  return stream;
+}
+
+} // namespace
 
 int64_t steady_now_ns() {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -189,9 +222,7 @@ void Lane::wait_started() {
 void Lane::run() {
   try {
     CHECK_CU(cuCtxSetCurrent(device_.context()), "Failed to set the context.");
-    CHECK_CU(
-        cuStreamCreate(&stream_, CU_STREAM_NON_BLOCKING),
-        "Failed to create a CUDA stream.");
+    stream_ = create_lane_stream();
   } catch (...) {
     started_.set_exception(std::current_exception());
     return;
