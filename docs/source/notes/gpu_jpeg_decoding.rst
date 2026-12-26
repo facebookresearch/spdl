@@ -163,6 +163,84 @@ This is a problem when the output memory comes from a caching allocator, because
 So before each batched decode, the host thread waits until the work that is already on the stream is complete.
 The thread sleeps while it waits; it does not use the CPU.
 
+.. _gpu-jpeg-decoding-priority-stream:
+
+The stream of the batched decode
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+During a batched decode with the hardware engines, nvJPEG uses the GPU's compute units a little for each image (for example, to convert the colors), and the host thread waits for this work.
+When other work fills the GPU, for example a training step, this small work waits until a running kernel of the other work completes. Then the batched decode stops for most of its time.
+
+SPDL runs the batched decode on its own stream, which has the highest priority of the GPU.
+This stream is ordered with the stream of the call by CUDA events, so the host does not wait more, and the output is ready for later work on the stream of the call.
+To decode on the stream of the call instead, set the environment variable ``SPDL_NVJPEG_HIGH_PRIORITY_STREAM=0`` before the first decode.
+SPDL reads the variable once for each process, at the first batched decode with the hardware engines. A change after that has no effect.
+The effect depends on the GPU and on the other work.
+We measured batches of 512 JPEG images of 320x144 with a matrix multiplication (8192x8192, bfloat16) running on another stream at the same time.
+The values are the time of one batch, in ms (lower is better), and the throughput of the matrix multiplication during the decoding.
+
+.. list-table::
+   :header-rows: 1
+
+   * - GPU
+     - GPU idle, ms
+     - With the matrix multiplication, ms (stream of the call)
+     - With the matrix multiplication, ms (high-priority stream)
+     - Matrix multiplication, TFLOPS (alone; during the decoding)
+   * - A100
+     - 15
+     - 210
+     - 27
+     - 240; 240
+   * - H100
+     - 11
+     - 134
+     - 134
+     - 582; 579
+
+On A100, the small work runs on the stream of the decode, so the high priority lets it start as soon as blocks of the other kernels complete.
+On H100, it does not help: the matrix multiplication runs a kernel that keeps all the compute units until it completes, and nvJPEG runs the small work of each image on its own internal streams, which the priority of SPDL's stream does not change.
+
+On H100-class GPUs, leave a few compute units free on the training side.
+PyTorch can make the matrix multiplication use fewer compute units with ``torch._C._set_sm_carveout_experimental(n)``, which is an experimental API.
+Then the small work of nvJPEG runs on the free units at once.
+With 2 free units, the batch took 38 ms instead of 133 ms, and the matrix multiplication did not lose throughput.
+More free units make the decoding faster, and the matrix multiplication slower.
+The values below are for the same batches and the same matrix multiplication on H100.
+
+.. list-table::
+   :header-rows: 1
+
+   * - Free compute units (``n``)
+     - Batch, ms (lower is better)
+     - Matrix multiplication, TFLOPS (higher is better)
+   * - 0
+     - 133
+     - 579
+   * - 2
+     - 38
+     - 587
+   * - 4
+     - 37
+     - 582
+   * - 8
+     - 37
+     - 561
+   * - 16
+     - 24
+     - 549
+   * - 32
+     - 13
+     - 503
+
+The decoded images are the same with all these values.
+With free compute units, the hardware backend is faster than the ``"gpu_hybrid"`` backend (38 to 39 ms for a batch with 2 to 16 free units).
+
+When the training side cannot leave compute units free, the ``"gpu_hybrid"`` backend can be faster on H100. It decodes with the compute units.
+Under the same load, it took 28 to 30 ms for a batch (15 ms with the GPU idle), and the matrix multiplication lost 17% of its throughput (482 against 582 TFLOPS).
+
+The other backends (``"gpu_hybrid"`` and ``"single"``) always use the stream of the call.
+
 The decode buffer
 ~~~~~~~~~~~~~~~~~
 
