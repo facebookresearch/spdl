@@ -61,7 +61,9 @@ jobs:
 
           # Build package
           uv build --no-python-downloads --all-packages --wheel
-          ./packaging/repair_wheels.sh manylinux_2_26_${{ inputs.arch }} ./dist ~/package
+          # glibc 2.27, as the Linux x86_64 wheels (libwebp's encoder needs
+          # `expf` and `logf` of glibc 2.27).
+          ./packaging/repair_wheels.sh manylinux_2_27_${{ inputs.arch }} ./dist ~/package
 
       - uses: actions/upload-artifact@v6
         name: Upload build artifact
