@@ -72,3 +72,12 @@ def encode_webp_batch(frames: Sequence[Annotated[NDArray[numpy.uint8], dict(orde
     """
     Encode images to WebP on ``num_threads`` threads (``0``: the number of CPUs). Returns a list of ``bytes``, or with ``packed``, one ``bytes`` object and the offsets of the images in it.
     """
+
+@overload
+def save_webp_batch(paths: Sequence[str], frames: Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)], *, config: WebPEncodeConfig, num_threads: int) -> None: ...
+
+@overload
+def save_webp_batch(paths: Sequence[str], frames: Sequence[Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)]], *, config: WebPEncodeConfig, num_threads: int) -> None:
+    """
+    Encode images to WebP and write each to its path, on ``num_threads`` threads (``0``: the number of CPUs).
+    """

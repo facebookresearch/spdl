@@ -75,4 +75,20 @@ std::pair<std::string, std::vector<int64_t>> encode_webp_packed(
     const WebPEncodeConfig& config,
     int num_threads);
 
+/// Encode images to WebP and write each to its file, with `num_threads`
+/// threads. The threads encode and write.
+///
+/// @param paths The output files, one for each image. Existing files are
+/// overwritten.
+/// @throws std::invalid_argument When the numbers of images and paths differ,
+/// or an image or the configuration is not valid.
+/// @throws std::runtime_error When an image cannot be encoded or written. The
+/// message names the path. The first error stops the work; files written
+/// before it stay.
+void save_webp_batch(
+    std::span<const WebpImage> images,
+    std::span<const std::string> paths,
+    const WebPEncodeConfig& config,
+    int num_threads);
+
 } // namespace spdl::webp

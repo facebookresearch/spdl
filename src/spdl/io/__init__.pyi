@@ -75,6 +75,7 @@ from spdl.io._fuse import fuse as fuse
 from spdl.io._image_encoding import (
     encode_image as encode_image,
     encode_images as encode_images,
+    save_images as save_images,
 )
 from spdl.io._nvdec_decoder import NvDecDecoder as NvDecDecoder
 from spdl.io._preprocessing import (
@@ -216,6 +217,7 @@ __all__ = [
     # From _image_encoding
     "encode_image",
     "encode_images",
+    "save_images",
     # From _preprocessing
     "FilterGraph",
     "get_abuffer_desc",

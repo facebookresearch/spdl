@@ -4,10 +4,11 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Encode images to bytes in memory."""
+"""Encode images to bytes in memory, and save them to files."""
 
-__all__ = ["encode_image", "encode_images"]
+__all__ = ["encode_image", "encode_images", "save_images"]
 
+import os
 from collections.abc import Sequence
 from types import ModuleType
 from typing import Literal, overload, TYPE_CHECKING
@@ -193,4 +194,92 @@ def encode_images(
         config=config,
         num_threads=num_threads or 0,
         packed=packed,
+    )
+
+
+def _is_webp_path(path: "str | os.PathLike[str]") -> bool:
+    return os.fspath(path).lower().endswith(".webp")
+
+
+def _save_webp(
+    path: "str | os.PathLike[str]",
+    data: object,
+    channels: int,
+    encode_config: "WebPEncodeConfig | None",
+) -> None:
+    """Encode one image to WebP and write it (`save_image` for `.webp`)."""
+    arr = _as_uint8(data, 3)
+    if arr.shape[2] != channels:
+        raise ValueError(
+            f"The shape must be (height, width, {channels}). Found: {arr.shape}"
+        )
+    encoded = encode_image(arr, "webp", encode_config=encode_config)
+    with open(path, "wb") as f:
+        f.write(encoded)
+
+
+def save_images(
+    paths: "Sequence[str | os.PathLike[str]]",
+    frames: "Array | Sequence[Array]",
+    *,
+    encode_config: "WebPEncodeConfig | None" = None,
+    num_threads: int | None = None,
+) -> None:
+    """Encode many images and write each to a file, on a thread pool.
+
+    The function releases the GIL once. Native threads encode the images and
+    write the files. The threads are created for the call.
+
+    The format is WebP: every path must end with ``.webp``.
+
+    Args:
+        paths: The output files, one for each image. Existing files are
+            overwritten.
+        frames: The images. See :py:func:`encode_images`.
+        encode_config: See :py:func:`encode_image`.
+        num_threads: The number of threads. The default is the number of
+            CPUs. It is capped by the number of images.
+
+    Raises:
+        ValueError: If a path does not end with ``.webp``, or the numbers of
+            paths and images differ.
+        RuntimeError: If an image cannot be encoded or written (the message
+            names the path), or if SPDL is built without libwebp. The first
+            error stops the work; the files that were written before it stay.
+
+    Example:
+
+        .. code-block:: python
+
+           frames = np.zeros((64, 144, 320, 3), dtype=np.uint8)
+           paths = [f"frames/{i:05d}.webp" for i in range(len(frames))]
+           spdl.io.save_images(paths, frames)
+
+    .. versionadded:: 0.10.0
+    """
+    paths = list(paths)
+    for path in paths:
+        if not _is_webp_path(path):
+            raise ValueError(
+                "`save_images` saves WebP images: every path must end with "
+                f'".webp". Found: "{os.fspath(path)}"'
+            )
+    if num_threads is not None and num_threads <= 0:
+        raise ValueError(f"`num_threads` must be positive. Found: {num_threads}")
+    config = _webp_config(encode_config)
+    if isinstance(frames, Sequence) and not hasattr(frames, "__array_interface__"):
+        images = [_as_uint8(f, 3) for f in frames]
+        num_images = len(images)
+    else:
+        images = _as_uint8(frames, 4)
+        num_images = images.shape[0]
+    if num_images != len(paths):
+        raise ValueError(
+            f"The numbers of paths ({len(paths)}) and images ({num_images}) differ."
+        )
+    _get_webp_ext().save_webp_batch(
+        [os.fsdecode(p) for p in paths],
+        images,
+        config=config,
+        num_threads=num_threads or 0,
     )

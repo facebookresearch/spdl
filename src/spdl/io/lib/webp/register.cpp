@@ -249,11 +249,52 @@ void register_encoding(nb::module_& m) {
       "``bytes`` object and the offsets of the images in it.");
 }
 
+void register_saving(nb::module_& m) {
+  auto save = [](const std::vector<std::string>& paths,
+                 std::vector<WebpImage> images,
+                 const WebPEncodeConfig& config,
+                 int num_threads) {
+    nb::gil_scoped_release _;
+    save_webp_batch(images, paths, config, num_threads);
+  };
+  m.def(
+      "save_webp_batch",
+      [save](
+          const std::vector<std::string>& paths,
+          const Images& frames,
+          const WebPEncodeConfig& config,
+          int num_threads) {
+        save(paths, to_images(frames, true), config, num_threads);
+      },
+      nb::arg("paths"),
+      nb::arg("frames").noconvert(),
+      nb::kw_only(),
+      nb::arg("config"),
+      nb::arg("num_threads"));
+  m.def(
+      "save_webp_batch",
+      [save](
+          const std::vector<std::string>& paths,
+          const std::vector<Images>& frames,
+          const WebPEncodeConfig& config,
+          int num_threads) {
+        save(paths, to_images(frames), config, num_threads);
+      },
+      nb::arg("paths"),
+      nb::arg("frames").noconvert(),
+      nb::kw_only(),
+      nb::arg("config"),
+      nb::arg("num_threads"),
+      "Encode images to WebP and write each to its path, on "
+      "``num_threads`` threads (``0``: the number of CPUs).");
+}
+
 void register_module(nb::module_& m) {
   import_core_types(m);
   register_decoding(m);
   register_config(m);
   register_encoding(m);
+  register_saving(m);
 }
 
 } // namespace

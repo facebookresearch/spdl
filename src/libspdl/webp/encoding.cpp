@@ -15,11 +15,15 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <exception>
+#include <filesystem>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -177,6 +181,25 @@ void parallel_for(size_t n, int num_threads, Fn&& fn) {
   }
 }
 
+void write_file(const std::string& path, const std::string& data) {
+  const std::filesystem::path p{std::u8string{
+      reinterpret_cast<const char8_t*>(path.data()), path.size()}};
+  errno = 0;
+  std::ofstream f{p, std::ios::binary | std::ios::trunc};
+  if (f) {
+    f.write(data.data(), static_cast<std::streamsize>(data.size()));
+    f.close();
+  }
+  if (!f) {
+    throw std::runtime_error(
+        core::detail::format(
+            "Failed to write the WebP image to {}: {}",
+            path,
+            errno ? std::generic_category().message(errno)
+                  : std::string{"I/O error"}));
+  }
+}
+
 } // namespace
 
 void validate(const WebPEncodeConfig& config) {
@@ -243,6 +266,45 @@ std::pair<std::string, std::vector<int64_t>> encode_webp_packed(
     data += e;
   }
   return {std::move(data), std::move(offsets)};
+}
+
+void save_webp_batch(
+    std::span<const WebpImage> images,
+    std::span<const std::string> paths,
+    const WebPEncodeConfig& config,
+    int num_threads) {
+  TRACE_EVENT("encoding", "save_webp_batch");
+  if (images.size() != paths.size()) {
+    throw std::invalid_argument(
+        core::detail::format(
+            "The numbers of images ({}) and paths ({}) differ.",
+            images.size(),
+            paths.size()));
+  }
+  validate(config);
+  for (size_t i = 0; i < images.size(); ++i) {
+    try {
+      check(images[i]);
+    } catch (const std::invalid_argument& e) {
+      throw std::invalid_argument(
+          core::detail::format("{} (the image for {})", e.what(), paths[i]));
+    }
+  }
+  const auto webp_config = make_config(config);
+  parallel_for(
+      images.size(),
+      get_num_threads(num_threads, images.size()),
+      [&](size_t i) {
+        std::string encoded;
+        try {
+          encoded = encode(images[i], webp_config);
+        } catch (const std::exception& e) {
+          throw std::runtime_error(
+              core::detail::format(
+                  "{} (the image for {})", e.what(), paths[i]));
+        }
+        write_file(paths[i], encoded);
+      });
 }
 
 } // namespace spdl::webp
