@@ -1,0 +1,78 @@
+/*
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ * All rights reserved.
+ *
+ * This source code is licensed under the BSD-style license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace spdl::webp {
+
+/// The configuration of WebP encoding. An unset value takes the default of
+/// the mode.
+struct WebPEncodeConfig {
+  /// Encode without loss (VP8L). Otherwise, the lossy format (VP8) is used.
+  bool lossless = true;
+  /// The quality of lossy encoding, from 0 to 100. The default is 90. It
+  /// must be unset for lossless encoding.
+  std::optional<float> quality;
+  /// How much CPU time the encoder spends to make the output smaller.
+  /// Lossless: 0 to 9 (libwebp's lossless presets; the default is 0).
+  /// Lossy: 0 to 6 (the method; the default is 4). 0 is the fastest.
+  std::optional<int> effort;
+};
+
+/// Check the values of `config`.
+/// @throws std::invalid_argument When a value is out of its range.
+void validate(const WebPEncodeConfig& config);
+
+/// An image to encode: interleaved 8-bit RGB (3 channels) or RGBA
+/// (4 channels), rows without padding.
+struct WebpImage {
+  const uint8_t* data = nullptr;
+  int height = 0;
+  int width = 0;
+  int channels = 3;
+};
+
+/// Encode one image to WebP.
+///
+/// The function keeps no state, so it can run in many threads at the same
+/// time.
+///
+/// @throws std::invalid_argument When the image or the configuration is not
+/// valid.
+/// @throws std::runtime_error When libwebp fails.
+std::string encode_webp(const WebpImage& image, const WebPEncodeConfig& config);
+
+/// Encode images to WebP, with `num_threads` threads.
+///
+/// @param num_threads The number of threads. `0` uses the number of CPUs.
+/// The number is capped by the number of images.
+/// @return The encoded images, in the order of `images`.
+std::vector<std::string> encode_webp_batch(
+    std::span<const WebpImage> images,
+    const WebPEncodeConfig& config,
+    int num_threads);
+
+/// Encode images to WebP, with `num_threads` threads, into one byte string.
+///
+/// @return The encoded images, one after another, and the offsets: image `i`
+/// is `data[offsets[i], offsets[i + 1])`. `offsets` has `images.size() + 1`
+/// values.
+std::pair<std::string, std::vector<int64_t>> encode_webp_packed(
+    std::span<const WebpImage> images,
+    const WebPEncodeConfig& config,
+    int num_threads);
+
+} // namespace spdl::webp

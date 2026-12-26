@@ -8,9 +8,9 @@ message(STATUS "########################################")
 message(STATUS "# Configuring libspdl (webp)")
 message(STATUS "########################################")
 
-# libspdl_webp: WebP decoding with libwebp. It is a separate library, so that
-# libwebp is loaded only when a WebP image is decoded. It does not depend on
-# FFmpeg, so it is built once.
+# libspdl_webp: WebP decoding and encoding with libwebp. It is a separate
+# library, so that libwebp is loaded only when a WebP image is decoded or
+# encoded. It does not depend on FFmpeg, so it is built once.
 if (SPDL_BUILD_PYTHON_BINDING)
   if (APPLE)
     set(CMAKE_INSTALL_RPATH "@loader_path")
@@ -26,7 +26,7 @@ endif()
 
 set(name spdl_webp)
 message(STATUS "Building ${name}")
-add_library("${name}" SHARED decoding.cpp)
+add_library("${name}" SHARED decoding.cpp encoding.cpp)
 target_link_libraries("${name}" PUBLIC spdl_core PRIVATE "${deps}")
 target_compile_options("${name}" PRIVATE "${SPDL_CXX_CPU_COMPILE_FLAGS}")
 
