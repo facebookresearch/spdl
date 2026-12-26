@@ -23,6 +23,7 @@
 PERFETTO_DEFINE_CATEGORIES(
     perfetto::Category("demuxing").SetDescription("Demuxing events"),
     perfetto::Category("decoding").SetDescription("Decoding events"),
+    perfetto::Category("encoding").SetDescription("Encoding events"),
     perfetto::Category("nvdec").SetDescription("Decoding events using NVDEC"),
     perfetto::Category("other").SetDescription(
         "Other events used for testing"));

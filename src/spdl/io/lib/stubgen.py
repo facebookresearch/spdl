@@ -217,6 +217,13 @@ def run(output_dir: Path) -> None:
         (_archive, "_archive"),
         (_wav, "_wav"),
     ]
+    # The WebP extension is built with libwebp only (`SPDL_USE_WEBP`).
+    try:
+        modules.append(
+            (importlib.import_module("spdl.io.lib._spdl_webp"), "_spdl_webp")
+        )
+    except ImportError as e:
+        print(f"Skipping _spdl_webp: {e}")
 
     patterns = _deprecated_patterns()
     for module, output_name in modules:
