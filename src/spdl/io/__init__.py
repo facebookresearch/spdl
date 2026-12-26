@@ -24,6 +24,7 @@ from . import (
     _cuda_jpeg_decoders,
     _cuda_video_decoders,
     _fuse,
+    _image_encoding,
     _nvdec_decoder,
     _preprocessing,
     _rocm,
@@ -36,6 +37,7 @@ from . import (
 _mods = [
     # High-level APIs first
     _composite,
+    _image_encoding,
     _sampling,
     _wav,
     _tar,
@@ -95,6 +97,10 @@ _LIBSPDL_ROCM_ITEMS = [
     "RocDecUnsupportedStreamError",
 ]
 
+_LIBSPDL_WEBP_ITEMS = [
+    "WebPEncodeConfig",
+]
+
 
 __all__: list[str] = (
     [item for m in _mods for item in m.__all__ if not item.startswith("_")]
@@ -102,6 +108,7 @@ __all__: list[str] = (
     + _LIBSPDL_WAV_ITEMS
     + _LIBSPDL_CUDA_ITEMS
     + _LIBSPDL_ROCM_ITEMS
+    + _LIBSPDL_WEBP_ITEMS
 )
 
 
@@ -211,6 +218,21 @@ def __getattr__(name: str) -> object:
 
         finally:
             lib._LG.disabled = disabled
+
+    # Lazy loading of C++ extension classes from _spdl_webp
+    if name in _LIBSPDL_WEBP_ITEMS:
+        try:
+            from ._image_encoding import _get_webp_ext
+
+            return getattr(_get_webp_ext(), name)
+        except RuntimeError as e:
+            error = str(e)
+
+            class _placeholder_webp:
+                def __init__(self, *_args: object, **_kwargs: object) -> None:
+                    raise RuntimeError(error)
+
+            return _placeholder_webp
 
     for mod in _mods:
         if name in mod.__all__:

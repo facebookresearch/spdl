@@ -10,6 +10,7 @@ __all__ = [
     "decode_config",
     "video_encode_config",
     "audio_encode_config",
+    "webp_encode_config",
     "cuda_config",
     "cpu_storage",
 ]
@@ -27,6 +28,10 @@ if TYPE_CHECKING:
     VideoEncodeConfig = _libspdl.VideoEncodeConfig
 
     CUDAConfig = _libspdl_cuda.CUDAConfig
+
+    from .lib._spdl_webp import (  # pyrefly: ignore [missing-import]
+        WebPEncodeConfig,
+    )
 
 
 def demux_config(
@@ -260,6 +265,58 @@ def video_encode_config(
         colorspace=colorspace,
         color_primaries=color_primaries,
         color_trc=color_trc,
+    )
+
+
+def webp_encode_config(
+    *,
+    lossless: bool = True,
+    quality: float | None = None,
+    effort: int | None = None,
+) -> "WebPEncodeConfig":
+    """Customize WebP encoding.
+
+    The configuration is for :py:func:`encode_image`, :py:func:`encode_images`,
+    :py:func:`save_image` (with a path that ends with ``.webp``) and
+    :py:func:`save_images`. Without it, they encode without loss, as fast as
+    possible.
+
+    Args:
+        lossless: Encode without loss. If ``False``, the lossy format is used.
+
+        quality: The quality of lossy encoding, from 0 to 100. The default is
+            90. For lossless encoding, it must be ``None``.
+
+        effort: How much CPU time the encoder spends to make the output
+            smaller. For lossless encoding, from 0 to 9 (the default is 0,
+            the fastest). For lossy encoding, from 0 to 6 (the default is 4).
+
+            For smaller lossless output, use 2: on rendered frames, the
+            output is within about 4% of the output of 6, at about twice the
+            speed of 6. The output of 0 is about 20% larger than that of 6,
+            and it is encoded about 4 times as fast.
+
+    Returns:
+        The configuration.
+
+    Raises:
+        ValueError: If a value is out of its range, or ``quality`` is given
+            for lossless encoding.
+        RuntimeError: If SPDL is built without libwebp.
+
+    Example:
+
+        .. code-block:: python
+
+           config = spdl.io.webp_encode_config(effort=2)
+           data = spdl.io.encode_image(frame, "webp", encode_config=config)
+
+    .. versionadded:: 0.10.0
+    """
+    from ._image_encoding import _get_webp_ext
+
+    return _get_webp_ext().WebPEncodeConfig(
+        lossless=lossless, quality=quality, effort=effort
     )
 
 
