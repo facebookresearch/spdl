@@ -21,6 +21,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -197,6 +198,14 @@ TEST_F(CodecContextReleaseTest, StopsItsThreadsWhenTurnedOff) {
 
   set_background_release(false);
 
+  // `set_background_release(false)` joins the threads, but the kernel removes
+  // a thread from /proc/self/task a little after the join returns.
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (count_release_threads() > 0 &&
+         std::chrono::steady_clock::now() < deadline) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
   EXPECT_EQ(count_release_threads(), 0);
 }
 
