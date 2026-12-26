@@ -421,7 +421,68 @@ What this means in practice (measured on one GPU with 7 decode engines, comparin
 - **Teardown off the hot path.** Evicting a decoder costs 22–36 ms on the thread that does it, and destroying the last decoder of the process up to 0.25 s. With :py:class:`~spdl.io.NvDecDecoder` that is a decoding thread; with :py:class:`~spdl.io.CudaVideoDecoders` it is a background thread. Either way the other sessions slow down during the call, so the larger gain is the shared pool creating and destroying fewer decoders.
 - **Same memory with as many clips in flight as lanes.** With one submitting thread per lane, the peak GPU memory matched the same number of :py:class:`~spdl.io.NvDecDecoder` threads (on the mixed clips, 7.4 against 7.2 GB with 14 decoder threads and 10.4 against 11.6 GB with 28; on Kinetics, 6.0 against 5.7 GB with 14), at the same throughput. The shared pool holds fewer decoders when clips vary (3.9 against 5.5 GB of decoders with 28) and slightly more when they are uniform (1.4 against 0.8 GB, because new decoders get the 720p bucket and 20 surfaces). Queued clips hold their outputs, so more clips in flight than lanes add memory: feeding each lane from two threads raised the peak by up to 4 GB (mixed clips) and 6 GB (Kinetics) with 28 lanes, without adding throughput.
 
+.. _gpu-video-decoding-training:
 
+Decoding during training (NVIDIA)
+---------------------------------
+
+When the videos are decoded on the GPU that also trains the model, the decoding takes some of the GPU from the training.
+We measured how much with :py:class:`~spdl.io.CudaVideoDecoders`, on H100 and GB300.
+A training workload ran on its own CUDA stream in one thread, and 8 threads of the same process decoded 16 clips (1080p, 30 frames/s, H.264) to RGB, with a crop of 8 pixels on each side and a scale to 640x360.
+The training workloads were:
+
+- **bf16 GEMM**: matrix multiplications of 8192x8192 matrices in bfloat16.
+- **fp8 GEMM**: the same in float8 (``torch._scaled_mm``).
+- **Transformer layer**: the forward and backward pass of PyTorch's ``TransformerEncoderLayer`` (1024 features, 16 heads, 4096 hidden features, batches of 32 sequences of 512 tokens), in bfloat16.
+
+"Max" means that the threads decode as fast as they can. This is the worst case for the training.
+"1,000 frames/s" means that the threads decode at that fixed rate. The decoders kept this rate in all the measurements.
+Each value is the median of 3 runs of 30 seconds.
+Without decoding, the training throughput changed between runs by up to 1.2% for the bf16 GEMM on H100, and by up to 0.7% for the others, so smaller differences are not significant.
+
+.. list-table:: Training throughput while decoding video
+   :header-rows: 1
+
+   * - GPU
+     - Training
+     - Change of the training throughput, max (%, higher is better)
+     - Change of the training throughput, 1,000 frames/s (%, higher is better)
+     - Decoding rate, max (frames/s, higher is better)
+   * - H100
+     - bf16 GEMM
+     - -2.4
+     - -1.4
+     - 3,160
+   * - H100
+     - fp8 GEMM
+     - -2.9
+     - -0.8
+     - 2,671
+   * - H100
+     - Transformer layer
+     - -3.3
+     - -0.8
+     - 3,917
+   * - GB300
+     - bf16 GEMM
+     - -3.9
+     - -0.2
+     - 9,778
+   * - GB300
+     - fp8 GEMM
+     - -4.7
+     - -0.2
+     - 10,031
+   * - GB300
+     - Transformer layer
+     - -5.1
+     - -0.3
+     - 13,386
+
+At 1,000 frames/s, the decoding took 0.2% to 1.4% of the training throughput.
+At the maximum rate, it took 2.4% to 5.1%.
+So if the decoding is faster than the training needs, limit the rate, for example with the number of clips in flight.
+On H100, the decoding is slower while a GEMM runs (for example, 3,160 frames/s with the bf16 GEMM).
 
 Measured behavior (summary)
 ---------------------------

@@ -276,6 +276,139 @@ They use an object that SPDL shares for each GPU.
 SPDL creates this object at the first call, and does not free it before the process exits, because the CUDA runtime can be unloaded before.
 So these functions also do no setup in new threads.
 
+.. _gpu-jpeg-decoding-training:
+
+Decoding during training
+------------------------
+
+When the images are decoded on the GPU that also trains the model, the decoding takes some of the GPU from the training.
+We measured how much, on H100 and GB300.
+A training workload ran on its own CUDA stream in one thread, and the decoders ran in other threads of the same process.
+The training workloads were:
+
+- **bf16 GEMM**: matrix multiplications of 8192x8192 matrices in bfloat16.
+- **fp8 GEMM**: the same in float8 (``torch._scaled_mm``).
+- **Transformer layer**: the forward and backward pass of PyTorch's ``TransformerEncoderLayer`` (1024 features, 16 heads, 4096 hidden features, batches of 32 sequences of 512 tokens), in bfloat16.
+
+The images were JPEG images of 320x144 (quality 95, 4:4:4), decoded in batches of 512 by 2 threads.
+"Max" means that the threads decode as fast as they can. This is the worst case for the training.
+"2,000 images/s" means that the threads decode at that fixed rate, which is enough for many training jobs. The decoders kept this rate in all the measurements.
+"2 SMs reserved" means that the training leaves 2 of the GPU's compute units (SMs) for other work, with ``torch._C._set_sm_carveout_experimental(2)``, an experimental PyTorch API.
+
+The table shows the change of the training throughput, in % of the throughput without decoding (higher is better). Each value is the median of 3 runs of 30 seconds.
+Without decoding, the training throughput changed between runs by up to 1.2% for the bf16 GEMM on H100, and by up to 0.7% for the others, so smaller differences are not significant.
+A dash marks a value that we do not report, because it did not agree with the other measurements.
+
+.. list-table:: Change of the training throughput while decoding JPEG images (%, higher is better)
+   :header-rows: 1
+
+   * - GPU
+     - Training
+     - No decoding, 2 SMs reserved
+     - Hardware, max
+     - Hardware, 2,000 images/s
+     - Hardware, max, 2 SMs reserved
+     - ``"gpu_hybrid"``, max
+     - ``"gpu_hybrid"``, 2,000 images/s
+   * - H100
+     - bf16 GEMM
+     - -0.9
+     - -0.8
+     - -0.7
+     - -0.9
+     - -26.7
+     - -2.3
+   * - H100
+     - fp8 GEMM
+     - +0.5
+     - +0.5
+     - +0.3
+     - +0.9
+     - -1.8
+     - -
+   * - H100
+     - Transformer layer
+     - -0.6
+     - -5.7
+     - -0.8
+     - -4.8
+     - -37.3
+     - -2.9
+   * - GB300
+     - bf16 GEMM
+     - -0.4
+     - -1.0
+     - -0.3
+     - -1.1
+     - -19.5
+     - -1.7
+   * - GB300
+     - fp8 GEMM
+     - 0.0
+     - -1.6
+     - -0.2
+     - -1.3
+     - -18.5
+     - -1.5
+   * - GB300
+     - Transformer layer
+     - -0.3
+     - -10.3
+     - -0.6
+     - -10.3
+     - -51.5
+     - -2.9
+
+The decoding rate at "max", in images per second (higher is better), in the same runs:
+
+.. list-table:: Decoding rate while training (images/s, higher is better)
+   :header-rows: 1
+
+   * - GPU
+     - Training
+     - Hardware
+     - Hardware, 2 SMs reserved
+     - ``"gpu_hybrid"``
+   * - H100
+     - bf16 GEMM
+     - 3,743
+     - 13,962
+     - 27,949
+   * - H100
+     - fp8 GEMM
+     - 2,415
+     - 7,083
+     - 21,297
+   * - H100
+     - Transformer layer
+     - 12,816
+     - 14,347
+     - 28,107
+   * - GB300
+     - bf16 GEMM
+     - 11,948
+     - 11,957
+     - 31,830
+   * - GB300
+     - fp8 GEMM
+     - 21,031
+     - 21,019
+     - 29,791
+   * - GB300
+     - Transformer layer
+     - 44,178
+     - 44,104
+     - 44,169
+
+What these numbers show:
+
+- Use the hardware backend during training. At 2,000 images/s, it took at most 0.8% of the training throughput. The ``"gpu_hybrid"`` backend took 1.5% to 2.9% at the same rate, and up to 52% at its maximum rate, because it decodes with the compute units.
+- On H100, the hardware decoding is slow while a GEMM runs (3,743 images/s with the bf16 GEMM).
+  Each image needs a little work on the compute units, and the GEMM kernels keep all of them until they complete.
+  Reserve 2 SMs on the training side: then the hardware decoding was 3.7 times faster with the bf16 GEMM (13,962 images/s) and 2.9 times faster with the fp8 GEMM (7,083 images/s), and the training throughput changed by about the same amount as with the reservation alone (-0.9% and +0.9%), which is within the noise.
+- On GB300, the hardware decoding is not slowed down this way, and reserving SMs does not change it.
+- Decoding at the maximum rate costs more training throughput than decoding at the rate that the training needs. If the decoding is faster than the training needs, limit the rate, for example with the number of decoding threads or of batches in flight.
+
 .. _gpu-jpeg-decoding-results:
 
 Results of our benchmarks
