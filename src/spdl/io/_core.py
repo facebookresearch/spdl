@@ -1094,6 +1094,16 @@ def decode_image_nvjpeg(
        without resizing (was an error).
 
     .. versionchanged:: 0.10.0
+       With the hardware engines, the batched decode runs on a stream with
+       the highest priority of the GPU, ordered with the stream of the call.
+       On some GPUs (for example, A100), this keeps the decoding fast while
+       other work fills the GPU. To decode on the stream of the call
+       instead, set the environment variable
+       ``SPDL_NVJPEG_HIGH_PRIORITY_STREAM=0`` before the first decode. It is
+       read once for each process, at the first batched decode with the
+       hardware engines. See :ref:`gpu-jpeg-decoding-priority-stream`.
+
+    .. versionchanged:: 0.10.0
        The images are resized with a CUDA kernel of SPDL (was NPP's Lanczos
        interpolation). An axis that becomes smaller uses area interpolation,
        and an axis that becomes larger uses linear interpolation. The pixel

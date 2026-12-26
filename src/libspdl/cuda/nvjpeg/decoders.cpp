@@ -13,6 +13,7 @@
 #include "libspdl/core/detail/format.h"
 #include "libspdl/cuda/detail/utils.h"
 
+#include "libspdl/core/detail/env.h"
 #include "libspdl/core/detail/logging.h"
 #include "libspdl/core/detail/tracing.h"
 #include "libspdl/cuda/detail/resize.h"
@@ -224,6 +225,81 @@ class UseEvent {
   cudaEvent_t event_ = nullptr;
   bool pending_ = false;
 };
+
+// A stream with the highest priority of the device, for the batched decoding
+// with the hardware engines.
+//
+// During a batched decode, nvJPEG launches a small kernel for a few images at a
+// time, and the host waits for each of them. When other work fills the GPU
+// (for example, a training step), each small kernel waits until a running
+// kernel completes, so the batched decode stops for most of its time. On a
+// stream with a higher priority, the small kernels start when blocks of the
+// running kernels complete. (This helps where nvJPEG runs the small kernels
+// on this stream, as on A100. On H100, nvJPEG uses its own streams.)
+//
+// The work is ordered with the caller's stream by events, so the host does not
+// wait more.
+class PriorityStream {
+ public:
+  PriorityStream() {
+    int lowest = 0, highest = 0;
+    CHECK_CUDA(
+        cudaDeviceGetStreamPriorityRange(&lowest, &highest),
+        "Failed to get the range of stream priorities.");
+    CHECK_CUDA(
+        cudaStreamCreateWithPriority(&stream_, cudaStreamNonBlocking, highest),
+        "Failed to create a CUDA stream.");
+    CHECK_CUDA(
+        cudaEventCreateWithFlags(&before_, cudaEventDisableTiming),
+        "Failed to create a CUDA event.");
+    CHECK_CUDA(
+        cudaEventCreateWithFlags(&after_, cudaEventDisableTiming),
+        "Failed to create a CUDA event.");
+  }
+  ~PriorityStream() {
+    // At process exit, the CUDA runtime can be unloaded already. The errors
+    // are ignored.
+    cudaEventDestroy(after_);
+    cudaEventDestroy(before_);
+    cudaStreamDestroy(stream_);
+  }
+  PriorityStream(const PriorityStream&) = delete;
+  PriorityStream& operator=(const PriorityStream&) = delete;
+  PriorityStream(PriorityStream&&) = delete;
+  PriorityStream& operator=(PriorityStream&&) = delete;
+
+  // Order this stream after the work queued on `stream`, and return it.
+  cudaStream_t begin(cudaStream_t stream) {
+    CHECK_CUDA(
+        cudaEventRecord(before_, stream), "Failed to record a CUDA event.");
+    CHECK_CUDA(
+        cudaStreamWaitEvent(stream_, before_, 0),
+        "Failed to wait for a CUDA event.");
+    return stream_;
+  }
+
+  // Order the work that is queued on `stream` later after this stream.
+  void end(cudaStream_t stream) {
+    CHECK_CUDA(
+        cudaEventRecord(after_, stream_), "Failed to record a CUDA event.");
+    CHECK_CUDA(
+        cudaStreamWaitEvent(stream, after_, 0),
+        "Failed to wait for a CUDA event.");
+  }
+
+ private:
+  cudaStream_t stream_ = nullptr;
+  cudaEvent_t before_ = nullptr;
+  cudaEvent_t after_ = nullptr;
+};
+
+// The batched decoding with the hardware engines runs on a stream with the
+// highest priority, unless `SPDL_NVJPEG_HIGH_PRIORITY_STREAM=0`.
+bool use_priority_stream(nvjpegBackend_t backend) {
+  static const bool enabled =
+      !core::detail::is_turned_off_by_env("SPDL_NVJPEG_HIGH_PRIORITY_STREAM");
+  return enabled && backend == NVJPEG_BACKEND_HARDWARE;
+}
 
 std::tuple<size_t, bool> get_shape(nvjpegOutputFormat_t out_fmt) {
   switch (out_fmt) {
@@ -512,25 +588,49 @@ class DecoderState {
       stream_event_.record(stream);
       stream_event_.wait();
     }
-    for (size_t start = 0; start < supported.size(); start += max_batch) {
-      // A batched call writes the nvJPEG state, so the previous batched call
-      // (maybe on another stream) must be complete.
-      batched_done_.wait();
-      const auto end = (std::min)(start + max_batch, supported.size());
-      std::vector<const unsigned char*> data;
-      std::vector<size_t> lengths;
-      std::vector<nvjpegImage_t> destinations;
-      for (size_t k = start; k < end; ++k) {
-        data.push_back(as_bytes(dataset[supported[k]]));
-        lengths.push_back(dataset[supported[k]].size());
-        destinations.push_back(images[supported[k]]);
+    {
+      const bool priority =
+          !supported.empty() && use_priority_stream(batched()->backend());
+      if (priority && !priority_stream_) {
+        priority_stream_ = std::make_unique<PriorityStream>();
       }
-      batched()->decode(data, lengths, destinations, fmt, stream);
-      // The next batched call with this state waits for this event. With
-      // `sync`, the caller synchronizes the stream before it returns the state,
-      // so the last batched call of the call records none.
-      if (!sync || end < supported.size()) {
-        batched_done_.record(stream);
+      const auto decode_stream =
+          priority ? priority_stream_->begin(stream) : stream;
+      // Also when a batched decode fails, so that the caller's stream (which
+      // the caller synchronizes on an error) is ordered after the work.
+      struct JoinGuard {
+        PriorityStream* priority;
+        cudaStream_t stream;
+        ~JoinGuard() {
+          if (priority) {
+            try {
+              priority->end(stream);
+            } catch (...) {
+              SPDL_LOG(ERROR) << "Failed to order the NVJPEG decoding stream.";
+            }
+          }
+        }
+      } join_guard{priority ? priority_stream_.get() : nullptr, stream};
+      for (size_t start = 0; start < supported.size(); start += max_batch) {
+        // A batched call writes the nvJPEG state, so the previous batched call
+        // (maybe on another stream) must be complete.
+        batched_done_.wait();
+        const auto end = (std::min)(start + max_batch, supported.size());
+        std::vector<const unsigned char*> data;
+        std::vector<size_t> lengths;
+        std::vector<nvjpegImage_t> destinations;
+        for (size_t k = start; k < end; ++k) {
+          data.push_back(as_bytes(dataset[supported[k]]));
+          lengths.push_back(dataset[supported[k]].size());
+          destinations.push_back(images[supported[k]]);
+        }
+        batched()->decode(data, lengths, destinations, fmt, decode_stream);
+        // The next batched call with this state waits for this event. With
+        // `sync`, the caller synchronizes the stream before it returns the
+        // state, so the last batched call of the call records none.
+        if (!sync || end < supported.size()) {
+          batched_done_.record(decode_stream);
+        }
       }
     }
     for (size_t i = 0; i < dataset.size(); ++i) {
@@ -565,6 +665,8 @@ class DecoderState {
   UseEvent stream_event_;
   UseEvent batched_done_;
   UseEvent done_;
+  // Created at the first batched decode with the hardware engines.
+  std::unique_ptr<PriorityStream> priority_stream_;
 };
 
 // The resize kernel of a call is queued on the stream of the call, after the

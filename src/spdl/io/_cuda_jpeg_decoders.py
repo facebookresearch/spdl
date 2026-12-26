@@ -289,6 +289,15 @@ def cuda_jpeg_decoders(
 
        :doc:`/notes/gpu_jpeg_decoding`: the design of the decoders.
 
+    With the hardware engines, the batched decode runs on a stream with the
+    highest priority of the GPU, ordered with the stream of the call. On some
+    GPUs (for example, A100), this keeps the decoding fast while other work
+    fills the GPU. To decode on the stream of the call instead, set the
+    environment variable ``SPDL_NVJPEG_HIGH_PRIORITY_STREAM=0`` before the
+    first decode. It is read once for each process, at the first batched
+    decode with the hardware engines. See
+    :ref:`gpu-jpeg-decoding-priority-stream`.
+
     .. versionadded:: 0.10.0
     """
     log_api_usage_once("spdl.io.cuda_jpeg_decoders")
