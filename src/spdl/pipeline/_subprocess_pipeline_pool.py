@@ -44,6 +44,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import multiprocessing.connection
 import os
 import queue as _queue
 import struct
@@ -147,6 +148,16 @@ _DISCARD_STALL_TIMEOUT: float = 1.0
 # The frame header ``multiprocessing.connection.Connection`` writes before each message: a
 # signed size, or -1 followed by an unsigned 64-bit size for a message over 2 GiB.
 _FRAME_SIZE = struct.Struct("!i")
+# Whether a queue whose pipe this process can read as raw bytes (POSIX) is read that way.
+# Otherwise (Windows), or when this is ``False``, whole messages are read through the
+# connection of the queue.
+_RAW_PIPE_DISCARD: bool = True
+# The connections of a ``multiprocessing.Queue``: ``PipeConnection`` exists only on Windows.
+_CONNECTION_TYPES: tuple[type, ...] = tuple(
+    t
+    for t in (Connection, getattr(multiprocessing.connection, "PipeConnection", None))
+    if isinstance(t, type)
+)
 _LONG_FRAME_SIZE = struct.Struct("!Q")
 
 # Keep queue-feeder diagnostics bounded: exception text is user-controlled and
@@ -961,7 +972,11 @@ class _QueueDiscard:
     blocked putting onto the full queue goes on.
     """
 
-    def __init__(self, q: Any, reader: Connection) -> None:
+    # How long the owner waits for the thread that reads the queue to end, once it has
+    # asked it to stop. ``None``: until it ends, which a raw read always does.
+    join_timeout: float | None = None
+
+    def __init__(self, q: Any, reader: Any) -> None:
         self._q = q
         self._reader = reader
         self._header = bytearray()
@@ -971,11 +986,13 @@ class _QueueDiscard:
     def of(cls, q: Any) -> _QueueDiscard | None:
         """Return a discard for ``q``, or ``None`` when ``q`` is not a pipe-based queue."""
         reader = getattr(q, "_reader", None)
-        if not isinstance(reader, Connection) or not all(
+        if not isinstance(reader, _CONNECTION_TYPES) or not all(
             hasattr(q, name) for name in ("_rlock", "_sem")
         ):
             return None
-        return cls(q, reader)
+        if _RAW_PIPE_DISCARD and isinstance(reader, Connection):
+            return _QueueDiscard(q, reader)
+        return _MessageDiscard(q, reader)
 
     @property
     def at_message_boundary(self) -> bool:
@@ -1054,6 +1071,51 @@ class _QueueDiscard:
                 pass
 
 
+class _MessageDiscard(_QueueDiscard):
+    """Reads and drops whole messages of a ``multiprocessing.Queue`` through its connection.
+
+    For a queue whose pipe this process cannot read as raw bytes: on Windows, the pipe is a
+    named pipe in message mode. ``recv_bytes`` returns the bytes of one message, so the
+    owner does not unpickle worker results here either, and the reads always stop between
+    messages. A read waits until its message is complete, so a writer that was terminated
+    partway through a message can block it. The owner then stops waiting for the reading
+    thread after ``join_timeout``.
+    """
+
+    join_timeout: float | None = _DISCARD_STALL_TIMEOUT + 2 * _DISCARD_POLL_INTERVAL
+
+    @property
+    def at_message_boundary(self) -> bool:
+        return True
+
+    def run(
+        self, should_stop: Callable[[], bool], lock_timeout: float, until_idle: bool
+    ) -> bool:
+        """Drop messages until ``should_stop()``, or with ``until_idle`` until none arrive.
+
+        Returns whether reading ended normally, and ``False`` at once if the read lock
+        stays held for ``lock_timeout``.
+        """
+        if not self._q._rlock.acquire(timeout=lock_timeout):
+            return False
+        try:
+            while not should_stop():
+                if not self._reader.poll(_DISCARD_POLL_INTERVAL):
+                    if until_idle:
+                        break
+                    continue
+                self._reader.recv_bytes()
+                try:
+                    self._q._sem.release()
+                except ValueError:
+                    pass
+        except (EOFError, OSError, ValueError):
+            return False
+        finally:
+            self._q._rlock.release()
+        return True
+
+
 @contextlib.contextmanager
 def _discarding(q: Any) -> Iterator[None]:
     """Drop every message written to ``q`` while the ``with`` block runs."""
@@ -1082,7 +1144,13 @@ def _discarding(q: Any) -> Iterator[None]:
         yield
     finally:
         stop.set()
-        thread.join()
+        thread.join(discard.join_timeout)
+        if thread.is_alive():
+            # A daemon thread, which does not keep the process from exiting.
+            _LG.warning(
+                "A read of the output queue of an execution region did not end: a "
+                "worker was probably terminated while it wrote a result."
+            )
 
 
 class _ProcessWorker(_Worker):

@@ -1290,10 +1290,6 @@ class QueueDiscardTest(unittest.TestCase):
             writer.close()
         self.assertEqual(q._sem.release.call_count, 1)
 
-    @unittest.skipIf(
-        sys.platform == "win32",
-        "Discarding shutdown queue messages needs POSIX pipe queues",
-    )
     def test_shutdown_marker_reaches_a_full_input_queue(self) -> None:
         """Catches a shutdown marker dropped because the worker's input queue is full,
         which leaves the worker to be terminated after its join instead of exiting."""

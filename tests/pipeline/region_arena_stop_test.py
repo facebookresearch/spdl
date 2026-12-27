@@ -6,7 +6,6 @@
 
 import contextlib
 import gc
-import sys
 import time
 import unittest
 from typing import Any
@@ -66,12 +65,6 @@ class RegionArenaStopTest(unittest.TestCase):
         each arena, so every worker waits for space. The stop must wake them, so that
         they exit with code 0 without an error log.
         """
-        if kind == "ring" and sys.platform == "win32":
-            # A ring frees its space when the main process reads a unit, so the output
-            # queue of the region fills first, and the workers wait on that queue, not
-            # on the ring. Only on POSIX does a stop drain that queue (it needs pipe
-            # queues), so that the workers go on until the ring is full.
-            self.skipTest("Draining the region output queue at a stop needs POSIX")
         arenas = _arenas(kind)
         try:
             pipeline = _build(arenas, 10_000)
