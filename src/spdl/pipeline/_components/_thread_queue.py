@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import queue
+import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -20,6 +21,9 @@ from spdl.pipeline._common._misc import create_task
 from ._common import _periodic_dispatch, _ShieldedHook, StageInfo
 from ._queue import AsyncQueue, QueuePerfStats, StatsQueue
 from ._thread_stats import _ThreadQueueWithStats
+
+# How often a waiting ``put`` checks whether its caller was cancelled. [second]
+_PUT_POLL_INTERVAL = 0.1
 
 __all__ = [
     "ThreadOutputQueue",
@@ -178,7 +182,24 @@ class ThreadOutputQueue(AsyncQueue):
             except queue.Full:
                 pass
         loop = asyncio.get_running_loop()
-        await loop.run_in_executor(None, self._queue.put, item)
+        cancelled = threading.Event()
+        try:
+            await loop.run_in_executor(None, self._put_until_cancelled, item, cancelled)
+        except asyncio.CancelledError:
+            # The executor call still waits for space. Let it end, so that it does
+            # not keep the executor, and so the shutdown of the event loop (for
+            # example in `Pipeline.stop`), waiting until the queue is read.
+            cancelled.set()
+            raise
+
+    def _put_until_cancelled(self, item: object, cancelled: threading.Event) -> None:
+        while True:
+            try:
+                self._queue.put(item, timeout=_PUT_POLL_INTERVAL)
+                return
+            except queue.Full:
+                if cancelled.is_set():
+                    return
 
     async def get(self) -> object:
         """Wait for an item through an executor without blocking the event loop.
