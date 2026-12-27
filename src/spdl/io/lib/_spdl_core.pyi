@@ -877,6 +877,15 @@ def encode_png_batch(frames: Sequence[Annotated[NDArray[numpy.uint8], dict(order
     Encode images to PNG on ``num_threads`` threads (``0``: the number of CPUs). Returns a list of ``bytes``, or with ``packed``, one ``bytes`` object and the offsets of the images in it. With ``out``, writes the images to ``out.write`` one after another and returns the offsets.
     """
 
+@overload
+def save_png_batch(paths: Sequence[str], frames: Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)], *, compression_level: int, filter: str, num_threads: int) -> None: ...
+
+@overload
+def save_png_batch(paths: Sequence[str], frames: Sequence[Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)]], *, compression_level: int, filter: str, num_threads: int) -> None:
+    """
+    Encode images to PNG and write each to its path, on ``num_threads`` threads (``0``: the number of CPUs).
+    """
+
 class _CompletionQueue:
     """
     Notifies an event loop of futures completed by worker threads.

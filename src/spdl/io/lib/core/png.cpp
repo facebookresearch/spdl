@@ -169,6 +169,56 @@ void register_png(nb::module_& m) {
       "CPUs). Returns a list of ``bytes``, or with ``packed``, one ``bytes`` "
       "object and the offsets of the images in it. With ``out``, writes the "
       "images to ``out.write`` one after another and returns the offsets.");
+
+  auto save = [](const std::vector<std::string>& paths,
+                 const std::vector<PngImage>& images,
+                 const PngEncodeConfig& config,
+                 int num_threads) {
+    nb::gil_scoped_release _;
+    save_png_batch(images, paths, config, num_threads);
+  };
+  m.def(
+      "save_png_batch",
+      [save](
+          const std::vector<std::string>& paths,
+          const Images& frames,
+          int compression_level,
+          const std::string& filter,
+          int num_threads) {
+        save(
+            paths,
+            to_images(frames, true),
+            make_config(compression_level, filter),
+            num_threads);
+      },
+      nb::arg("paths"),
+      nb::arg("frames").noconvert(),
+      nb::kw_only(),
+      nb::arg("compression_level"),
+      nb::arg("filter"),
+      nb::arg("num_threads"));
+  m.def(
+      "save_png_batch",
+      [save](
+          const std::vector<std::string>& paths,
+          const std::vector<Images>& frames,
+          int compression_level,
+          const std::string& filter,
+          int num_threads) {
+        save(
+            paths,
+            to_images(frames),
+            make_config(compression_level, filter),
+            num_threads);
+      },
+      nb::arg("paths"),
+      nb::arg("frames").noconvert(),
+      nb::kw_only(),
+      nb::arg("compression_level"),
+      nb::arg("filter"),
+      nb::arg("num_threads"),
+      "Encode images to PNG and write each to its path, on ``num_threads`` "
+      "threads (``0``: the number of CPUs).");
 }
 
 } // namespace spdl::core::ext

@@ -6,7 +6,7 @@
 
 """Encode images to bytes in memory, and save them to files."""
 
-__all__ = ["encode_webp_image", "save_webp_image", "encode_png_image"]
+__all__ = ["encode_webp_image", "save_webp_image", "encode_png_image", "save_png_image"]
 
 import os
 from collections.abc import Sequence
@@ -334,8 +334,26 @@ def save_webp_image(
 
     .. versionadded:: 0.10.0
     """
+    paths, images, num_threads = _save_args(path, _images(data), num_threads)
+    _get_webp_ext().save_webp_batch(
+        paths,
+        images,
+        lossless=lossless,
+        quality=quality,
+        effort=effort,
+        num_threads=num_threads,
+    )
+
+
+def _save_args(
+    path: "Path | Sequence[Path]",
+    split: "tuple[bool, np.ndarray | list[np.ndarray]]",
+    num_threads: int | None,
+) -> "tuple[list[str], np.ndarray | list[np.ndarray], int]":
+    """Check the arguments of `save_*_image`, and return them as a batch for
+    the native function: (paths, images, num_threads)."""
     paths = _paths(path)
-    is_batch, images = _images(data)
+    is_batch, images = split
     _check_single(is_batch, num_threads, False)
     if is_batch != (paths is not None):
         raise ValueError(
@@ -343,22 +361,13 @@ def save_webp_image(
             "of images."
         )
     if paths is None:
-        paths = [os.fsdecode(cast(Path, path))]
-        images = cast(np.ndarray, images)[None, ...]
-        num_threads = 1
+        return [os.fsdecode(cast(Path, path))], cast(np.ndarray, images)[None], 1
     if len(paths) != _num_images(images):
         raise ValueError(
             f"The numbers of paths ({len(paths)}) and images "
             f"({_num_images(images)}) differ."
         )
-    _get_webp_ext().save_webp_batch(
-        paths,
-        images,
-        lossless=lossless,
-        quality=quality,
-        effort=effort,
-        num_threads=num_threads or 0,
-    )
+    return paths, images, num_threads or 0
 
 
 @overload
@@ -523,4 +532,65 @@ def encode_png_image(
             packed=packed,
             out=out,
         ),
+    )
+
+
+def save_png_image(
+    path: "Path | Sequence[Path]",
+    data: "Array | Sequence[Array]",
+    *,
+    compression_level: int = 3,
+    filter: str = "none",
+    num_threads: int | None = None,
+) -> None:
+    """Encode an image, or a batch of images, to PNG and write the files.
+
+    For a batch, native threads encode the images and write the files, with
+    one release of the GIL. The threads are created for the call.
+
+    Each file is written through a :py:class:`spdl.io.FileWriter` with its
+    default, direct writes, which do not fill the page cache. For buffered
+    writes, give ``out=spdl.io.FileWriter(path, direct=False)`` to
+    :py:func:`encode_png_image`.
+
+    Args:
+        path: The output file, or for a batch, a sequence of output files,
+            one for each image. Existing files are overwritten.
+        data: One image, or a batch of images. See
+            :py:func:`encode_png_image`.
+        compression_level: See :py:func:`encode_png_image`.
+        filter: See :py:func:`encode_png_image`.
+        num_threads: A batch only. The number of threads. The default is the
+            number of CPUs. It is capped by the number of images.
+
+    Raises:
+        ValueError: If an argument is not valid, if one path is given for a
+            batch (or several for one image), or if the numbers of paths and
+            images differ.
+        RuntimeError: If an image cannot be encoded or written (the message
+            names the path, and the partial file is removed). In a batch, the
+            first error stops the work; the files that were written before it
+            stay.
+
+    Example:
+
+        .. code-block:: python
+
+           frames = np.zeros((64, 144, 320, 3), dtype=np.uint8)
+           spdl.io.save_png_image("frame.png", frames[0])
+
+           paths = [f"frames/{i:05d}.png" for i in range(len(frames))]
+           spdl.io.save_png_image(paths, frames)
+
+    .. versionadded:: 0.10.0
+    """
+    from .lib import _spdl_core
+
+    paths, images, num_threads = _save_args(path, _png_images(data), num_threads)
+    _spdl_core.save_png_batch(
+        paths,
+        images,
+        compression_level=compression_level,
+        filter=filter,
+        num_threads=num_threads,
     )

@@ -6,6 +6,7 @@
 
 import io
 import os
+import pathlib
 import struct
 import tempfile
 import threading
@@ -322,3 +323,104 @@ class PngEncodeOutTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "packed"):
             # pyrefly: ignore [no-matching-overload]
             enc(_frames(2), out=io.BytesIO(), packed=True)
+
+
+class PngSaveTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self._dir = tempfile.TemporaryDirectory()
+        self.dir: str = self._dir.name
+
+    def tearDown(self) -> None:
+        self._dir.cleanup()
+
+    def _read(self, path: str) -> bytes:
+        with open(path, "rb") as f:
+            return f.read()
+
+    def test_save_one(self) -> None:
+        """One image: the file has the bytes of `encode_png_image`, for each
+        number of channels and with the options, and decodes back bit-exact;
+        a `PathLike` path works."""
+        cases = [
+            _frames(1)[0],
+            _frames(1, channels=4)[0],
+            _frames(1, channels=1)[0][..., 0],
+            _frames(1, channels=2)[0],
+        ]
+        for i, frame in enumerate(cases):
+            with self.subTest(shape=frame.shape):
+                path = os.path.join(self.dir, f"{i}.png")
+                spdl.io.save_png_image(
+                    pathlib.Path(path), frame, compression_level=6, filter="paeth"
+                )
+                data = self._read(path)
+                self.assertEqual(data, enc(frame, compression_level=6, filter="paeth"))
+                np.testing.assert_array_equal(
+                    _decode_reference(data).reshape(frame.shape), frame
+                )
+
+    def test_save_batch(self) -> None:
+        """The files are the same as `encode_png_image` one image at a time,
+        with 1 and 4 threads, for an array and for a list of arrays of
+        different sizes and channels."""
+        frames = _frames(9)
+        expected = [enc(f, filter="up") for f in frames]
+        for num_threads in (None, 1, 4):
+            with self.subTest(num_threads=num_threads):
+                paths = [
+                    os.path.join(self.dir, f"t{num_threads}_{i}.png")
+                    for i in range(len(frames))
+                ]
+                spdl.io.save_png_image(
+                    paths, frames, filter="up", num_threads=num_threads
+                )
+                self.assertEqual([self._read(p) for p in paths], expected)
+        mixed = [_frames(1, h=10 + i, w=12, channels=1 + i % 4)[0] for i in range(4)]
+        paths = [os.path.join(self.dir, f"list_{i}.png") for i in range(4)]
+        spdl.io.save_png_image(paths, mixed)
+        for p, f in zip(paths, mixed, strict=True):
+            np.testing.assert_array_equal(_decode_reference(self._read(p)), f)
+
+    def test_save_errors(self) -> None:
+        """Wrong arguments are rejected before any file is written; a file that
+        cannot be written raises an error that names its path."""
+        frames = _frames(3)
+        one = os.path.join(self.dir, "x.png")
+        good = [os.path.join(self.dir, f"{i}.png") for i in range(3)]
+        with self.assertRaisesRegex(ValueError, "numbers"):
+            spdl.io.save_png_image(good[:2], frames)
+        with self.assertRaisesRegex(ValueError, "sequence of paths"):
+            spdl.io.save_png_image(one, frames)
+        with self.assertRaisesRegex(ValueError, "batch"):
+            spdl.io.save_png_image(one, frames[0], num_threads=2)
+        with self.assertRaisesRegex(ValueError, "compression_level"):
+            spdl.io.save_png_image(one, frames[0], compression_level=-1)
+        self.assertFalse(any(os.path.exists(p) for p in good + [one]))
+        missing = os.path.join(self.dir, "no_such_dir", "1.png")
+        with self.assertRaisesRegex(RuntimeError, "no_such_dir"):
+            spdl.io.save_png_image([good[0], missing, good[2]], frames, num_threads=1)
+        with self.assertRaisesRegex(RuntimeError, "no_such_dir"):
+            spdl.io.save_png_image(missing, frames[0])
+
+    @unittest.skipUnless(os.path.exists("/dev/full"), "needs /dev/full")
+    def test_save_write_error(self) -> None:
+        """A file that fails when it is written raises an error that names its
+        path."""
+        with self.assertRaisesRegex(RuntimeError, "/dev/full"):
+            spdl.io.save_png_image("/dev/full", _frames(1)[0])
+        # Only a regular file is removed after a failed save.
+        self.assertTrue(os.path.exists("/dev/full"))
+
+    @unittest.skipIf(
+        os.name != "posix" or os.geteuid() == 0, "needs a non-root POSIX user"
+    )
+    def test_save_keeps_file_it_cannot_open(self) -> None:
+        """A file that cannot be opened is not removed."""
+        path = os.path.join(self.dir, "read_only.png")
+        with open(path, "wb") as f:
+            f.write(b"data")
+        os.chmod(path, 0o400)
+        with self.assertRaisesRegex(RuntimeError, "read_only.png"):
+            spdl.io.save_png_image(path, _frames(1)[0])
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), b"data")
