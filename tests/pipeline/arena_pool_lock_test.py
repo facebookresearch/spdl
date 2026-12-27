@@ -123,7 +123,7 @@ class ArenaPoolLockTest(unittest.TestCase):
         pool = self._pool(64, 2)
         writer = pool.open_writer()
         writer.begin_unit()
-        # The consumer endpoint slot of the control block (<QQBBQQQ>, offset 26).
+        # The consumer endpoint slot of the control block (<QQBBQQQB>, offset 26).
         struct.pack_into("<Q", pool._ctrl_view(), 26, _dead_pid())
         holder = self._hold_lock(pool, 0.5)
         try:

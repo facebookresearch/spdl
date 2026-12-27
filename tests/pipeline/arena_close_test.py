@@ -952,7 +952,7 @@ class ArenaCloseTest(_DefaultsTestCase):
                 all(method["matches_source"] for method in receipt["methods"].values()),
                 receipt,
             )
-        self.assertEqual(pool_module._CTRL.size, 42)
+        self.assertEqual(pool_module._CTRL.size, 43)
         self.assertTrue(pool._owns_names)
         buffer_module = sys.modules["spdl.io.lib._buffer"]
         native_file = getattr(buffer_module, "__file__", None)

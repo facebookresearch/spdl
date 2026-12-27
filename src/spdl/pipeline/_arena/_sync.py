@@ -12,7 +12,7 @@ import os
 import sys
 from multiprocessing.synchronize import Semaphore
 
-__all__ = ["_process_exists", "_signal_space"]
+__all__ = ["_process_exists", "_RegionStopped", "_signal_space"]
 
 
 def _process_exists(pid: int) -> bool:
@@ -56,3 +56,11 @@ def _signal_space(signal: Semaphore) -> None:
     """
     signal.acquire(False)
     signal.release()
+
+
+class _RegionStopped(BufferError):
+    """A producer of a stopping execution region was woken while it waited for space.
+
+    The region does not need the output any more, so the worker stops without
+    reporting an error.
+    """
