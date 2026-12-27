@@ -29,6 +29,7 @@ set(srcs
   buffer.cpp
   codec.cpp
   color.cpp
+  downscale.cpp
   future.cpp
   logging.cpp
   packets.cpp
