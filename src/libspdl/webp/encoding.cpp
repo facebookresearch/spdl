@@ -13,18 +13,11 @@
 
 #include <webp/encode.h>
 
-#include <algorithm>
-#include <atomic>
-#include <cerrno>
 #include <exception>
-#include <filesystem>
-#include <fstream>
-#include <functional>
 #include <memory>
-#include <mutex>
+#include <optional>
 #include <stdexcept>
-#include <system_error>
-#include <thread>
+#include <string>
 #include <vector>
 
 namespace spdl::webp {
@@ -70,13 +63,33 @@ struct PictureDeleter {
   }
 };
 
-struct WriterDeleter {
-  void operator()(WebPMemoryWriter* w) const {
-    WebPMemoryWriterClear(w);
-  }
+// The context of `write_piece`: the writer, the number of bytes written to
+// it, and the exception that it threw.
+struct WriteContext {
+  core::Writer* out;
+  size_t size = 0;
+  std::exception_ptr error{};
 };
 
-std::string encode(const WebpImage& image, const WebPConfig& config) {
+// The writer of the WebP picture. It must not throw through libwebp, so it
+// keeps the exception and stops the encoding.
+int write_piece(const uint8_t* data, size_t size, const WebPPicture* picture) {
+  auto* ctx = static_cast<WriteContext*>(picture->custom_ptr);
+  if (size == 0) {
+    return 1;
+  }
+  try {
+    ctx->out->write(data, size);
+    ctx->size += size;
+    return 1;
+  } catch (...) {
+    ctx->error = std::current_exception();
+    return 0;
+  }
+}
+
+size_t
+encode(const WebpImage& image, const WebPConfig& config, core::Writer& out) {
   WebPPicture picture;
   if (!WebPPictureInit(&picture)) {
     throw std::runtime_error("The libwebp version does not match.");
@@ -94,110 +107,28 @@ std::string encode(const WebpImage& image, const WebPConfig& config) {
   if (!imported) {
     throw std::runtime_error("Failed to allocate the WebP picture.");
   }
-  WebPMemoryWriter writer;
-  WebPMemoryWriterInit(&writer);
-  std::unique_ptr<WebPMemoryWriter, WriterDeleter> writer_guard{&writer};
-  picture.writer = WebPMemoryWrite;
-  picture.custom_ptr = &writer;
+  WriteContext ctx{.out = &out};
+  picture.writer = write_piece;
+  picture.custom_ptr = &ctx;
   if (!WebPEncode(&config, &picture)) {
+    if (ctx.error) {
+      std::rethrow_exception(ctx.error);
+    }
     throw std::runtime_error(
         core::detail::format(
             "Failed to encode the WebP image (libwebp error {}).",
             static_cast<int>(picture.error_code)));
   }
-  return {reinterpret_cast<const char*>(writer.mem), writer.size};
+  return ctx.size;
 }
 
-int get_num_threads(int num_threads, size_t num_images) {
-  if (num_threads < 0) {
-    throw std::invalid_argument(
-        core::detail::format(
-            "`num_threads` must not be negative. Found: {}.", num_threads));
-  }
-  if (num_threads == 0) {
-    num_threads =
-        static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
-  }
-  return static_cast<int>(
-      std::min<size_t>(static_cast<size_t>(num_threads), num_images));
-}
-
-// Threads that are joined when the group is destroyed, also when an exception
-// leaves the scope.
-class ThreadGroup {
- public:
-  ThreadGroup() = default;
-  ThreadGroup(const ThreadGroup&) = delete;
-  ThreadGroup& operator=(const ThreadGroup&) = delete;
-  ~ThreadGroup() {
-    for (auto& t : threads_) {
-      t.join();
-    }
-  }
-
-  template <typename Fn>
-  void add(Fn& fn) {
-    threads_.emplace_back(std::ref(fn));
-  }
-
- private:
-  std::vector<std::thread> threads_;
-};
-
-// Run `fn(i)` for each `i` in `[0, n)` on `num_threads` threads. The calling
-// thread is one of them. The first exception stops the work and is rethrown.
-template <typename Fn>
-void parallel_for(size_t n, int num_threads, Fn&& fn) {
-  std::atomic<size_t> next{0};
-  std::atomic<bool> failed{false};
-  std::exception_ptr error;
-  std::mutex mutex;
-  auto work = [&] {
-    while (!failed) {
-      const size_t i = next++;
-      if (i >= n) {
-        return;
-      }
-      try {
-        fn(i);
-      } catch (...) {
-        std::lock_guard<std::mutex> lock{mutex};
-        if (!error) {
-          error = std::current_exception();
-        }
-        failed = true;
-      }
-    }
-  };
-  {
-    ThreadGroup threads;
-    for (int t = 1; t < num_threads; ++t) {
-      threads.add(work);
-    }
-    work();
-  }
-  if (error) {
-    std::rethrow_exception(error);
-  }
-}
-
-void write_file(const std::string& path, const std::string& data) {
-  const std::filesystem::path p{std::u8string{
-      reinterpret_cast<const char8_t*>(path.data()), path.size()}};
-  errno = 0;
-  std::ofstream f{p, std::ios::binary | std::ios::trunc};
-  if (f) {
-    f.write(data.data(), static_cast<std::streamsize>(data.size()));
-    f.close();
-  }
-  if (!f) {
-    throw std::runtime_error(
-        core::detail::format(
-            "Failed to write the WebP image to {}: {}",
-            path,
-            errno ? std::generic_category().message(errno)
-                  : std::string{"I/O error"}));
-  }
+// Encode into chunks of up to `kWriteChunkSize` bytes.
+std::unique_ptr<core::detail::ChunkList> encode_chunks(
+    const WebpImage& image,
+    const WebPConfig& config) {
+  auto chunks = std::make_unique<core::detail::ChunkList>();
+  encode(image, config, *chunks);
+  return chunks;
 }
 
 } // namespace
@@ -224,48 +155,40 @@ void validate(const WebPEncodeConfig& config) {
   }
 }
 
-std::string encode_webp(
+size_t encode_webp(
     const WebpImage& image,
-    const WebPEncodeConfig& config) {
+    const WebPEncodeConfig& config,
+    core::Writer& out) {
   TRACE_EVENT("encoding", "encode_webp");
   validate(config);
   check(image);
-  return encode(image, make_config(config));
+  core::detail::ChunkedWriter writer{out};
+  const auto size = encode(image, make_config(config), writer);
+  writer.flush();
+  return size;
 }
 
-std::vector<std::string> encode_webp_batch(
+std::vector<int64_t> encode_webp_batch(
     std::span<const WebpImage> images,
     const WebPEncodeConfig& config,
-    int num_threads) {
+    int num_threads,
+    core::Writer& out) {
   TRACE_EVENT("encoding", "encode_webp_batch");
   validate(config);
   for (const auto& image : images) {
     check(image);
   }
   const auto webp_config = make_config(config);
-  std::vector<std::string> ret(images.size());
-  parallel_for(
+  std::vector<int64_t> offsets(images.size() + 1, 0);
+  core::detail::parallel_ordered<std::unique_ptr<core::detail::ChunkList>>(
       images.size(),
-      get_num_threads(num_threads, images.size()),
-      [&](size_t i) { ret[i] = encode(images[i], webp_config); });
-  return ret;
-}
-
-std::pair<std::string, std::vector<int64_t>> encode_webp_packed(
-    std::span<const WebpImage> images,
-    const WebPEncodeConfig& config,
-    int num_threads) {
-  auto encoded = encode_webp_batch(images, config, num_threads);
-  std::vector<int64_t> offsets(encoded.size() + 1, 0);
-  for (size_t i = 0; i < encoded.size(); ++i) {
-    offsets[i + 1] = offsets[i] + static_cast<int64_t>(encoded[i].size());
-  }
-  std::string data;
-  data.reserve(static_cast<size_t>(offsets.back()));
-  for (const auto& e : encoded) {
-    data += e;
-  }
-  return {std::move(data), std::move(offsets)};
+      core::detail::get_num_threads(num_threads, images.size()),
+      [&](size_t i) { return encode_chunks(images[i], webp_config); },
+      [&](size_t i, std::unique_ptr<core::detail::ChunkList> chunks) {
+        offsets[i + 1] = offsets[i] + static_cast<int64_t>(chunks->size());
+        chunks->write_to(out);
+      });
+  return offsets;
 }
 
 void save_webp_batch(
@@ -291,19 +214,29 @@ void save_webp_batch(
     }
   }
   const auto webp_config = make_config(config);
-  parallel_for(
+  core::detail::parallel_for(
       images.size(),
-      get_num_threads(num_threads, images.size()),
+      core::detail::get_num_threads(num_threads, images.size()),
       [&](size_t i) {
-        std::string encoded;
+        std::optional<core::FileWriter> file;
         try {
-          encoded = encode(images[i], webp_config);
+          file.emplace(paths[i]);
         } catch (const std::exception& e) {
           throw std::runtime_error(
-              core::detail::format(
-                  "{} (the image for {})", e.what(), paths[i]));
+              core::detail::format("{} (the file {})", e.what(), paths[i]));
         }
-        write_file(paths[i], encoded);
+        try {
+          core::detail::ChunkedWriter writer{*file};
+          encode(images[i], webp_config, writer);
+          writer.flush();
+          file->close();
+        } catch (const std::exception& e) {
+          // Only a file that this call opened (and truncated) is removed.
+          file.reset();
+          core::detail::remove_partial_file(paths[i]);
+          throw std::runtime_error(
+              core::detail::format("{} (the file {})", e.what(), paths[i]));
+        }
       });
 }
 

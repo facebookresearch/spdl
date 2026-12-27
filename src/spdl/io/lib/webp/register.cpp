@@ -18,13 +18,16 @@
 #include <nanobind/stl/unique_ptr.h>
 #include <nanobind/stl/vector.h>
 
+#include <climits>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <vector>
 
+#include "encode_output.h"
 #include "memoryview_utils.h"
 
 namespace nb = nanobind;
@@ -99,6 +102,10 @@ std::vector<WebpImage> to_images(const Images& data, bool batch) {
   const size_t n = batch ? data.shape(0) : 1;
   const size_t h = data.shape(ndim - 3), w = data.shape(ndim - 2),
                c = data.shape(ndim - 1);
+  // Larger values do not fit in `int`. libwebp rejects them anyway.
+  if (h > INT_MAX || w > INT_MAX || c > INT_MAX) {
+    throw std::invalid_argument("The image is too large.");
+  }
   std::vector<WebpImage> images;
   images.reserve(n);
   for (size_t i = 0; i < n; ++i) {
@@ -120,179 +127,159 @@ std::vector<WebpImage> to_images(const std::vector<Images>& frames) {
   return images;
 }
 
-std::string repr(const WebPEncodeConfig& c) {
-  auto opt = [](const auto& v) {
-    return v ? nb::cast<std::string>(nb::repr(nb::cast(*v))) : "None";
-  };
-  return std::string{"WebPEncodeConfig(lossless="} +
-      (c.lossless ? "True" : "False") + ", quality=" + opt(c.quality) +
-      ", effort=" + opt(c.effort) + ")";
+WebPEncodeConfig make_config(
+    bool lossless,
+    std::optional<float> quality,
+    std::optional<int> effort) {
+  return {.lossless = lossless, .quality = quality, .effort = effort};
 }
 
-void register_config(nb::module_& m) {
-  nb::class_<WebPEncodeConfig>(
-      m,
-      "WebPEncodeConfig",
-      "The configuration of WebP encoding. Use "
-      ":py:func:`spdl.io.webp_encode_config` to create one.\n\n"
-      ".. versionadded:: 0.10.0")
-      .def(
-          "__init__",
-          [](WebPEncodeConfig* self,
-             bool lossless,
-             std::optional<float> quality,
-             std::optional<int> effort) {
-            WebPEncodeConfig c{
-                .lossless = lossless, .quality = quality, .effort = effort};
-            validate(c);
-            new (self) WebPEncodeConfig(c);
-          },
-          nb::kw_only(),
-          nb::arg("lossless") = true,
-          nb::arg("quality") = nb::none(),
-          nb::arg("effort") = nb::none())
-      .def_ro(
-          "lossless",
-          &WebPEncodeConfig::lossless,
-          "Encode without loss. If ``False``, the lossy format is used.")
-      .def_ro(
-          "quality",
-          &WebPEncodeConfig::quality,
-          "The quality of lossy encoding, or ``None`` for the default (90).")
-      .def_ro(
-          "effort",
-          &WebPEncodeConfig::effort,
-          "How much CPU time the encoder spends to make the output smaller, "
-          "or ``None`` for the default (lossless: 0, lossy: 4).")
-      .def("__repr__", &repr);
+// The encoding options, as keyword arguments of each binding.
+#define SPDL_WEBP_OPTIONS \
+  nb::arg("lossless"), nb::arg("quality").none(), nb::arg("effort").none()
+
+nb::object encode_batch(
+    std::vector<WebpImage> images,
+    const WebPEncodeConfig& config,
+    int num_threads,
+    bool packed,
+    nb::handle out) {
+  return ext::encode_many(out, packed, [&](core::Writer& writer) {
+    return encode_webp_batch(images, config, num_threads, writer);
+  });
+}
+
+void save_batch(
+    const std::vector<std::string>& paths,
+    const std::vector<WebpImage>& images,
+    const WebPEncodeConfig& config,
+    int num_threads) {
+  nb::gil_scoped_release _;
+  save_webp_batch(images, paths, config, num_threads);
 }
 
 void register_encoding(nb::module_& m) {
   m.def(
       "encode_webp",
-      [](const Images& data, const WebPEncodeConfig& config) {
+      [](const Images& data,
+         bool lossless,
+         std::optional<float> quality,
+         std::optional<int> effort,
+         nb::handle out) {
         const auto image = to_images(data, false).front();
-        std::string encoded;
-        {
-          nb::gil_scoped_release _;
-          encoded = encode_webp(image, config);
-        }
-        return nb::bytes(encoded.data(), encoded.size());
+        const auto config = make_config(lossless, quality, effort);
+        return ext::encode_one(out, [&](core::Writer& writer) {
+          return encode_webp(image, config, writer);
+        });
       },
       nb::arg("data").noconvert(),
       nb::kw_only(),
-      nb::arg("config"),
-      "Encode an image (``H, W, C``; RGB or RGBA, ``uint8``) to WebP.");
+      SPDL_WEBP_OPTIONS,
+      nb::arg("out").none(),
+      "Encode an image (``H, W, C``; RGB or RGBA, ``uint8``) to WebP. "
+      "Returns ``bytes``, or with ``out``, the number of bytes written to "
+      "``out.write``.");
 
   // `frames` is one array (N, H, W, C) or a list of arrays (H, W, C).
-  auto encode_batch = [](std::vector<WebpImage> images,
-                         const WebPEncodeConfig& config,
-                         int num_threads,
-                         bool packed) -> nb::object {
-    if (packed) {
-      std::pair<std::string, std::vector<int64_t>> ret;
-      {
-        nb::gil_scoped_release _;
-        ret = encode_webp_packed(images, config, num_threads);
-      }
-      auto* offsets = new std::vector<int64_t>(std::move(ret.second));
-      nb::capsule owner(offsets, [](void* p) noexcept {
-        delete static_cast<std::vector<int64_t>*>(p);
-      });
-      return nb::make_tuple(
-          nb::bytes(ret.first.data(), ret.first.size()),
-          nb::ndarray<nb::numpy, int64_t, nb::ndim<1>>(
-              offsets->data(), {offsets->size()}, owner));
-    }
-    std::vector<std::string> encoded;
-    {
-      nb::gil_scoped_release _;
-      encoded = encode_webp_batch(images, config, num_threads);
-    }
-    nb::list ret;
-    for (const auto& e : encoded) {
-      ret.append(nb::bytes(e.data(), e.size()));
-    }
-    return ret;
-  };
   m.def(
       "encode_webp_batch",
-      [encode_batch](
-          const Images& frames,
-          const WebPEncodeConfig& config,
-          int num_threads,
-          bool packed) {
+      [](const Images& frames,
+         bool lossless,
+         std::optional<float> quality,
+         std::optional<int> effort,
+         int num_threads,
+         bool packed,
+         nb::handle out) {
         return encode_batch(
-            to_images(frames, true), config, num_threads, packed);
+            to_images(frames, true),
+            make_config(lossless, quality, effort),
+            num_threads,
+            packed,
+            out);
       },
       nb::arg("frames").noconvert(),
       nb::kw_only(),
-      nb::arg("config"),
-      nb::arg("num_threads"),
-      nb::arg("packed"));
-  m.def(
-      "encode_webp_batch",
-      [encode_batch](
-          const std::vector<Images>& frames,
-          const WebPEncodeConfig& config,
-          int num_threads,
-          bool packed) {
-        return encode_batch(to_images(frames), config, num_threads, packed);
-      },
-      nb::arg("frames").noconvert(),
-      nb::kw_only(),
-      nb::arg("config"),
+      SPDL_WEBP_OPTIONS,
       nb::arg("num_threads"),
       nb::arg("packed"),
+      nb::arg("out").none());
+  m.def(
+      "encode_webp_batch",
+      [](const std::vector<Images>& frames,
+         bool lossless,
+         std::optional<float> quality,
+         std::optional<int> effort,
+         int num_threads,
+         bool packed,
+         nb::handle out) {
+        return encode_batch(
+            to_images(frames),
+            make_config(lossless, quality, effort),
+            num_threads,
+            packed,
+            out);
+      },
+      nb::arg("frames").noconvert(),
+      nb::kw_only(),
+      SPDL_WEBP_OPTIONS,
+      nb::arg("num_threads"),
+      nb::arg("packed"),
+      nb::arg("out").none(),
       "Encode images to WebP on ``num_threads`` threads (``0``: the number "
       "of CPUs). Returns a list of ``bytes``, or with ``packed``, one "
-      "``bytes`` object and the offsets of the images in it.");
+      "``bytes`` object and the offsets of the images in it. With ``out``, "
+      "writes the images to ``out.write`` one after another and returns the "
+      "offsets.");
 }
 
 void register_saving(nb::module_& m) {
-  auto save = [](const std::vector<std::string>& paths,
-                 std::vector<WebpImage> images,
-                 const WebPEncodeConfig& config,
-                 int num_threads) {
-    nb::gil_scoped_release _;
-    save_webp_batch(images, paths, config, num_threads);
-  };
   m.def(
       "save_webp_batch",
-      [save](
-          const std::vector<std::string>& paths,
-          const Images& frames,
-          const WebPEncodeConfig& config,
-          int num_threads) {
-        save(paths, to_images(frames, true), config, num_threads);
+      [](const std::vector<std::string>& paths,
+         const Images& frames,
+         bool lossless,
+         std::optional<float> quality,
+         std::optional<int> effort,
+         int num_threads) {
+        save_batch(
+            paths,
+            to_images(frames, true),
+            make_config(lossless, quality, effort),
+            num_threads);
       },
       nb::arg("paths"),
       nb::arg("frames").noconvert(),
       nb::kw_only(),
-      nb::arg("config"),
+      SPDL_WEBP_OPTIONS,
       nb::arg("num_threads"));
   m.def(
       "save_webp_batch",
-      [save](
-          const std::vector<std::string>& paths,
-          const std::vector<Images>& frames,
-          const WebPEncodeConfig& config,
-          int num_threads) {
-        save(paths, to_images(frames), config, num_threads);
+      [](const std::vector<std::string>& paths,
+         const std::vector<Images>& frames,
+         bool lossless,
+         std::optional<float> quality,
+         std::optional<int> effort,
+         int num_threads) {
+        save_batch(
+            paths,
+            to_images(frames),
+            make_config(lossless, quality, effort),
+            num_threads);
       },
       nb::arg("paths"),
       nb::arg("frames").noconvert(),
       nb::kw_only(),
-      nb::arg("config"),
+      SPDL_WEBP_OPTIONS,
       nb::arg("num_threads"),
       "Encode images to WebP and write each to its path, on "
       "``num_threads`` threads (``0``: the number of CPUs).");
 }
 
+#undef SPDL_WEBP_OPTIONS
+
 void register_module(nb::module_& m) {
   import_core_types(m);
   register_decoding(m);
-  register_config(m);
   register_encoding(m);
   register_saving(m);
 }
