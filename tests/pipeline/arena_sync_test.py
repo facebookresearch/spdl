@@ -402,7 +402,11 @@ class ArenaSyncTest(_DefaultsTestCase):
         with patch.object(arena, "_wait_space", expired):
             admitted = admit()
         self.assertEqual([value[0] for value in calls], [False])
-        self.assertLessEqual(calls[0][2] - calls[0][1], _pool._CONTROL_LOCK_TIMEOUT)
+        # The control deadline is the deadline plus the timeout, computed in
+        # floating point, so the difference can be larger by a rounding error.
+        self.assertLessEqual(
+            calls[0][2] - calls[0][1], _pool._CONTROL_LOCK_TIMEOUT + 1e-6
+        )
         if direct:
             self.assertIsInstance(admitted, _direct.ArenaReservation)
             cast(_direct.ArenaReservation, admitted).__exit__(None, None, None)
