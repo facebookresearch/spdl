@@ -36,6 +36,7 @@ set(srcs
   sample_plan.cpp
   storage.cpp
   tracing.cpp
+  writer.cpp
   )
 
 # The deflate decompressor of the PNG decoder and of `_archive`: one static

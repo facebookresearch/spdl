@@ -26,6 +26,7 @@ set(src
   storage.cpp
   tracing.cpp
   types.cpp
+  writer.cpp
 )
 
 set(nb_options

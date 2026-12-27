@@ -12,7 +12,8 @@
 # Use spdl/io/lib/stubgen.py to generate stubs.
 
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Buffer, Mapping, Sequence
+import os
 from typing import overload
 
 
@@ -693,6 +694,171 @@ def built_with_nvjpeg() -> bool:
 
 def built_with_rocm() -> bool:
     """Whether SPDL is built with ROCm support."""
+
+class Writer:
+    """
+    The base class of the destinations of bytes, such as
+    :py:class:`ChainedBuffer` and :py:class:`FileWriter`.
+
+    The encoders of SPDL write their output to a ``Writer`` in native code,
+    without the GIL. This class has no constructor; use one of its subclasses.
+
+    .. versionadded:: 0.10.0
+    """
+
+    def write(self, data: Buffer, /) -> int:
+        """
+        Write the bytes of a bytes-like object.
+
+        The GIL is released while the bytes are written.
+
+        Args:
+            data: The bytes, as any object with the buffer protocol that gives
+                contiguous bytes (``bytes``, ``bytearray``, ``memoryview``, a
+                contiguous NumPy array, ...).
+
+        Returns:
+            The number of bytes written.
+        """
+
+    def flush(self) -> None:
+        """Send the written bytes to their destination, if the writer keeps some."""
+
+class ChainedBuffer(Writer):
+    """
+    A buffer in memory, made of a chain of memory blocks.
+
+    A block is never reallocated or moved. A write fills the last block, then adds
+    new blocks: the first block holds 16 KiB, and each new block is twice the size
+    of the previous one, up to 4 MiB. A write that does not fit in the next block
+    gets a block of its own size, so that it is copied once. So writing many bytes
+    costs one copy of them, and no reallocation.
+
+    The bytes are read from the front with :py:meth:`read`, which removes them,
+    like a stream. :py:meth:`getvalue` gives a copy of the bytes that are not
+    read yet, and ``len(buffer)`` their number.
+
+    The buffer supports the buffer protocol (read only). The first export, for
+    example ``memoryview(buffer)``, moves the bytes that are not read yet into one
+    block, and later exports use this block without a copy. While a view is
+    exported, :py:meth:`write` and :py:meth:`read` raise ``BufferError``, as
+    those of ``io.BytesIO`` do.
+
+    The member functions can be called from several threads; they are done one at
+    a time.
+
+    Example:
+
+        .. code-block:: python
+
+           buffer = spdl.io.ChainedBuffer()
+           buffer.write(b"abc")
+           buffer.write(b"def")
+           assert bytes(memoryview(buffer)) == b"abcdef"
+
+    .. versionadded:: 0.10.0
+    """
+
+    def __buffer__(self, flags: int, /) -> memoryview: ...
+
+    def __init__(self) -> None: ...
+
+    def __len__(self) -> int:
+        """The number of bytes that are not read yet."""
+
+    def tell(self) -> int:
+        """The number of bytes written since the buffer was created."""
+
+    def read(self, n: int = -1) -> bytes:
+        """
+        Read up to ``n`` bytes from the front, and remove them.
+
+        Args:
+            n: The number of bytes. All the bytes if negative.
+
+        Returns:
+            The bytes.
+        """
+
+    def getvalue(self) -> bytes:
+        """A copy of the bytes that are not read yet. The buffer does not change."""
+
+class FileWriter(Writer):
+    """
+    Write bytes to a file.
+
+    The writes, :py:meth:`~Writer.flush` and :py:meth:`close` release the GIL. The
+    file is closed when the writer is closed, used as a context manager, or
+    destroyed.
+
+    The member functions can be called from several threads; they are done one at
+    a time.
+
+    Example:
+
+        .. code-block:: python
+
+           with spdl.io.FileWriter("out.bin") as writer:
+               writer.write(data)
+
+    The bytes are collected in a buffer of 1 MiB and written when it is full, at
+    :py:meth:`~Writer.flush` and at :py:meth:`close`.
+
+    By default (``direct=True``), the data does not fill the page cache of the
+    operating system, because a training job rarely reads back the files that it
+    writes, and the page cache would take memory that the job needs. On Linux, the file is opened with
+    ``O_DIRECT``: the buffer is aligned, the writes are multiples of the block size
+    of the file system (at least 4096 bytes), the last block is padded with zeros,
+    and the file is truncated to the real size at ``flush`` and ``close``. Where
+    the file system does not support ``O_DIRECT`` (for example some network file
+    systems), the writes are normal, and the written pages are written to the disk
+    and dropped from the page cache each 8 MiB and at ``close``. On macOS,
+    ``F_NOCACHE`` is used. Other systems write normally. :py:attr:`mode` tells
+    which way is in use.
+
+    Args:
+        path: The path of the file. An existing file is truncated.
+        append: Append to an existing file instead. With ``direct=True``, an
+            appending writer uses the fallback of ``O_DIRECT``, because direct
+            writes need an aligned start.
+        direct: Write without filling the page cache (the default). Use
+            ``direct=False`` for the most files per second when the page cache
+            is not a concern; it can be several times faster for small files.
+
+    .. versionadded:: 0.10.0
+    """
+
+    def __init__(self, path: str | os.PathLike, *, append: bool = False, direct: bool = True, _force_fallback: bool = False) -> None: ...
+
+    @property
+    def mode(self) -> str:
+        """
+        How the data is written: ``"buffered"`` (through the page cache),
+        ``"direct"`` (Linux, ``O_DIRECT``), ``"dontneed"`` (Linux, where the file system
+        does not support ``O_DIRECT``: normal writes, then the pages are written to the
+        disk and dropped from the page cache), or ``"nocache"`` (macOS, ``F_NOCACHE``).
+        A ``"direct"`` writer changes to ``"dontneed"`` if the file system refuses a
+        direct write.
+        """
+
+    def write(self, data: Buffer, /) -> int:
+        """
+        Write the bytes of a bytes-like object, without the GIL. Returns the number of bytes written.
+        """
+
+    def close(self) -> None:
+        """Flush and close the file. It does nothing if the file is closed."""
+
+    @property
+    def closed(self) -> bool:
+        """Whether the file is closed."""
+
+    def tell(self) -> int:
+        """The number of bytes written since the file was opened."""
+
+    def __enter__(self) -> FileWriter: ...
+
+    def __exit__(self, *args: object) -> None: ...
 
 class _CompletionQueue:
     """

@@ -81,6 +81,12 @@ _LIBSPDL_ITEMS = [
     "AudioEncodeConfig",
 ]
 
+_LIBSPDL_CORE_ITEMS = [
+    "ChainedBuffer",
+    "FileWriter",
+    "Writer",
+]
+
 _LIBSPDL_WAV_ITEMS = [
     "WAVHeader",
 ]
@@ -105,6 +111,7 @@ _LIBSPDL_WEBP_ITEMS = [
 __all__: list[str] = (
     [item for m in _mods for item in m.__all__ if not item.startswith("_")]
     + _LIBSPDL_ITEMS
+    + _LIBSPDL_CORE_ITEMS
     + _LIBSPDL_WAV_ITEMS
     + _LIBSPDL_CUDA_ITEMS
     + _LIBSPDL_ROCM_ITEMS
@@ -157,6 +164,12 @@ def __getattr__(name: str) -> object:
 
         finally:
             lib._LG.disabled = disabled
+
+    # C++ classes of _spdl_core, which does not need FFmpeg
+    if name in _LIBSPDL_CORE_ITEMS:
+        from .lib import _spdl_core
+
+        return getattr(_spdl_core, name)
 
     # Lazy loading of C++ extension classes from _libspdl_wav
     if name in _LIBSPDL_WAV_ITEMS:
