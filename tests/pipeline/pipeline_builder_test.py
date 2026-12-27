@@ -1143,9 +1143,14 @@ class TestPipelineResume(unittest.TestCase):
 
     def test_pipeline_infinite_loop(self) -> None:
         """AsyncPipeline can execute infinite iterable"""
+        # The source ends when the test ends. If the test fails, or the pipeline
+        # does not stop in time, its thread then does not keep running and
+        # taking the CPU from the next tests.
+        done = threading.Event()
+        self.addCleanup(done.set)
 
         def src(i=-1):
-            while True:
+            while not done.is_set():
                 yield (i := i + 1)
 
         pipeline = (
