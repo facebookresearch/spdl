@@ -45,7 +45,7 @@ from typing import cast, TypedDict
 
 from ._pinning import _allocate_pinned, _check_host_budget
 from ._shm import _attach, _check_space, _create
-from ._sync import _process_exists, _signal_space
+from ._sync import _process_exists, _RegionStopped, _signal_space
 
 __all__ = ["SharedMemoryRingBuffer"]
 
@@ -71,8 +71,11 @@ class _RingState(TypedDict):
 
 
 # Control header: head, tail (absolute, monotonic byte counters), shutdown
-# (uint8 flag set on teardown to wake any blocked producer cleanly).
-_HEADER: struct.Struct = struct.Struct("<QQBQQ")
+# (uint8 flag set on teardown to wake any blocked producer cleanly), producer
+# and consumer process IDs, and the region-stop flag (uint8), which the next
+# region clears.
+_HEADER: struct.Struct = struct.Struct("<QQBQQB")
+_REGION_STOP_OFFSET = 33
 _HEADER_SIZE: int = _HEADER.size
 _CONTROL_LOCK_TIMEOUT = 5.0
 _RETIREMENT_ROOTS: set[SharedMemoryRingBuffer] = set()
@@ -162,7 +165,7 @@ class SharedMemoryRingBuffer:
         self._shm_name: str = shm.name
         self._shm: shared_memory.SharedMemory | None = shm
         self._buf: "memoryview[int] | None" = shm.buf
-        _HEADER.pack_into(cast("memoryview[int]", shm.buf), 0, 0, 0, 0, 0, 0)
+        _HEADER.pack_into(cast("memoryview[int]", shm.buf), 0, 0, 0, 0, 0, 0, 0)
         self._closed = False
         self._closing = False
         self._shutdown_sent = False
@@ -318,6 +321,34 @@ class SharedMemoryRingBuffer:
             self._signal_space()
             self._shutdown_sent = True
 
+    @property
+    def _region_stopped(self) -> bool:
+        return bool(self._ensure()[_REGION_STOP_OFFSET])
+
+    def _interrupt_region(self) -> None:
+        """Wake a region producer that waits for free space, because the region stops.
+
+        Unlike :py:meth:`shutdown_arena`, this is not terminal: the next region
+        that uses the ring clears it with :py:meth:`_resume_region`.
+        """
+        self._set_region_stopped(True)
+
+    def _resume_region(self) -> None:
+        """Clear the stop flag of a previous region before a new region starts."""
+        self._set_region_stopped(False)
+
+    def _set_region_stopped(self, value: bool) -> None:
+        with self._close_lock:
+            if self._closed:
+                return
+        with self._condition(), self._close_lock:
+            if not self._closed:
+                struct.pack_into(
+                    "<B", self._ensure(), _REGION_STOP_OFFSET, 1 if value else 0
+                )
+                if value:
+                    self._signal_space()
+
     def _signal_space(self) -> None:
         """Queue a capacity hint while the caller holds the control lock."""
         _signal_space(self._space_signal)
@@ -402,7 +433,7 @@ class SharedMemoryRingBuffer:
                 return
             if self._owns_names:
                 self.shutdown_arena()
-            pids = _HEADER.unpack_from(self._ensure(), 0)[3:]
+            pids = _HEADER.unpack_from(self._ensure(), 0)[3:5]
             if self._owns_names and any(
                 pid != os.getpid() and _process_exists(pid) for pid in pids
             ):
@@ -515,6 +546,9 @@ class _RingWriter:
                     b._signal_space()
                     raise BufferError("shared-memory ring is closing")
                 free = self._cap - (self._wpos - b._tail)
+                if n > free and b._region_stopped:
+                    b._signal_space()
+                    raise _RegionStopped("the execution region is stopping")
                 if n <= free:
                     buf = self._mv
                     d = self._data_off

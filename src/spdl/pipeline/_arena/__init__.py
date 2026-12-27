@@ -24,6 +24,7 @@ from ._region import (
     _RegionChannel,
 )
 from ._ring import SharedMemoryRingBuffer
+from ._sync import _RegionStopped
 
 __all__ = [
     "ArenaProtocol",
@@ -38,5 +39,6 @@ __all__ = [
     "_ArenaOutputQueue",
     "_ArenaSendingQueue",
     "_RegionChannel",
+    "_RegionStopped",
     "_is_arena_backend",
 ]

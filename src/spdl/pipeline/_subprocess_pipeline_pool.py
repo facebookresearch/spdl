@@ -66,6 +66,7 @@ from spdl.pipeline._arena import (
     _ArenaSendingQueue,
     _is_arena_backend,
     _RegionChannel,
+    _RegionStopped,
     ArenaProtocol,
 )
 from spdl.pipeline._components import (
@@ -575,6 +576,10 @@ def _run_sessions(
             pipeline = build_pipeline(cfg, **build_kwargs)
             with pipeline.auto_stop():
                 _stream_results(pipeline, out_q, output_buffer_size)
+        except _RegionStopped:
+            # The region stops while this worker waits for arena space. Its output
+            # is not needed, so it exits without reporting an error.
+            exiting = True
         except Exception as err:  # relayed to the submitter below
             out_q.put((_ERROR, _to_picklable_error(err, traceback.format_exc())))
             # A pipeline failure abandons the source generator mid-session, so this session's
@@ -651,6 +656,10 @@ def _run_continuous(
                 completed_epoch = source.completed_epoch
                 source.completed_epoch = None
                 out_q.put((_EPOCH_DONE, (completed_epoch, worker_id)))
+    except _RegionStopped:
+        # The region stops while this worker waits for arena space. Its output is
+        # not needed, so it exits without reporting an error.
+        pass
     except Exception as err:
         # Catch ``Exception`` (not ``BaseException``) so ``KeyboardInterrupt`` / ``SystemExit``
         # propagate and actually tear the worker down, rather than being relayed as a
@@ -1460,6 +1469,11 @@ class _SubprocessPipelinePool:
                 raise ValueError("Ingress and egress need independent arena objects")
             identities.add(id(arena))
             names.update(resources)
+        for arena in self._borrowed_arenas:
+            # A previous region that stopped early left its stop flag set.
+            resume = getattr(arena, "_resume_region", None)
+            if callable(resume):
+                resume()
         try:
             self._out_q = backend.make_queue(size)
             # One queue per worker ensures a fast peer cannot steal another's
@@ -1521,6 +1535,19 @@ class _SubprocessPipelinePool:
             self._output_arenas,
         )
 
+    def _interrupt_arenas(self) -> None:
+        """Wake the workers that wait for arena space, so that they can exit.
+
+        The interrupt is not terminal. The arenas stay usable by a later region.
+        """
+        for arena in self._borrowed_arenas:
+            interrupt = getattr(arena, "_interrupt_region", None)
+            if callable(interrupt):
+                try:
+                    interrupt()
+                except Exception:
+                    _LG.warning("Failed to interrupt a region arena.", exc_info=True)
+
     def _broadcast_shutdown(self) -> list[Exception]:
         """Attempt bounded shutdown delivery independently for every input queue."""
         errors: list[Exception] = []
@@ -1566,6 +1593,8 @@ class _SubprocessPipelinePool:
                 return
             _retain_pool_cleanup(self)
             self._closed = True
+            if self._workers:
+                self._interrupt_arenas()
             errors = self._broadcast_shutdown() if self._workers else []
             if self._workers and self._out_q is not None:
                 with self._backend.discard_output(self._out_q):
