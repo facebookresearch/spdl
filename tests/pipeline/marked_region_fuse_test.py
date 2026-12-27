@@ -904,6 +904,11 @@ class SubprocessRegionFailureTest(unittest.TestCase):
                     max_failures=0,
                     timeout=_TIMEOUT,
                 )
+                assert isinstance(src, _IterableWithPoolShutdown)
+                # The failure keeps a traceback that refers to `src`, so only the
+                # cyclic GC would free it, at any later time and in any thread.
+                # Tear down its subprocess and pools here.
+                self.addCleanup(src._finalizer)
                 consumer = (
                     PipelineBuilder()
                     .add_source(src, continuous=continuous)
