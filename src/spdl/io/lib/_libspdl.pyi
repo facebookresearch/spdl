@@ -45,6 +45,8 @@ from spdl.io.lib._spdl_core import (
     built_with_nvjpeg as built_with_nvjpeg,
     built_with_rocm as built_with_rocm,
     cpu_storage as cpu_storage,
+    encode_png as encode_png,
+    encode_png_batch as encode_png_batch,
     init_glog as init_glog,
     init_tracing as init_tracing,
     trace_counter as trace_counter,

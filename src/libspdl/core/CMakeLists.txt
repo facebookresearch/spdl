@@ -32,6 +32,7 @@ set(srcs
   future.cpp
   logging.cpp
   packets.cpp
+  png_encoding.cpp
   rational_utils.cpp
   sample_plan.cpp
   storage.cpp
@@ -39,7 +40,7 @@ set(srcs
   writer.cpp
   )
 
-# The deflate decompressor of the PNG decoder and of `_archive`: one static
+# libdeflate for the PNG decoder, the PNG encoder and `_archive`: one static
 # copy, used through `detail/deflate.h`.
 list(APPEND deps libdeflate::libdeflate_static)
 

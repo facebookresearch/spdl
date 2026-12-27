@@ -14,7 +14,10 @@
 
 from collections.abc import Buffer, Mapping, Sequence
 import os
-from typing import overload
+from typing import Annotated, overload
+
+import numpy
+from numpy.typing import NDArray
 
 
 class FramesMetadata:
@@ -859,6 +862,20 @@ class FileWriter(Writer):
     def __enter__(self) -> FileWriter: ...
 
     def __exit__(self, *args: object) -> None: ...
+
+def encode_png(data: Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)], *, compression_level: int, filter: str, out: object | None) -> object:
+    """
+    Encode an image (``H, W, C``; ``C`` from 1 to 4, ``uint8``) to PNG. Returns ``bytes``, or with ``out``, the number of bytes written to ``out.write``.
+    """
+
+@overload
+def encode_png_batch(frames: Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)], *, compression_level: int, filter: str, num_threads: int, packed: bool, out: object | None) -> object: ...
+
+@overload
+def encode_png_batch(frames: Sequence[Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)]], *, compression_level: int, filter: str, num_threads: int, packed: bool, out: object | None) -> object:
+    """
+    Encode images to PNG on ``num_threads`` threads (``0``: the number of CPUs). Returns a list of ``bytes``, or with ``packed``, one ``bytes`` object and the offsets of the images in it. With ``out``, writes the images to ``out.write`` one after another and returns the offsets.
+    """
 
 class _CompletionQueue:
     """

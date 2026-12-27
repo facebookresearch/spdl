@@ -11,6 +11,29 @@
 #include <libdeflate.h> // @manual
 
 namespace spdl::core::detail {
+DeflateCompressor::DeflateCompressor(int level)
+    : c_(libdeflate_alloc_compressor(level)) {}
+
+DeflateCompressor::~DeflateCompressor() {
+  libdeflate_free_compressor(c_);
+}
+
+bool DeflateCompressor::valid() const {
+  return c_ != nullptr;
+}
+
+size_t DeflateCompressor::zlib_compress_bound(size_t src_size) const {
+  return libdeflate_zlib_compress_bound(c_, src_size);
+}
+
+size_t DeflateCompressor::zlib_compress(
+    const void* src,
+    size_t src_size,
+    void* dst,
+    size_t dst_size) {
+  return libdeflate_zlib_compress(c_, src, src_size, dst, dst_size);
+}
+
 DeflateDecompressor::DeflateDecompressor()
     : d_(libdeflate_alloc_decompressor()) {}
 
@@ -44,8 +67,8 @@ bool DeflateDecompressor::deflate_decompress(
   return result == LIBDEFLATE_SUCCESS && actual == dst_size;
 }
 
-uint32_t crc32(const void* data, size_t size) {
-  return libdeflate_crc32(0, data, size);
+uint32_t crc32(const void* data, size_t size, uint32_t crc) {
+  return libdeflate_crc32(crc, data, size);
 }
 
 } // namespace spdl::core::detail

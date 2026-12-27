@@ -23,6 +23,7 @@ set(src
   future.cpp
   logging.cpp
   packets.cpp
+  png.cpp
   storage.cpp
   tracing.cpp
   types.cpp
