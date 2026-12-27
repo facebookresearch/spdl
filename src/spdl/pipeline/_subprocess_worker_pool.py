@@ -27,7 +27,9 @@ CPython executor internals.
 
 from __future__ import annotations
 
+import atexit
 import errno
+import gc
 import itertools
 import logging
 import multiprocessing as mp
@@ -1163,6 +1165,82 @@ def _shutdown_pools(pools: Sequence[_PoolCleanup]) -> None:
         pool.shutdown()
 
 
+class _GcState(threading.local):
+    collecting: bool = False
+
+
+_GC_STATE = _GcState()
+_DEFERRED_LOCK = threading.Lock()
+_DEFERRED: queue.SimpleQueue[tuple[Iterable[object], Sequence[_PoolCleanup]]] | None = (
+    None
+)
+
+
+def _track_gc(phase: str, info: dict[str, int]) -> None:
+    _GC_STATE.collecting = phase == "start"
+
+
+def _reset_deferred_teardown() -> None:
+    # The thread that runs the deferred teardowns does not exist in a forked child.
+    global _DEFERRED
+    _DEFERRED = None
+
+
+def _run_deferred_teardowns(
+    items: queue.SimpleQueue[tuple[Iterable[object], Sequence[_PoolCleanup]]],
+    block: bool = True,
+) -> None:
+    while True:
+        try:
+            inner, pools = items.get(block=block)
+        except queue.Empty:
+            return
+        try:
+            _teardown_inner_then_pools(inner, pools)
+        except Exception:
+            _LG.exception("Failed to shut down the worker pools of a pipeline.")
+        del inner, pools
+
+
+def _enable_deferred_teardown() -> None:
+    """Start the thread that runs the teardowns which the cyclic GC triggers."""
+    global _DEFERRED
+    with _DEFERRED_LOCK:
+        if _DEFERRED is not None:
+            return
+        items: queue.SimpleQueue[tuple[Iterable[object], Sequence[_PoolCleanup]]] = (
+            queue.SimpleQueue()
+        )
+        threading.Thread(
+            target=_run_deferred_teardowns,
+            args=(items,),
+            name="spdl_pool_teardown",
+            daemon=True,
+        ).start()
+        if _track_gc not in gc.callbacks:
+            gc.callbacks.append(_track_gc)
+            # Not on Windows, which has no fork.
+            if hasattr(os, "register_at_fork"):
+                os.register_at_fork(after_in_child=_reset_deferred_teardown)
+        # The teardowns that are not done when the interpreter exits.
+        atexit.register(_run_deferred_teardowns, items, False)
+        _DEFERRED = items
+
+
+def _finalize_inner_then_pools(
+    inner: Iterable[object], pools: Sequence[_PoolCleanup]
+) -> None:
+    # The cyclic GC runs finalizers at any allocation, in any thread, also while
+    # that thread holds a lock, for example the lock of `ThreadPoolExecutor.submit`.
+    # The teardown takes locks of executors too, so it would wait for itself. So
+    # during a collection, the teardown only goes to a queue (`SimpleQueue.put`
+    # can be called from finalizers), and a thread of its own does it.
+    if _GC_STATE.collecting and (items := _DEFERRED) is not None:
+        items.put((inner, pools))
+        return
+    _teardown_inner_then_pools(inner, pools)
+
+
 def _teardown_inner_then_pools(
     inner: Iterable[object], pools: Sequence[_PoolCleanup]
 ) -> None:
@@ -1188,7 +1266,9 @@ class _IterableWithPoolShutdown(Iterable[_T]):
     pipeline running between them). So the teardown is tied to this wrapper's finalizer rather
     than to :py:meth:`__iter__` — the pools persist across re-iterations and are reaped exactly
     once, when the wrapper is garbage-collected after the epoch loop (or eagerly, if the caller
-    never iterates it). This keeps the pool lifetime out of the generic
+    never iterates it). When the cyclic garbage collector collects the wrapper, a thread
+    of its own does the teardown, which the collection only schedules. This keeps the
+    pool lifetime out of the generic
     :py:func:`~spdl.pipeline._iter_utils.iterate_in_subprocess` API.
 
     Args:
@@ -1200,8 +1280,9 @@ class _IterableWithPoolShutdown(Iterable[_T]):
     def __init__(self, inner: Iterable[_T], pools: Sequence[_PoolCleanup]) -> None:
         self._inner = inner
         self._pools = pools
+        _enable_deferred_teardown()
         self._finalizer: weakref.finalize = weakref.finalize(
-            self, _teardown_inner_then_pools, inner, pools
+            self, _finalize_inner_then_pools, inner, pools
         )
 
     def __iter__(self) -> Iterator[_T]:
