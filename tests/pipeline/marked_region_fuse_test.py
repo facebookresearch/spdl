@@ -416,10 +416,6 @@ def _install_small_buffers() -> None:
 class RegionBehaviorTest(unittest.TestCase):
     """End-to-end guarantees the fusing feature provided, now via ``.to()`` regions."""
 
-    @unittest.skipIf(
-        sys.platform == "win32",
-        "Discarding shutdown queue messages needs POSIX pipe queues",
-    )
     def test_early_stop_lets_workers_blocked_on_output_exit(self) -> None:
         """Catches a stop that terminates region workers blocked on a full output queue.
 
