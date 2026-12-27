@@ -84,6 +84,34 @@ def _buffer_protocol_patterns() -> list[ReplacePattern]:
     ]
 
 
+# Native classes with the buffer protocol. Python 3.12 and newer show the
+# C-level slot as `__buffer__`, which the stubs leave out (see
+# `_buffer_protocol_patterns`), so the stubs declare it for these classes on all
+# Python versions. Then type checkers accept them where a `Buffer` is expected,
+# for example in `numpy.frombuffer`.
+BUFFER_PROTOCOL_CLASSES: tuple[str, ...] = ("ChainedBuffer",)
+
+
+def _add_buffer_protocol(stub_content: str, found: set[str]) -> str:
+    """Declare `__buffer__` in the classes of `BUFFER_PROTOCOL_CLASSES`."""
+    lines = stub_content.split("\n")
+    for cls in BUFFER_PROTOCOL_CLASSES:
+        starts = [i for i, ln in enumerate(lines) if re.match(rf"class {cls}\b", ln)]
+        if not starts:
+            continue
+        found.add(cls)
+        i = starts[0] + 1
+        # After the docstring, if there is one.
+        if lines[i].strip().startswith('"""'):
+            if not (len(lines[i].strip()) > 3 and lines[i].rstrip().endswith('"""')):
+                i += 1
+                while lines[i].strip() != '"""':
+                    i += 1
+            i += 1
+        lines[i:i] = ["", "    def __buffer__(self, flags: int, /) -> memoryview: ..."]
+    return "\n".join(lines)
+
+
 def _check_deprecated(
     modules: list[ModuleType], patterns: list[ReplacePattern]
 ) -> None:
@@ -226,6 +254,7 @@ def run(output_dir: Path) -> None:
         print(f"Skipping _spdl_webp: {e}")
 
     patterns = _deprecated_patterns()
+    buffer_classes: set[str] = set()
     for module, output_name in modules:
         stub_content = generate_stub_content(
             module,
@@ -254,9 +283,12 @@ def run(output_dir: Path) -> None:
             r"\1  # type: ignore[overload-overlap]",
             stub_content,
         )
+        stub_content = _add_buffer_protocol(stub_content, buffer_classes)
         write_stub_file(stub_content, output_dir, output_name)
 
     _check_deprecated([m for m, _ in modules], patterns)
+    if missing := set(BUFFER_PROTOCOL_CLASSES) - buffer_classes:
+        raise RuntimeError(f"No class in the stubs for {sorted(missing)}.")
     print("All stubs generated successfully!")
 
 

@@ -103,8 +103,6 @@ from spdl.io._transfer import (
     transfer_tensor_h2d as transfer_tensor_h2d,
 )
 from spdl.io._wav import load_wav as load_wav, parse_wav as parse_wav
-
-# C++ extension classes and functions from _libspdl
 from spdl.io.lib._libspdl import (
     AudioCodec as AudioCodec,
     AudioDecoder as AudioDecoder,
@@ -142,6 +140,13 @@ from spdl.io.lib._libspdl_rocm import (
     RocDecUnsupportedStreamError as RocDecUnsupportedStreamError,
     ROCmBuffer as ROCmBuffer,
     ROCmConfig as ROCmConfig,
+)
+
+# C++ extension classes and functions from _libspdl
+from spdl.io.lib._spdl_core import (
+    ChainedBuffer as ChainedBuffer,
+    FileWriter as FileWriter,
+    Writer as Writer,
 )
 
 # C++ extension classes from _spdl_webp
@@ -255,6 +260,9 @@ __all__ = [
     "AudioPackets",
     "CPUBuffer",
     "CPUStorage",
+    "ChainedBuffer",
+    "FileWriter",
+    "Writer",
     "DecodeConfig",
     "DecodersStats",
     "FramesMetadata",
