@@ -18,6 +18,7 @@
 #include <limits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -285,6 +286,49 @@ std::vector<int64_t> encode_png_batch(
         chunks->write_to(out);
       });
   return offsets;
+}
+
+void save_png_batch(
+    std::span<const PngImage> images,
+    std::span<const std::string> paths,
+    const PngEncodeConfig& config,
+    int num_threads) {
+  if (images.size() != paths.size()) {
+    throw std::invalid_argument(
+        "The numbers of images (" + std::to_string(images.size()) +
+        ") and paths (" + std::to_string(paths.size()) + ") differ.");
+  }
+  validate(config);
+  for (size_t i = 0; i < images.size(); ++i) {
+    try {
+      check(images[i]);
+    } catch (const std::invalid_argument& e) {
+      throw std::invalid_argument(
+          std::string{e.what()} + " (the image for " + paths[i] + ")");
+    }
+  }
+  detail::parallel_for(
+      images.size(),
+      detail::get_num_threads(num_threads, images.size()),
+      [&](size_t i) {
+        std::optional<FileWriter> file;
+        try {
+          file.emplace(paths[i]);
+        } catch (const std::exception& e) {
+          throw std::runtime_error(
+              std::string{e.what()} + " (the file " + paths[i] + ")");
+        }
+        try {
+          encode(images[i], config, *file);
+          file->close();
+        } catch (const std::exception& e) {
+          // Only a file that this call opened (and truncated) is removed.
+          file.reset();
+          detail::remove_partial_file(paths[i]);
+          throw std::runtime_error(
+              std::string{e.what()} + " (the file " + paths[i] + ")");
+        }
+      });
 }
 
 } // namespace spdl::core

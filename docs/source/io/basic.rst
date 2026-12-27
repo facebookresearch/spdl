@@ -201,6 +201,18 @@ the page cache. For buffered writes, give
 ``out=spdl.io.FileWriter(path, direct=False)`` to
 :py:func:`spdl.io.encode_webp_image`.
 
+:py:func:`spdl.io.encode_png_image` and :py:func:`spdl.io.save_png_image` do the
+same for PNG, from gray, gray and alpha, RGB and RGBA arrays of ``uint8``. The
+arguments ``compression_level`` and ``filter`` set the compression; the defaults
+are chosen for speed.
+
+.. code-block:: python
+
+   data = spdl.io.encode_png_image(frames[0])
+
+   paths = [f"frames/{i:05d}.png" for i in range(len(frames))]
+   spdl.io.save_png_image(paths, frames)
+
 :py:func:`spdl.io.save_image` saves images with FFmpeg.
 
 Buffer Objects

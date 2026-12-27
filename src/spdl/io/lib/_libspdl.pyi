@@ -49,6 +49,7 @@ from spdl.io.lib._spdl_core import (
     encode_png_batch as encode_png_batch,
     init_glog as init_glog,
     init_tracing as init_tracing,
+    save_png_batch as save_png_batch,
     trace_counter as trace_counter,
     trace_event_begin as trace_event_begin,
     trace_event_end as trace_event_end,

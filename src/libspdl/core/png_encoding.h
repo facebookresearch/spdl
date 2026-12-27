@@ -76,4 +76,20 @@ std::vector<int64_t> encode_png_batch(
     int num_threads,
     Writer& out);
 
+/// Encode images to PNG and write each to its file, with `num_threads`
+/// threads. The threads encode and write.
+///
+/// @param paths The output files, one for each image. Existing files are
+/// overwritten.
+/// @throws std::invalid_argument When the numbers of images and paths differ,
+/// or an image or the configuration is not valid.
+/// @throws std::runtime_error When an image cannot be encoded or written. The
+/// message names the path. The first error stops the work; files written
+/// before it stay.
+void save_png_batch(
+    std::span<const PngImage> images,
+    std::span<const std::string> paths,
+    const PngEncodeConfig& config,
+    int num_threads);
+
 } // namespace spdl::core

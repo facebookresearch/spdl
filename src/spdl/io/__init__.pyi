@@ -74,6 +74,7 @@ from spdl.io._fuse import fuse as fuse
 from spdl.io._image_encoding import (
     encode_png_image as encode_png_image,
     encode_webp_image as encode_webp_image,
+    save_png_image as save_png_image,
     save_webp_image as save_webp_image,
 )
 from spdl.io._nvdec_decoder import NvDecDecoder as NvDecDecoder
@@ -215,6 +216,7 @@ __all__ = [
     # From _image_encoding
     "encode_png_image",
     "encode_webp_image",
+    "save_png_image",
     "save_webp_image",
     # From _preprocessing
     "FilterGraph",
