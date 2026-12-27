@@ -24,4 +24,5 @@ void register_futures(nb::module_&);
 void register_build_info(nb::module_&);
 void register_writers(nb::module_&);
 void register_png(nb::module_&);
+void register_downscale(nb::module_&);
 } // namespace spdl::core::ext

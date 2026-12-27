@@ -904,3 +904,6 @@ class _CompletionQueue:
     def drain(self) -> list[int]: ...
 
     def close(self) -> None: ...
+
+def _fused_downscale_area(factor_height: int, factor_width: int, num_threads: int) -> object:
+    """The operation of `spdl.io.downscale_area` for fused programs."""

@@ -70,6 +70,7 @@ from spdl.io._cuda_video_decoders import (
     cuda_video_decoders as cuda_video_decoders,
     CudaVideoDecoders as CudaVideoDecoders,
 )
+from spdl.io._downscale import downscale_area as downscale_area
 from spdl.io._fuse import fuse as fuse
 from spdl.io._image_encoding import (
     encode_png_image as encode_png_image,
@@ -211,6 +212,8 @@ __all__ = [
     "CudaJpegDecoders",
     "transfer_buffer",
     "transfer_buffer_cpu",
+    # From _downscale
+    "downscale_area",
     # From _fuse
     "fuse",
     # From _image_encoding

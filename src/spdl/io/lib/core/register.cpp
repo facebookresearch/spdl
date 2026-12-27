@@ -26,5 +26,6 @@ NB_MODULE(_spdl_core, m) {
   spdl::core::ext::register_build_info(m);
   spdl::core::ext::register_writers(m);
   spdl::core::ext::register_png(m);
+  spdl::core::ext::register_downscale(m);
 }
 } // namespace

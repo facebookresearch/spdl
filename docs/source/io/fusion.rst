@@ -189,6 +189,9 @@ The following functions are recorded.
 - :py:func:`~spdl.io.load_audio`, :py:func:`~spdl.io.load_video`,
   :py:func:`~spdl.io.load_image`, :py:func:`~spdl.io.load_image_batch` and
   :py:func:`~spdl.io.get_filter_desc`
+- :py:func:`~spdl.io.downscale_area`, when its input is a recorded buffer (for
+  example, the output of :py:func:`~spdl.io.load_image`). Its output is a NumPy
+  array, as without fusion.
 - :py:func:`~spdl.io.transfer_buffer`, :py:func:`~spdl.io.decode_packets_nvdec`,
   :py:func:`~spdl.io.nv12_to_rgb` and :py:func:`~spdl.io.nv12_to_bgr`, when their
   input is recorded and the CUDA extension supports fusion.
@@ -199,6 +202,15 @@ Operations that are not recorded run as usual with the actual values. These
 include streaming demuxing and decoding, :py:func:`~spdl.io.decode_image_nvjpeg`,
 :py:class:`~spdl.io.BSF`, ``load_image_batch(strict=False)``, and attributes
 that are not recorded. The recorded operations are executed before them.
+
+For example, this function decodes an image and makes a copy of half its size
+in one native call:
+
+.. code-block:: python
+
+   @spdl.io.fuse(cache=True)
+   def load_small(src: bytes) -> np.ndarray:
+       return spdl.io.downscale_area(spdl.io.load_image(src), 2)
 
 CUDA operations
 ---------------

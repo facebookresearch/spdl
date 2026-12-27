@@ -20,6 +20,7 @@ set(src
   buffer.cpp
   build.cpp
   codec.cpp
+  downscale.cpp
   future.cpp
   logging.cpp
   packets.cpp

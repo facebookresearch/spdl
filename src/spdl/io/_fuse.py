@@ -34,6 +34,7 @@ __all__ = [
     "_record_sample_decode",
     "_record_convert",
     "_record_cuda",
+    "_record_external",
     "_record_post",
 ]
 
@@ -1399,6 +1400,16 @@ def _record_cuda(
 ) -> Any:
     """Record an operation supplied by the optional CUDA extension."""
     return sym._graph.external(sym, op, kind, media, consume)
+
+
+@_recording
+def _record_external(sym: _Symbol, op: object, kind: str) -> Any:
+    """Record a native operation of another SPDL extension on ``sym``.
+
+    ``op`` is the capsule of a ``spdl::fused::ExternalOp``. The operation
+    reads its input and does not consume it.
+    """
+    return sym._graph.external(sym, op, kind, None, "")
 
 
 @_recording
