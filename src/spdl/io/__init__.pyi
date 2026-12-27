@@ -72,6 +72,7 @@ from spdl.io._cuda_video_decoders import (
 )
 from spdl.io._fuse import fuse as fuse
 from spdl.io._image_encoding import (
+    encode_png_image as encode_png_image,
     encode_webp_image as encode_webp_image,
     save_webp_image as save_webp_image,
 )
@@ -212,6 +213,7 @@ __all__ = [
     # From _fuse
     "fuse",
     # From _image_encoding
+    "encode_png_image",
     "encode_webp_image",
     "save_webp_image",
     # From _preprocessing

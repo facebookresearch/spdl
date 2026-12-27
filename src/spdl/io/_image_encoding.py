@@ -6,7 +6,7 @@
 
 """Encode images to bytes in memory, and save them to files."""
 
-__all__ = ["encode_webp_image", "save_webp_image"]
+__all__ = ["encode_webp_image", "save_webp_image", "encode_png_image"]
 
 import os
 from collections.abc import Sequence
@@ -70,6 +70,21 @@ def _images(data: object) -> "tuple[bool, np.ndarray | list[np.ndarray]]":
     if arr.ndim == 4:
         return True, _as_uint8(arr, 4)
     return False, _as_uint8(arr, 3)
+
+
+def _png_images(data: object) -> "tuple[bool, np.ndarray | list[np.ndarray]]":
+    """`_images` for PNG, where an image can also be 2-D (gray)."""
+
+    def image(d: object) -> np.ndarray:
+        arr = np.asarray(d)
+        return _as_uint8(arr[..., None] if arr.ndim == 2 else arr, 3)
+
+    if isinstance(data, Sequence) and not hasattr(data, "__array_interface__"):
+        return True, [image(d) for d in data]
+    arr = np.asarray(data)
+    if arr.ndim == 4:
+        return True, _as_uint8(arr, 4)
+    return False, image(arr)
 
 
 def _check_single(is_batch: bool, num_threads: int | None, packed: bool) -> None:
@@ -343,4 +358,169 @@ def save_webp_image(
         quality=quality,
         effort=effort,
         num_threads=num_threads or 0,
+    )
+
+
+@overload
+def encode_png_image(
+    data: "Sequence[Array]",
+    *,
+    compression_level: int = 3,
+    filter: str = "none",
+    num_threads: int | None = None,
+    packed: Literal[False] = False,
+    out: None = None,
+) -> list[bytes]: ...
+
+
+@overload
+def encode_png_image(
+    data: "Array | Sequence[Array]",
+    *,
+    compression_level: int = 3,
+    filter: str = "none",
+    num_threads: int | None = None,
+    packed: Literal[True],
+    out: None = None,
+) -> "tuple[bytes, NDArray[np.int64]]": ...
+
+
+@overload
+def encode_png_image(
+    data: "Array",
+    *,
+    compression_level: int = 3,
+    filter: str = "none",
+    num_threads: int | None = None,
+    packed: Literal[False] = False,
+    out: None = None,
+) -> bytes | list[bytes]: ...
+
+
+@overload
+def encode_png_image(
+    data: "Sequence[Array]",
+    *,
+    compression_level: int = 3,
+    filter: str = "none",
+    num_threads: int | None = None,
+    packed: Literal[False] = False,
+    out: Writable,
+) -> "NDArray[np.int64]": ...
+
+
+@overload
+def encode_png_image(
+    data: "Array",
+    *,
+    compression_level: int = 3,
+    filter: str = "none",
+    num_threads: int | None = None,
+    packed: Literal[False] = False,
+    out: Writable,
+) -> "int | NDArray[np.int64]": ...
+
+
+def encode_png_image(
+    data: "Array | Sequence[Array]",
+    *,
+    compression_level: int = 3,
+    filter: str = "none",
+    num_threads: int | None = None,
+    packed: bool = False,
+    out: "Writable | None" = None,
+) -> "bytes | list[bytes] | tuple[bytes, NDArray[np.int64]] | int | NDArray[np.int64]":
+    """Encode an image, or a batch of images, to PNG in memory or to ``out``.
+
+    The function releases the GIL while it encodes, and keeps no state, so
+    many threads can call it at the same time. A batch is encoded on native
+    threads, with one release of the GIL. The threads are created for the
+    call. The defaults are chosen for speed.
+
+    Args:
+        data: One image, or a batch of images, of 8-bit unsigned integers in
+            CPU memory.
+
+            - One image: an array of shape ``(height, width)`` or
+              ``(height, width, 1)`` (gray), ``(height, width, 2)`` (gray
+              and alpha), ``(height, width, 3)`` (RGB) or
+              ``(height, width, 4)`` (RGBA).
+            - A batch: an array of shape ``(N, height, width, C)``, or a
+              sequence of arrays of the shapes of one image, which can have
+              different sizes.
+
+            NumPy arrays, PyTorch tensors and other objects that NumPy can
+            view as an array are accepted. An array that is not C-contiguous
+            is copied.
+        compression_level: The deflate compression level, from 0 (no
+            compression) to 12 (the smallest output, and the slowest). On
+            rendered frames, 1 encodes about 1.7 times as fast as the default
+            3, with about 17% larger output; 6 makes the output about 7%
+            smaller, at half the speed.
+        filter: The filter that the encoder applies to each row before
+            compression. One of ``"none"``, ``"sub"``, ``"up"``,
+            ``"average"``, ``"paeth"`` and ``"adaptive"``, which picks a
+            filter for each row. ``"none"`` is the fastest to encode and to
+            decode, and on rendered frames with flat areas, it also gives the
+            smallest output. The other filters can make the output of images
+            with gradients (for example, photos) smaller.
+        num_threads: A batch only. The number of threads. The default is the
+            number of CPUs. It is capped by the number of images.
+        packed: A batch only. If ``True``, the encoded images are returned in
+            one ``bytes`` object, one after another, with an array of
+            offsets: image ``i`` is ``data[offsets[i]:offsets[i + 1]]``.
+        out: Where the encoded data goes: an SPDL writer such as
+            :py:class:`spdl.io.ChainedBuffer` (written without the GIL), or
+            another object with a ``write`` method, as in
+            :py:func:`encode_webp_image`. The compressor works in one call, so
+            each image is compressed into a scratch buffer of the thread,
+            which is then written as data chunks of 64 KiB.
+
+    Returns:
+        For one image, the encoded image; with ``out``, the number of bytes
+        written. For a batch, a list of the encoded images in the order of
+        ``data``; with ``packed=True``, a tuple of the encoded images in one
+        ``bytes`` object and the offsets (a NumPy array of ``int64`` with
+        ``N + 1`` values); with ``out``, the offsets of the images in the
+        data written to ``out`` (from the first byte written).
+
+    Raises:
+        ValueError: If an argument is not valid, for example
+            ``compression_level`` out of its range, ``num_threads`` or
+            ``packed`` for one image, or ``packed`` with ``out``.
+
+    Example:
+
+        .. code-block:: python
+
+           frames = np.zeros((64, 144, 320, 3), dtype=np.uint8)
+           data = spdl.io.encode_png_image(frames[0])
+           data, offsets = spdl.io.encode_png_image(frames, packed=True)
+
+    .. versionadded:: 0.10.0
+    """
+    from .lib import _spdl_core
+
+    is_batch, images = _png_images(data)
+    _check_single(is_batch, num_threads, packed)
+    if not is_batch:
+        return cast(
+            "bytes | int",
+            _spdl_core.encode_png(
+                cast(np.ndarray, images),
+                compression_level=compression_level,
+                filter=filter,
+                out=out,
+            ),
+        )
+    return cast(
+        "list[bytes] | tuple[bytes, NDArray[np.int64]] | NDArray[np.int64]",
+        _spdl_core.encode_png_batch(
+            images,
+            compression_level=compression_level,
+            filter=filter,
+            num_threads=num_threads or 0,
+            packed=packed,
+            out=out,
+        ),
     )
