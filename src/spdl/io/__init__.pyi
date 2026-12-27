@@ -31,7 +31,6 @@ from spdl.io._config import (
     decode_config as decode_config,
     demux_config as demux_config,
     video_encode_config as video_encode_config,
-    webp_encode_config as webp_encode_config,
 )
 from spdl.io._convert import (
     ArrayInterface as ArrayInterface,
@@ -73,9 +72,8 @@ from spdl.io._cuda_video_decoders import (
 )
 from spdl.io._fuse import fuse as fuse
 from spdl.io._image_encoding import (
-    encode_image as encode_image,
-    encode_images as encode_images,
-    save_images as save_images,
+    encode_webp_image as encode_webp_image,
+    save_webp_image as save_webp_image,
 )
 from spdl.io._nvdec_decoder import NvDecDecoder as NvDecDecoder
 from spdl.io._preprocessing import (
@@ -149,11 +147,6 @@ from spdl.io.lib._spdl_core import (
     Writer as Writer,
 )
 
-# C++ extension classes from _spdl_webp
-from spdl.io.lib._spdl_webp import (  # pyrefly: ignore [missing-import]
-    WebPEncodeConfig as WebPEncodeConfig,
-)
-
 # C++ extension classes and functions from _wav
 from spdl.io.lib._wav import (
     WAVHeader as WAVHeader,
@@ -180,7 +173,6 @@ __all__ = [
     "decode_config",
     "demux_config",
     "video_encode_config",
-    "webp_encode_config",
     # From _convert
     "ArrayInterface",
     "CUDAArrayInterface",
@@ -220,9 +212,8 @@ __all__ = [
     # From _fuse
     "fuse",
     # From _image_encoding
-    "encode_image",
-    "encode_images",
-    "save_images",
+    "encode_webp_image",
+    "save_webp_image",
     # From _preprocessing
     "FilterGraph",
     "get_abuffer_desc",
@@ -249,8 +240,6 @@ __all__ = [
     "load_wav",
     "parse_wav",
     "WAVHeader",
-    # From lib._spdl_webp
-    "WebPEncodeConfig",
     # From lib._libspdl
     "AudioCodec",
     "AudioDecoder",

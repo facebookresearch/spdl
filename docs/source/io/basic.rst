@@ -141,17 +141,17 @@ The following functions encode images (RGB or RGBA arrays of ``uint8``) to WebP
 with libwebp. They release the GIL, and many threads can call them at the same
 time.
 
-- :py:func:`spdl.io.encode_image` encodes one image to ``bytes`` in memory.
-- :py:func:`spdl.io.encode_images` encodes many images on a thread pool, with one
-  release of the GIL. It returns a list of ``bytes``, or the images one after
+- :py:func:`spdl.io.encode_webp_image` encodes one image to ``bytes`` in memory.
+  For a batch of images (an array of shape ``(N, height, width, C)`` or a list of
+  arrays), it encodes them on a thread pool with one release of the GIL, and
+  returns a list of ``bytes``, or with ``packed=True``, the images one after
   another in one ``bytes`` object with their offsets.
-- :py:func:`spdl.io.save_image` saves an image to a file. A path that ends with
-  ``.webp`` is encoded with libwebp; other paths are encoded with FFmpeg.
-- :py:func:`spdl.io.save_images` saves many WebP images on a thread pool. The
-  threads encode the images and write the files.
+- :py:func:`spdl.io.save_webp_image` saves one image to a file, or a batch of
+  images to a list of files. For a batch, the threads of the pool encode the
+  images and write the files.
 
-By default, the images are encoded without loss, as fast as possible. To change
-that, give a configuration from :py:func:`spdl.io.webp_encode_config`.
+By default, the images are encoded without loss, as fast as possible. The
+arguments ``lossless``, ``quality`` and ``effort`` change that.
 
 .. code-block:: python
 
@@ -161,19 +161,47 @@ that, give a configuration from :py:func:`spdl.io.webp_encode_config`.
    frames = np.zeros((64, 144, 320, 3), dtype=np.uint8)
 
    # One image, in memory. `load_image` decodes it back to the same values.
-   data = spdl.io.encode_image(frames[0], "webp")
+   data = spdl.io.encode_webp_image(frames[0])
 
    # Many images, packed in one `bytes` object: image `i` is
    # `data[offsets[i]:offsets[i + 1]]`.
-   data, offsets = spdl.io.encode_images(frames, "webp", packed=True)
+   data, offsets = spdl.io.encode_webp_image(frames, packed=True)
 
    # Smaller lossless output, at about half the speed of the default.
-   config = spdl.io.webp_encode_config(effort=2)
-   spdl.io.save_image("frame.webp", frames[0], encode_config=config)
+   spdl.io.save_webp_image("frame.webp", frames[0], effort=2)
 
    # Many files.
    paths = [f"frames/{i:05d}.webp" for i in range(len(frames))]
-   spdl.io.save_images(paths, frames)
+   spdl.io.save_webp_image(paths, frames)
+
+With ``out``, the encoded data goes to a writer in pieces as the encoder makes
+them, and is not collected into one ``bytes`` object. A batch is written one
+image after another, and the function returns the offsets of the images in the
+written data.
+
+- :py:class:`spdl.io.ChainedBuffer` keeps the data in memory, in a chain of blocks
+  that are never reallocated, and :py:class:`spdl.io.FileWriter` writes it to a
+  file. Both are written in native code, without the GIL.
+  :py:class:`spdl.io.ChainedBuffer` is the recommended destination for many
+  images.
+- Another object with a ``write`` method, such as :py:class:`io.BytesIO` or a
+  file opened in binary mode, is called with the GIL. It gets each piece as a
+  ``bytes`` object, a copy that it can keep.
+
+.. code-block:: python
+
+   buf = spdl.io.ChainedBuffer()
+   for chunk in chunks_of_frames:  # many batches, appended to one buffer
+       offsets = spdl.io.encode_webp_image(chunk, out=buf)
+   data = buf.getvalue()
+
+:py:func:`spdl.io.save_webp_image` writes each file through a
+:py:class:`spdl.io.FileWriter` with its default, direct writes, which do not fill
+the page cache. For buffered writes, give
+``out=spdl.io.FileWriter(path, direct=False)`` to
+:py:func:`spdl.io.encode_webp_image`.
+
+:py:func:`spdl.io.save_image` saves images with FFmpeg.
 
 Buffer Objects
 --------------

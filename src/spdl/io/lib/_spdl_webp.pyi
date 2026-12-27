@@ -36,48 +36,25 @@ def decode_webp_rgb24(data: memoryview, *, storage: spdl.io.lib._spdl_core.CPUSt
     libwebp. The alpha channel is dropped.
     """
 
-class WebPEncodeConfig:
+def encode_webp(data: Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)], *, lossless: bool, quality: float | None, effort: int | None, out: object | None) -> object:
     """
-    The configuration of WebP encoding. Use :py:func:`spdl.io.webp_encode_config` to create one.
-
-    .. versionadded:: 0.10.0
-    """
-
-    def __init__(self, *, lossless: bool = True, quality: float | None = None, effort: int | None = None) -> None: ...
-
-    @property
-    def lossless(self) -> bool:
-        """Encode without loss. If ``False``, the lossy format is used."""
-
-    @property
-    def quality(self) -> float | None:
-        """The quality of lossy encoding, or ``None`` for the default (90)."""
-
-    @property
-    def effort(self) -> int | None:
-        """
-        How much CPU time the encoder spends to make the output smaller, or ``None`` for the default (lossless: 0, lossy: 4).
-        """
-
-    def __repr__(self) -> str: ...
-
-def encode_webp(data: Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)], *, config: WebPEncodeConfig) -> bytes:
-    """Encode an image (``H, W, C``; RGB or RGBA, ``uint8``) to WebP."""
-
-@overload
-def encode_webp_batch(frames: Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)], *, config: WebPEncodeConfig, num_threads: int, packed: bool) -> object: ...
-
-@overload
-def encode_webp_batch(frames: Sequence[Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)]], *, config: WebPEncodeConfig, num_threads: int, packed: bool) -> object:
-    """
-    Encode images to WebP on ``num_threads`` threads (``0``: the number of CPUs). Returns a list of ``bytes``, or with ``packed``, one ``bytes`` object and the offsets of the images in it.
+    Encode an image (``H, W, C``; RGB or RGBA, ``uint8``) to WebP. Returns ``bytes``, or with ``out``, the number of bytes written to ``out.write``.
     """
 
 @overload
-def save_webp_batch(paths: Sequence[str], frames: Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)], *, config: WebPEncodeConfig, num_threads: int) -> None: ...
+def encode_webp_batch(frames: Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)], *, lossless: bool, quality: float | None, effort: int | None, num_threads: int, packed: bool, out: object | None) -> object: ...
 
 @overload
-def save_webp_batch(paths: Sequence[str], frames: Sequence[Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)]], *, config: WebPEncodeConfig, num_threads: int) -> None:
+def encode_webp_batch(frames: Sequence[Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)]], *, lossless: bool, quality: float | None, effort: int | None, num_threads: int, packed: bool, out: object | None) -> object:
+    """
+    Encode images to WebP on ``num_threads`` threads (``0``: the number of CPUs). Returns a list of ``bytes``, or with ``packed``, one ``bytes`` object and the offsets of the images in it. With ``out``, writes the images to ``out.write`` one after another and returns the offsets.
+    """
+
+@overload
+def save_webp_batch(paths: Sequence[str], frames: Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)], *, lossless: bool, quality: float | None, effort: int | None, num_threads: int) -> None: ...
+
+@overload
+def save_webp_batch(paths: Sequence[str], frames: Sequence[Annotated[NDArray[numpy.uint8], dict(order='C', device='cpu', writable=False)]], *, lossless: bool, quality: float | None, effort: int | None, num_threads: int) -> None:
     """
     Encode images to WebP and write each to its path, on ``num_threads`` threads (``0``: the number of CPUs).
     """

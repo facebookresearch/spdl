@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <libspdl/core/detail/parallel_encode.h>
+
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -45,35 +47,36 @@ struct WebpImage {
   int channels = 3;
 };
 
-/// Encode one image to WebP.
+/// Encode one image to WebP, and write the encoded data to `out` in pieces.
 ///
 /// The function keeps no state, so it can run in many threads at the same
-/// time.
+/// time. `out` is written on the calling thread.
 ///
+/// @return The number of bytes written.
 /// @throws std::invalid_argument When the image or the configuration is not
 /// valid.
-/// @throws std::runtime_error When libwebp fails.
-std::string encode_webp(const WebpImage& image, const WebPEncodeConfig& config);
+/// @throws std::runtime_error When libwebp fails. An exception of `out`
+/// stops the encoding and is rethrown.
+size_t encode_webp(
+    const WebpImage& image,
+    const WebPEncodeConfig& config,
+    core::Writer& out);
 
-/// Encode images to WebP, with `num_threads` threads.
+/// Encode images to WebP with `num_threads` threads, and write the encoded
+/// data to `out`, one image after another in the order of `images`.
+///
+/// The threads encode the images into pieces; `out` is written on the
+/// calling thread.
 ///
 /// @param num_threads The number of threads. `0` uses the number of CPUs.
 /// The number is capped by the number of images.
-/// @return The encoded images, in the order of `images`.
-std::vector<std::string> encode_webp_batch(
+/// @return The offsets of the images in the written data: image `i` is
+/// `[offsets[i], offsets[i + 1])`. `offsets` has `images.size() + 1` values.
+std::vector<int64_t> encode_webp_batch(
     std::span<const WebpImage> images,
     const WebPEncodeConfig& config,
-    int num_threads);
-
-/// Encode images to WebP, with `num_threads` threads, into one byte string.
-///
-/// @return The encoded images, one after another, and the offsets: image `i`
-/// is `data[offsets[i], offsets[i + 1])`. `offsets` has `images.size() + 1`
-/// values.
-std::pair<std::string, std::vector<int64_t>> encode_webp_packed(
-    std::span<const WebpImage> images,
-    const WebPEncodeConfig& config,
-    int num_threads);
+    int num_threads,
+    core::Writer& out);
 
 /// Encode images to WebP and write each to its file, with `num_threads`
 /// threads. The threads encode and write.

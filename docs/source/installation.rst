@@ -54,11 +54,13 @@ Build can be customized through the environment variables;
   headers at build time (ROCm, or TheRock's ``rocm-sdk-devel``), and links the
   HIP runtime; rocDecode, libva and Mesa's VA-API driver are loaded at run
   time. Build it for the ROCm major version of the PyTorch it is used with.
-- ``SPDL_USE_WEBP=0``: Do not decode WebP images with
+- ``SPDL_USE_WEBP=0``: Build without
   `libwebp <https://developers.google.com/speed/webp>`_. By default, the build
-  downloads libwebp and links its decoder statically into the separate library
-  ``libspdl_webp``, and SPDL decodes still WebP images with it instead of
-  FFmpeg's WebP decoder.
+  downloads libwebp and links its decoder and encoder statically into the
+  separate library ``libspdl_webp``. SPDL decodes still WebP images with it
+  instead of FFmpeg's WebP decoder, and :py:func:`spdl.io.encode_webp_image` and
+  :py:func:`spdl.io.save_webp_image` encode with it. Without libwebp, these two
+  functions raise ``RuntimeError``.
 - ``SPDL_USE_SYSTEM_LIBWEBP=1``: With ``SPDL_USE_WEBP``, link the libwebp of
   the environment (for example, conda-forge ``libwebp``) instead of building it.
 - ``SPDL_USE_TRACING=1``: Enable `Perfetto <https://perfetto.dev/>`_
@@ -189,9 +191,9 @@ Optional Dependencies
 * `libwebp <https://github.com/webmproject/libwebp>`_ (`BSD-3 <https://github.com/webmproject/libwebp/blob/v1.6.0/COPYING>`_,
   with an `additional patent grant <https://github.com/webmproject/libwebp/blob/v1.6.0/PATENTS>`_)
 
-  The decoder of libwebp is fetched, built and linked statically when SPDL is
-  built with ``SPDL_USE_WEBP`` (the default). The wheels include it, and its
-  license files are installed with SPDL.
+  The decoder and the encoder of libwebp are fetched, built and linked
+  statically when SPDL is built with ``SPDL_USE_WEBP`` (the default). The wheels
+  include them, and the license files of libwebp are installed with SPDL.
 * `Perfetto <https://perfetto.dev/docs/instrumentation/tracing-sdk>`_ (`Apache 2.0 <https://github.com/google/perfetto/blob/v41.0/LICENSE>`_)
 * `CUDA Toolkit <https://developer.nvidia.com/cuda-toolkit>`_ †† (`CUDA Toolkit EULA <https://docs.nvidia.com/cuda/eula/index.html>`_) and the following family of libraries covered by the same EULA
     * `nvJPEG <https://docs.nvidia.com/cuda/nvjpeg/index.html>`_
