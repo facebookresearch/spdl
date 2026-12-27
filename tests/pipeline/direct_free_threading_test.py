@@ -163,7 +163,7 @@ class DirectFreeThreadingContractTest(_DefaultsTestCase):
                 all(value["matches_source"] for value in receipt["methods"].values()),
                 receipt,
             )
-        self.assertEqual(pool_module._CTRL.size, 42)
+        self.assertEqual(pool_module._CTRL.size, 43)
         self.assertFalse(hasattr(pipeline_module, "ArenaAllocationTicket"))
         self.assertIs(pipeline_module.ArenaReservation, ArenaReservation)
 

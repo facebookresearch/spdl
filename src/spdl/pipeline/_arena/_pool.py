@@ -59,7 +59,7 @@ from ._direct import (
 from ._ownership import _export_buffer, _ExportGuard
 from ._pinning import _check_host_budget, _HostRegistration, _local_device
 from ._shm import _attach, _check_space, _create
-from ._sync import _process_exists, _signal_space
+from ._sync import _process_exists, _RegionStopped, _signal_space
 
 _LG: logging.Logger = logging.getLogger(__name__)
 
@@ -70,13 +70,15 @@ __all__ = ["SharedMemorySegmentPool"]
 # dead consumer rather than normal slow-consumer backpressure.
 _DEFAULT_ACQUIRE_TIMEOUT: float = 60.0
 
-# Control segment (<QQBBQQQ>, 42 bytes): published and reclaimed unit counters
+# Control segment (<QQBBQQQB>, 43 bytes): published and reclaimed unit counters
 # (uint64), shared shutdown and channel mode flags (uint8), producer and consumer
-# process IDs (uint64), and the next unit to read (uint64). The read cursor tracks
+# process IDs (uint64), the next unit to read (uint64), and the region-stop flag
+# (uint8), which the next region clears. The read cursor tracks
 # delivery/discard separately from the reclaim watermark: a delivered unit may
 # still have native exports, while an unread unit must block a fresh writer.
 # Mode 0 is unselected; _ORDINARY selects ordinary serialized transport.
-_CTRL: struct.Struct = struct.Struct("<QQBBQQQ")
+_CTRL: struct.Struct = struct.Struct("<QQBBQQQB")
+_REGION_STOP_OFFSET = 42
 _ORDINARY, _DIRECT = 1, 2
 # How long one control-lock acquisition waits. Unit transfer calls keep waiting
 # past it while every other endpoint process is alive; other callers give up.
@@ -109,7 +111,7 @@ def _create_segments(
     ctrl = _create(_CTRL.size + _control_size(count))
     segments = []
     try:
-        _CTRL.pack_into(cast(memoryview, ctrl.buf), 0, 0, 0, 0, 0, 0, 0, 0)
+        _CTRL.pack_into(cast(memoryview, ctrl.buf), 0, 0, 0, 0, 0, 0, 0, 0, 0)
         for _ in range(count):
             segments.append(_create(segment_size))
     except BaseException as error:
@@ -463,6 +465,34 @@ class SharedMemorySegmentPool:
             if not self._closed:
                 self._shutdown = True
                 self._signal_space()
+
+    @property
+    def _region_stopped(self) -> bool:
+        return bool(self._ctrl_view()[_REGION_STOP_OFFSET])
+
+    def _interrupt_region(self) -> None:
+        """Wake a region producer that waits for a free segment, because the region stops.
+
+        Unlike :py:meth:`shutdown_arena`, this is not terminal: the next region
+        that uses the pool clears it with :py:meth:`_resume_region`.
+        """
+        self._set_region_stopped(True)
+
+    def _resume_region(self) -> None:
+        """Clear the stop flag of a previous region before a new region starts."""
+        self._set_region_stopped(False)
+
+    def _set_region_stopped(self, value: bool) -> None:
+        with self._close_lock:
+            if self._closed:
+                return
+        with self._condition(), self._close_lock:
+            if not self._closed:
+                struct.pack_into(
+                    "<B", self._ctrl_view(), _REGION_STOP_OFFSET, 1 if value else 0
+                )
+                if value:
+                    self._signal_space()
 
     def _signal_space(self) -> None:
         """Queue a capacity hint while the caller holds the control lock."""
@@ -934,6 +964,9 @@ class _PoolWriter:
                 if p._count - (p._published - p._reclaimed) >= 1:
                     self._cursor = 0
                     return
+                if p._region_stopped:
+                    p._signal_space()
+                    raise _RegionStopped("the execution region is stopping")
                 if expired or time.monotonic() >= deadline:
                     raise BufferError(
                         "segment pool exhausted: no free segment within acquire_timeout"
