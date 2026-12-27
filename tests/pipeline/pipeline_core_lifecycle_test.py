@@ -321,7 +321,9 @@ class PipelineGetItemTimeoutTest(unittest.TestCase):
             first_timeout = delayed_future.result_timeouts[0]
             self.assertIsNotNone(first_timeout)
             assert first_timeout is not None
-            self.assertLessEqual(first_timeout, 0.01)
+            # The wait is the deadline minus the current time, in floating point, so
+            # it can be larger than the timeout by a rounding error.
+            self.assertLessEqual(first_timeout, 0.01 + 1e-9)
             self.assertFalse(delayed_future.cancelled())
         finally:
             pipeline.stop(timeout=_TIMEOUT)
