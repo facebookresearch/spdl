@@ -204,4 +204,7 @@ cython_debug/
 !/src/spdl/io/lib/archive/
 !/src/spdl/io/lib/archive/*.h
 !/src/spdl/io/lib/archive/*.cpp
+!/src/spdl/io/lib/webp/
+!/src/spdl/io/lib/webp/*.h
+!/src/spdl/io/lib/webp/*.cpp
 !/src/spdl/io/lib/CMakeLists.txt
