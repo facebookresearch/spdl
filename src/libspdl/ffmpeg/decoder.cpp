@@ -269,7 +269,8 @@ void for_each_group(
     // its share for frame threading (see `threads_per_worker`).
     const auto worker_cfg = with_threads(
         cfg, threads_per_worker(get_num_threads(cfg), num_workers));
-    std::vector<std::thread> workers;
+    // The workers are joined when `workers` is destroyed.
+    std::vector<std::jthread> workers;
     workers.reserve(num_workers);
     try {
       for (size_t w = 0; w < num_workers; ++w) {
@@ -279,15 +280,9 @@ void for_each_group(
         });
       }
     } catch (...) {
-      // The workers started use the locals: stop and join them first.
+      // Stop the workers that started, so that they are joined soon.
       next = num_groups;
-      for (auto& worker : workers) {
-        worker.join();
-      }
       throw;
-    }
-    for (auto& worker : workers) {
-      worker.join();
     }
   }
   for (const auto& error : errors) {

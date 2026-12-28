@@ -25,6 +25,7 @@
 #include <mutex>
 #include <optional>
 #include <set>
+#include <stop_token>
 #include <string_view>
 #include <thread>
 #include <tuple>
@@ -387,7 +388,7 @@ class Worker {
   static constexpr size_t kMaxPending = 8;
 
   std::mutex mutex_;
-  std::condition_variable cv_;
+  std::condition_variable_any cv_;
   std::deque<Task> tasks_;
   size_t pending_ = 0;
   uint64_t submitted_ = 0;
@@ -395,15 +396,20 @@ class Worker {
   uint64_t completed_ = 0;
   // Whether each conversion from `completed_` on is done.
   std::deque<bool> done_;
-  bool stop_ = false;
   std::exception_ptr error_;
   size_t max_threads_;
-  std::vector<std::thread> threads_;
+  // Last, so that the threads are stopped and joined first. A stopped thread
+  // returns when no task is left.
+  std::vector<std::jthread> threads_;
 
-  void run() {
+  void add_thread() {
+    threads_.emplace_back([this](std::stop_token stop) { run(stop); });
+  }
+
+  void run(const std::stop_token& stop) {
     std::unique_lock lock{mutex_};
     while (true) {
-      cv_.wait(lock, [&] { return stop_ || !tasks_.empty(); });
+      cv_.wait(lock, stop, [&] { return !tasks_.empty(); });
       if (tasks_.empty()) {
         return;
       }
@@ -443,17 +449,7 @@ class Worker {
 
  public:
   explicit Worker(size_t max_threads) : max_threads_{max_threads} {
-    threads_.emplace_back([this] { run(); });
-  }
-  ~Worker() {
-    {
-      std::lock_guard lock{mutex_};
-      stop_ = true;
-    }
-    cv_.notify_all();
-    for (auto& t : threads_) {
-      t.join();
-    }
+    add_thread();
   }
   Worker(const Worker&) = delete;
   Worker& operator=(const Worker&) = delete;
@@ -469,7 +465,7 @@ class Worker {
     AVFramePtr ref{CHECK_AVALLOCATE(av_frame_clone(frame))};
     std::unique_lock lock{mutex_};
     if (pending_ >= kMaxPending && threads_.size() < max_threads_) {
-      threads_.emplace_back([this] { run(); });
+      add_thread();
     }
     cv_.wait(lock, [&] { return pending_ < kMaxPending; });
     tasks_.push_back(
