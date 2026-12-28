@@ -288,6 +288,31 @@ std::vector<int64_t> encode_png_batch(
   return offsets;
 }
 
+void encode_png_batch(
+    std::span<const PngImage> images,
+    const PngEncodeConfig& config,
+    int num_threads,
+    std::span<Writer* const> outs,
+    const std::function<void(size_t)>& done) {
+  if (images.size() != outs.size()) {
+    throw std::invalid_argument(
+        "The numbers of images (" + std::to_string(images.size()) +
+        ") and writers (" + std::to_string(outs.size()) + ") differ.");
+  }
+  validate(config);
+  for (const auto& image : images) {
+    check(image);
+  }
+  detail::parallel_ordered<bool>(
+      images.size(),
+      detail::get_num_threads(num_threads, images.size()),
+      [&](size_t i) {
+        encode(images[i], config, *outs[i]);
+        return true;
+      },
+      [&](size_t i, bool) { done(i); });
+}
+
 void save_png_batch(
     std::span<const PngImage> images,
     std::span<const std::string> paths,
@@ -307,7 +332,7 @@ void save_png_batch(
           std::string{e.what()} + " (the image for " + paths[i] + ")");
     }
   }
-  detail::parallel_for(
+  detail::run_parallel(
       images.size(),
       detail::get_num_threads(num_threads, images.size()),
       [&](size_t i) {
