@@ -30,6 +30,8 @@ on:
 
 env:
   ARTIFACT: wheel-macos-py${{ inputs.python-version }}${{ inputs.free-threaded }}
+  # The oldest macOS that the wheels support. The wheels are tagged with it.
+  MACOSX_DEPLOYMENT_TARGET: "15.0"
 
 jobs:
   build:
@@ -47,6 +49,13 @@ jobs:
       - name: Build
         env:
           SPDL_USE_TRACING: 1
+          # Build with a Python that uv manages, not one of the runner image.
+          # The wheel takes the platform tag of the Python that builds it. The
+          # python.org Python of the runner is universal2, so the wheels were
+          # tagged universal2, but their libraries are built for arm64 only.
+          # The Homebrew Python is built for the macOS of the runner, so the
+          # wheels would need that macOS version.
+          UV_PYTHON_PREFERENCE: only-managed
         run: |
           xcodebuild -version
           ls -alh /Applications/ | grep Xcode
@@ -56,6 +65,7 @@ jobs:
           install_uv curl
           setup_build_python "${{ inputs.python-version }}" "${{ inputs.free-threaded }}"
           uv build --no-python-downloads --all-packages --wheel
+          check_macos_wheel_tags dist
           mv ./dist ~/package
 
       - uses: actions/upload-artifact@v6
