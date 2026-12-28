@@ -20,6 +20,7 @@
 #include <array>
 #include <climits>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -93,9 +94,17 @@ nb::object encode_batch(
     int num_threads,
     bool packed,
     nb::handle out) {
-  return ::spdl::ext::encode_many(out, packed, [&](Writer& writer) {
-    return encode_png_batch(images, config, num_threads, writer);
-  });
+  return ::spdl::ext::encode_many(
+      out,
+      packed,
+      images.size(),
+      [&](Writer& writer) {
+        return encode_png_batch(images, config, num_threads, writer);
+      },
+      [&](std::span<Writer* const> writers,
+          const std::function<void(size_t)>& done) {
+        encode_png_batch(images, config, num_threads, writers, done);
+      });
 }
 
 } // namespace

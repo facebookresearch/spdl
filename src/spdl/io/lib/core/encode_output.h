@@ -23,6 +23,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -73,62 +75,35 @@ class PyFileWriter : public core::Writer {
   }
 };
 
+/// A new `bytes` object of `size` bytes, and its data. Needs the GIL.
+inline nb::bytes new_bytes(size_t size, char** data) {
+  nb::object ret = nb::steal(
+      PyBytes_FromStringAndSize(nullptr, static_cast<Py_ssize_t>(size)));
+  if (!ret.is_valid()) {
+    throw nb::python_error();
+  }
+  *data = PyBytes_AS_STRING(ret.ptr());
+  return nb::borrow<nb::bytes>(ret);
+}
+
 /// Encoded data that is kept in memory, to be returned as `bytes`.
 class Collected : public core::detail::ChunkList {
-  // Copy the bytes `[start, start + size)`, which begin in chunk `*chunk` at
-  // `*pos` (the offset of that chunk), to `dst`, and move the cursor to the
-  // chunk that holds the next byte.
-  void copy(size_t start, size_t size, char* dst, size_t* chunk, size_t* pos)
-      const {
-    const auto& cs = chunks();
-    while (size > 0) {
-      const auto& c = cs[*chunk];
-      const size_t from = start - *pos;
-      const size_t n = std::min(size, c.size() - from);
-      std::memcpy(dst, c.data() + from, n);
-      dst += n;
-      start += n;
-      size -= n;
-      if (start == *pos + c.size()) {
-        *pos += c.size();
-        ++*chunk;
-      }
-    }
-  }
-
-  static nb::bytes new_bytes(size_t size, char** data) {
-    nb::object ret = nb::steal(
-        PyBytes_FromStringAndSize(nullptr, static_cast<Py_ssize_t>(size)));
-    if (!ret.is_valid()) {
-      throw nb::python_error();
-    }
-    *data = PyBytes_AS_STRING(ret.ptr());
-    return nb::borrow<nb::bytes>(ret);
-  }
-
  public:
-  /// All the data as one `bytes` object. Needs the GIL.
+  /// Copy the data to `dst`, which has room for `size()` bytes, and return the
+  /// end of the copy.
+  char* copy_to(char* dst) const {
+    for (const auto& c : chunks()) {
+      std::memcpy(dst, c.data(), c.size());
+      dst += c.size();
+    }
+    return dst;
+  }
+
+  /// The data as one `bytes` object. Needs the GIL.
   nb::bytes bytes() const {
     char* dst = nullptr;
     auto ret = new_bytes(size(), &dst);
-    size_t chunk = 0, pos = 0;
-    copy(0, size(), dst, &chunk, &pos);
-    return ret;
-  }
-
-  /// The images of a batch as `bytes` objects, cut at `offsets`, in one pass
-  /// over the chunks. Needs the GIL.
-  nb::list split(const std::vector<int64_t>& offsets) const {
-    nb::list ret;
-    size_t chunk = 0, pos = 0;
-    for (size_t i = 0; i + 1 < offsets.size(); ++i) {
-      const auto start = static_cast<size_t>(offsets[i]);
-      const auto n = static_cast<size_t>(offsets[i + 1] - offsets[i]);
-      char* dst = nullptr;
-      auto b = new_bytes(n, &dst);
-      copy(start, n, dst, &chunk, &pos);
-      ret.append(std::move(b));
-    }
+    copy_to(dst);
     return ret;
   }
 };
@@ -174,28 +149,68 @@ nb::object encode_one(nb::handle out, Encode&& encode) {
   return collected.bytes();
 }
 
-/// Encode a batch with `encode(writer)`, which returns the offsets, to `out`
-/// (returns the offsets), or to a list of `bytes` when `out` is `None` (with
-/// `packed`, one `bytes` object and the offsets).
-template <typename Encode>
-nb::object encode_many(nb::handle out, bool packed, Encode&& encode) {
+/// Encode a batch of `n` images. With `out`, `encode_all(writer)` writes the
+/// images to it one after another and returns their offsets, which are
+/// returned. Without `out`, `encode_each(writers, done)` writes image `i` to
+/// `writers[i]` and calls `done(i)` on the calling thread when it is written,
+/// and the images are returned as a list of `bytes` (with `packed`, one
+/// `bytes` object and the offsets). The list is made while the threads encode
+/// the next images.
+template <typename EncodeAll, typename EncodeEach>
+nb::object encode_many(
+    nb::handle out,
+    bool packed,
+    size_t n,
+    EncodeAll&& encode_all,
+    EncodeEach&& encode_each) {
   if (!out.is_none()) {
     if (packed) {
       throw nb::value_error("`packed` does not apply with `out`.");
     }
-    return offsets_array(with_writer(out, std::forward<Encode>(encode)));
+    return offsets_array(with_writer(out, std::forward<EncodeAll>(encode_all)));
   }
-  Collected collected;
-  std::vector<int64_t> offsets;
-  {
-    nb::gil_scoped_release _;
-    offsets =
-        std::forward<Encode>(encode)(static_cast<core::Writer&>(collected));
+  std::vector<std::unique_ptr<Collected>> collected;
+  std::vector<core::Writer*> writers;
+  collected.reserve(n);
+  writers.reserve(n);
+  for (size_t i = 0; i < n; ++i) {
+    writers.push_back(
+        collected.emplace_back(std::make_unique<Collected>()).get());
   }
   if (packed) {
-    return nb::make_tuple(collected.bytes(), offsets_array(std::move(offsets)));
+    {
+      nb::gil_scoped_release _;
+      std::forward<EncodeEach>(encode_each)(
+          std::span<core::Writer* const>{writers}, [](size_t) {});
+    }
+    std::vector<int64_t> offsets(n + 1, 0);
+    for (size_t i = 0; i < n; ++i) {
+      offsets[i + 1] = offsets[i] + static_cast<int64_t>(collected[i]->size());
+    }
+    char* dst = nullptr;
+    auto data = new_bytes(static_cast<size_t>(offsets.back()), &dst);
+    for (const auto& c : collected) {
+      dst = c->copy_to(dst);
+    }
+    return nb::make_tuple(std::move(data), offsets_array(std::move(offsets)));
   }
-  return collected.split(offsets);
+  nb::object ret = nb::steal(PyList_New(static_cast<Py_ssize_t>(n)));
+  if (!ret.is_valid()) {
+    throw nb::python_error();
+  }
+  {
+    nb::gil_scoped_release _;
+    std::forward<EncodeEach>(encode_each)(
+        std::span<core::Writer* const>{writers}, [&](size_t i) {
+          nb::gil_scoped_acquire gil;
+          PyList_SET_ITEM(
+              ret.ptr(),
+              static_cast<Py_ssize_t>(i),
+              collected[i]->bytes().release().ptr());
+          collected[i].reset();
+        });
+  }
+  return ret;
 }
 
 } // namespace spdl::ext

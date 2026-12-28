@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -77,6 +78,21 @@ std::vector<int64_t> encode_webp_batch(
     const WebPEncodeConfig& config,
     int num_threads,
     core::Writer& out);
+
+/// Encode images to WebP with `num_threads` threads, and write image `i` to
+/// `outs[i]`.
+///
+/// The threads write to the writers at the same time; each writer is written
+/// by one thread. When image `i` is written, `done(i)` is called on the
+/// calling thread, in the order of the images, while the threads go on with
+/// the next images. The first error (also of `done`) stops the work and is
+/// thrown.
+void encode_webp_batch(
+    std::span<const WebpImage> images,
+    const WebPEncodeConfig& config,
+    int num_threads,
+    std::span<core::Writer* const> outs,
+    const std::function<void(size_t)>& done);
 
 /// Encode images to WebP and write each to its file, with `num_threads`
 /// threads. The threads encode and write.

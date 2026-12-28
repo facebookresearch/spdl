@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <utility>
@@ -75,6 +76,21 @@ std::vector<int64_t> encode_png_batch(
     const PngEncodeConfig& config,
     int num_threads,
     Writer& out);
+
+/// Encode images to PNG with `num_threads` threads (`0`: the number of CPUs,
+/// capped by the number of images), and write image `i` to `outs[i]`.
+///
+/// The threads write to the writers at the same time; each writer is written
+/// by one thread. When image `i` is written, `done(i)` is called on the
+/// calling thread, in the order of the images, while the threads go on with
+/// the next images. The first error (also of `done`) stops the work and is
+/// thrown.
+void encode_png_batch(
+    std::span<const PngImage> images,
+    const PngEncodeConfig& config,
+    int num_threads,
+    std::span<Writer* const> outs,
+    const std::function<void(size_t)>& done);
 
 /// Encode images to PNG and write each to its file, with `num_threads`
 /// threads. The threads encode and write.

@@ -191,6 +191,37 @@ std::vector<int64_t> encode_webp_batch(
   return offsets;
 }
 
+void encode_webp_batch(
+    std::span<const WebpImage> images,
+    const WebPEncodeConfig& config,
+    int num_threads,
+    std::span<core::Writer* const> outs,
+    const std::function<void(size_t)>& done) {
+  TRACE_EVENT("encoding", "encode_webp_batch");
+  if (images.size() != outs.size()) {
+    throw std::invalid_argument(
+        core::detail::format(
+            "The numbers of images ({}) and writers ({}) differ.",
+            images.size(),
+            outs.size()));
+  }
+  validate(config);
+  for (const auto& image : images) {
+    check(image);
+  }
+  const auto webp_config = make_config(config);
+  core::detail::parallel_ordered<bool>(
+      images.size(),
+      core::detail::get_num_threads(num_threads, images.size()),
+      [&](size_t i) {
+        core::detail::ChunkedWriter writer{*outs[i]};
+        encode(images[i], webp_config, writer);
+        writer.flush();
+        return true;
+      },
+      [&](size_t i, bool) { done(i); });
+}
+
 void save_webp_batch(
     std::span<const WebpImage> images,
     std::span<const std::string> paths,
@@ -214,7 +245,7 @@ void save_webp_batch(
     }
   }
   const auto webp_config = make_config(config);
-  core::detail::parallel_for(
+  core::detail::run_parallel(
       images.size(),
       core::detail::get_num_threads(num_threads, images.size()),
       [&](size_t i) {
