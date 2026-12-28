@@ -129,21 +129,25 @@ class ChainedBuffer : public Writer {
   void release_view();
   size_t num_exports() const;
 
-  /// The blocks: their address, capacity and the number of bytes in each.
-  /// For tests.
+  /// \cond INTERNAL
+  // The blocks: their address, capacity and the number of bytes in each.
+  // For tests.
   struct BlockInfo {
     const uint8_t* data;
     size_t capacity;
     size_t used;
   };
   std::vector<BlockInfo> blocks() const;
+  /// \endcond
 
  private:
+  /// \cond INTERNAL
   struct Block {
     std::unique_ptr<uint8_t[]> data;
     size_t capacity = 0;
     size_t used = 0;
   };
+  /// \endcond
   void append_block(size_t min_size);
   void check_not_exported() const;
 
@@ -248,9 +252,11 @@ class FileWriter : public Writer {
   FileCacheMode mode_ = FileCacheMode::Buffered;
   size_t alignment_ = 1;
   // The buffer: `used_` bytes, which go to the file at `buffer_offset_`.
+  /// \cond INTERNAL
   struct AlignedDeleter {
     void operator()(uint8_t* p) const;
   };
+  /// \endcond
   std::unique_ptr<uint8_t, AlignedDeleter> buffer_;
   size_t buffer_size_ = 0;
   size_t used_ = 0;
