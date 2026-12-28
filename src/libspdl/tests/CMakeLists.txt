@@ -65,6 +65,7 @@ set(test_sources
   smoke_test.cpp
   storage_test.cpp
   stream_info_test.cpp
+  thread_pool_test.cpp
   vorbis_stream_info_test.cpp
   webp_stream_info_test.cpp
   wrappers_test.cpp
