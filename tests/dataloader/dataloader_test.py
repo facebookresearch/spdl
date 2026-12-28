@@ -119,10 +119,14 @@ class TestDataLoader(unittest.TestCase):
             return elapsed
 
         dl = get_dl(src, preprocessor=delay, num_threads=1, buffer_size=1)
-        self.assertGreater(test(dl), 0.8)
+        elapsed_one = test(dl)
+        self.assertGreater(elapsed_one, 0.8)
 
+        # Compared with the run on one thread, not with a fixed time, because
+        # the time to start and stop the pipeline is in both runs, and it is
+        # longer on a slow machine.
         dl = get_dl(src, preprocessor=delay, num_threads=len(src), buffer_size=1)
-        self.assertLess(test(dl), 0.6)
+        self.assertLess(test(dl), elapsed_one / 2)
 
     def test_dataloader_batch(self) -> None:
         """batching works with or without dropping"""
