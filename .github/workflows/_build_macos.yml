@@ -49,13 +49,6 @@ jobs:
       - name: Build
         env:
           SPDL_USE_TRACING: 1
-          # Build with a Python that uv manages, not one of the runner image.
-          # The wheel takes the platform tag of the Python that builds it. The
-          # python.org Python of the runner is universal2, so the wheels were
-          # tagged universal2, but their libraries are built for arm64 only.
-          # The Homebrew Python is built for the macOS of the runner, so the
-          # wheels would need that macOS version.
-          UV_PYTHON_PREFERENCE: only-managed
         run: |
           xcodebuild -version
           ls -alh /Applications/ | grep Xcode
