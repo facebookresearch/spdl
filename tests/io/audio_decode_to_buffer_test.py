@@ -157,9 +157,10 @@ class TestAudioDecodeToBuffer(unittest.TestCase):
 
         with mock.patch.object(_fuse, "_decode_to_buffer", side_effect=merge):
             buffer = fuse(run)(data)
-        ops = [(op, kwargs) for op, kwargs, _, _ in merged]
-        self.assertEqual([op for op, _ in ops], ["open", "demux", "decode"])
-        self.assertTrue(ops[-1][1]["to_buffer"])
+        if _fuse._gil_enabled():  # Without the GIL, fused functions run eagerly.
+            ops = [(op, kwargs) for op, kwargs, _, _ in merged]
+            self.assertEqual([op for op, _ in ops], ["open", "demux", "decode"])
+            self.assertTrue(ops[-1][1]["to_buffer"])
         self.assert_same(buffer, _reference(path, filter_desc, (0.5, 2.0)))
 
 
