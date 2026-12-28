@@ -13,6 +13,14 @@
 #include <arm_neon.h>
 #endif
 
+#if defined(__x86_64__) || defined(_M_X64)
+#define SPDL_DOWNSCALE_X86
+#if defined(_WIN32)
+#include <intrin.h>
+#endif
+#include <immintrin.h>
+#endif
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -155,6 +163,181 @@ void downscale_2x2_gray(const ImageView& src, uint8_t* dst) {
   }
 }
 
+#ifdef SPDL_DOWNSCALE_X86
+// AVX2, chosen at run time: the wheels are built for all x86-64 CPUs.
+#if defined(__GNUC__) || defined(__clang__)
+#define SPDL_DOWNSCALE_AVX2 __attribute__((target("avx2")))
+#define SPDL_DOWNSCALE_XSAVE __attribute__((target("xsave")))
+#else
+// MSVC compiles AVX2 intrinsics without `/arch`.
+#define SPDL_DOWNSCALE_AVX2
+#define SPDL_DOWNSCALE_XSAVE
+#endif
+
+// Whether the CPU has AVX2 and the OS saves its registers.
+#if defined(_WIN32)
+SPDL_DOWNSCALE_XSAVE bool detect_avx2() {
+  int r[4];
+  __cpuid(r, 0);
+  if (r[0] < 7) {
+    return false;
+  }
+  __cpuid(r, 1);
+  constexpr int kOsxsave = 1 << 27;
+  constexpr int kAvx = 1 << 28;
+  if (!(r[2] & kOsxsave) || !(r[2] & kAvx) || (_xgetbv(0) & 0x6) != 0x6) {
+    return false;
+  }
+  __cpuidex(r, 7, 0);
+  return (r[1] >> 5) & 1;
+}
+#else
+// GCC's and Clang's check includes the OS support (XGETBV).
+bool detect_avx2() {
+  return __builtin_cpu_supports("avx2") != 0;
+}
+#endif
+
+bool has_avx2() {
+  static const bool avx2 = detect_avx2();
+  return avx2;
+}
+
+// The sums of the samples of pixel pairs in 8 RGB pixels at `p` (24 bytes):
+// pairs 0-1 and 2-3 in the low lane, 4-5 and 6-7 in the high lane, each as
+// R, G, B, R, G, B and two zeros (16-bit). The high lane is loaded from byte
+// 8, so that no byte after the 24 is read.
+SPDL_DOWNSCALE_AVX2 inline __m256i rgb_pair_sums(const uint8_t* p) {
+  const __m256i v = _mm256_inserti128_si256(
+      _mm256_castsi128_si256(
+          _mm_loadu_si128(reinterpret_cast<const __m128i*>(p))),
+      _mm_loadu_si128(reinterpret_cast<const __m128i*>(p + 8)),
+      1);
+  // The two samples of each channel of a pair, next to each other.
+  const __m256i order = _mm256_setr_epi8(
+      0,
+      3,
+      1,
+      4,
+      2,
+      5,
+      6,
+      9,
+      7,
+      10,
+      8,
+      11,
+      -1,
+      -1,
+      -1,
+      -1, // pixels 0-3
+      4,
+      7,
+      5,
+      8,
+      6,
+      9,
+      10,
+      13,
+      11,
+      14,
+      12,
+      15,
+      -1,
+      -1,
+      -1,
+      -1); // 4-7
+  return _mm256_maddubs_epi16(
+      _mm256_shuffle_epi8(v, order), _mm256_set1_epi8(1));
+}
+
+// 4 means from the pair sums of two rows: `(sum + 2) >> 2`.
+SPDL_DOWNSCALE_AVX2 inline __m256i rgb_means(
+    const uint8_t* p0,
+    const uint8_t* p1) {
+  const __m256i sum = _mm256_add_epi16(rgb_pair_sums(p0), rgb_pair_sums(p1));
+  return _mm256_srli_epi16(_mm256_add_epi16(sum, _mm256_set1_epi16(2)), 2);
+}
+
+// 8 output pixels (24 bytes at `q`) from 16 input pixels of rows `p0`, `p1`.
+SPDL_DOWNSCALE_AVX2 inline void
+rgb_downscale_8(const uint8_t* p0, const uint8_t* p1, uint8_t* q) {
+  // Output pixels 0-3 and 4-7 as 16-bit lanes, packed to bytes: each 64-bit
+  // part has 2 pixels (6 bytes) and 2 zeros, in the order 0-1, 4-5, 2-3, 6-7.
+  const __m256i packed =
+      _mm256_packus_epi16(rgb_means(p0, p1), rgb_means(p0 + 24, p1 + 24));
+  const __m256i ordered =
+      _mm256_permute4x64_epi64(packed, _MM_SHUFFLE(3, 1, 2, 0));
+  const __m256i compact = _mm256_shuffle_epi8(
+      ordered,
+      _mm256_setr_epi8(
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          -1,
+          -1,
+          -1,
+          -1, //
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          -1,
+          -1,
+          -1,
+          -1));
+  // 12 bytes of each lane. The 4 extra bytes of the first store are
+  // overwritten by the second, which writes 12 bytes only.
+  const __m128i hi = _mm256_extracti128_si256(compact, 1);
+  _mm_storeu_si128(
+      reinterpret_cast<__m128i*>(q), _mm256_castsi256_si128(compact));
+  _mm_storel_epi64(reinterpret_cast<__m128i*>(q + 12), hi);
+  const int32_t last = _mm_extract_epi32(hi, 2);
+  std::memcpy(q + 20, &last, 4);
+}
+
+SPDL_DOWNSCALE_AVX2 void downscale_2x2_rgb_avx2(
+    const ImageView& src,
+    uint8_t* dst) {
+  constexpr size_t kBlock = 8;
+  const uint8_t* const data = src.data;
+  const size_t row_stride = src.row_stride;
+  const size_t out_height = src.height / 2;
+  const size_t out_width = src.width / 2;
+  for (size_t y = 0; y < out_height; ++y) {
+    const uint8_t* r0 = data + 2 * y * row_stride;
+    const uint8_t* r1 = r0 + row_stride;
+    uint8_t* d = dst + y * out_width * 3;
+    size_t x = 0;
+    for (; x + kBlock <= out_width; x += kBlock) {
+      rgb_downscale_8(r0 + 6 * x, r1 + 6 * x, d + 3 * x);
+    }
+    for (; x < out_width; ++x) {
+      for (size_t c = 0; c < 3; ++c) {
+        d[3 * x + c] = mean_2x2<3>(r0, r1, 6 * x + c);
+      }
+    }
+  }
+}
+#endif
+
 // 3 or 4 channels: the mean of each sample and the sample of the next pixel,
 // for the whole row (contiguous), then the means of the even pixels are
 // copied to the output, 4 bytes at a time.
@@ -232,6 +415,13 @@ void downscale(
     if constexpr (C == 1) {
       downscale_2x2_gray(src, dst);
     } else {
+#ifdef SPDL_DOWNSCALE_X86
+      if constexpr (C == 3) {
+        if (has_avx2()) {
+          return downscale_2x2_rgb_avx2(src, dst);
+        }
+      }
+#endif
       downscale_2x2_color<C>(src, dst);
     }
 #endif
