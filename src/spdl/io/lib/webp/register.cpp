@@ -20,6 +20,7 @@
 
 #include <climits>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -144,9 +145,17 @@ nb::object encode_batch(
     int num_threads,
     bool packed,
     nb::handle out) {
-  return ext::encode_many(out, packed, [&](core::Writer& writer) {
-    return encode_webp_batch(images, config, num_threads, writer);
-  });
+  return ext::encode_many(
+      out,
+      packed,
+      images.size(),
+      [&](core::Writer& writer) {
+        return encode_webp_batch(images, config, num_threads, writer);
+      },
+      [&](std::span<core::Writer* const> writers,
+          const std::function<void(size_t)>& done) {
+        encode_webp_batch(images, config, num_threads, writers, done);
+      });
 }
 
 void save_batch(

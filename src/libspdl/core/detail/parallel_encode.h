@@ -8,13 +8,13 @@
 
 #pragma once
 
-// Helpers of the image encoders: a thread pool for one call, and the output of
-// encoded data in pieces.
+// Helpers of the image encoders: ordered output of the work of the threads of
+// the pool, and the output of encoded data in pieces.
 
+#include <libspdl/core/detail/thread_pool.h>
 #include <libspdl/core/writer.h>
 
 #include <algorithm>
-#include <atomic>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
@@ -143,67 +143,6 @@ inline int get_num_threads(int num_threads, size_t num_images) {
       std::min<size_t>(static_cast<size_t>(num_threads), num_images));
 }
 
-/// Threads that are joined when the group is destroyed, also when an exception
-/// leaves the scope.
-class ThreadGroup {
- public:
-  ThreadGroup() = default;
-  ThreadGroup(const ThreadGroup&) = delete;
-  ThreadGroup& operator=(const ThreadGroup&) = delete;
-  ThreadGroup(ThreadGroup&&) = delete;
-  ThreadGroup& operator=(ThreadGroup&&) = delete;
-  ~ThreadGroup() {
-    for (auto& t : threads_) {
-      t.join();
-    }
-  }
-
-  template <typename Fn>
-  void add(Fn& fn) {
-    threads_.emplace_back(std::ref(fn));
-  }
-
- private:
-  std::vector<std::thread> threads_;
-};
-
-/// Run `fn(i)` for each `i` in `[0, n)` on `num_threads` threads. The calling
-/// thread is one of them. The first exception stops the work and is rethrown.
-template <typename Fn>
-void parallel_for(size_t n, int num_threads, Fn&& fn) {
-  std::atomic<size_t> next{0};
-  std::atomic<bool> failed{false};
-  std::exception_ptr error;
-  std::mutex mutex;
-  auto work = [&] {
-    while (!failed) {
-      const size_t i = next++;
-      if (i >= n) {
-        return;
-      }
-      try {
-        fn(i);
-      } catch (...) {
-        std::lock_guard<std::mutex> lock{mutex};
-        if (!error) {
-          error = std::current_exception();
-        }
-        failed = true;
-      }
-    }
-  };
-  {
-    ThreadGroup threads;
-    for (int t = 1; t < num_threads; ++t) {
-      threads.add(work);
-    }
-    work();
-  }
-  if (error) {
-    std::rethrow_exception(error);
-  }
-}
-
 /// Run `produce(i)` for each `i` in `[0, n)` on `num_threads` threads, and
 /// `consume(i, result)` on the calling thread, in the order of `i`, as the
 /// results are ready. The threads run at most `2 * num_threads` images ahead
@@ -253,12 +192,10 @@ void parallel_ordered(
     }
   };
   {
-    ThreadGroup threads;
+    std::optional<PoolCalls> threads;
     try {
-      // If a thread cannot start, `fail` stops the threads that started.
-      for (int t = 0; t < std::max(1, num_threads); ++t) {
-        threads.add(work);
-      }
+      // If no thread can start, `fail` reports the error.
+      threads.emplace(static_cast<size_t>(std::max(1, num_threads)), work);
       for (size_t i = 0; i < n; ++i) {
         std::optional<T> r;
         {
