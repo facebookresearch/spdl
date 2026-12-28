@@ -132,6 +132,13 @@ void downscale_2x2_lanes(const ImageView& src, uint8_t* dst) {
     for (; x + kBlock <= out_width; x += kBlock) {
       downscale_16<C>(r0 + 2 * x * C, r1 + 2 * x * C, d + x * C);
     }
+    if (x < out_width && out_width >= kBlock) {
+      // The last pixels: one more block that ends at the end of the row. It
+      // writes some pixels again, with the same values.
+      x = out_width - kBlock;
+      downscale_16<C>(r0 + 2 * x * C, r1 + 2 * x * C, d + x * C);
+      x = out_width;
+    }
     for (; x < out_width; ++x) {
       for (size_t c = 0; c < C; ++c) {
         d[x * C + c] = mean_2x2<C>(r0, r1, 2 * x * C + c);
@@ -328,6 +335,13 @@ SPDL_DOWNSCALE_AVX2 void downscale_2x2_rgb_avx2(
     size_t x = 0;
     for (; x + kBlock <= out_width; x += kBlock) {
       rgb_downscale_8(r0 + 6 * x, r1 + 6 * x, d + 3 * x);
+    }
+    if (x < out_width && out_width >= kBlock) {
+      // The last pixels: one more block that ends at the end of the row. It
+      // writes some pixels again, with the same values.
+      x = out_width - kBlock;
+      rgb_downscale_8(r0 + 6 * x, r1 + 6 * x, d + 3 * x);
+      x = out_width;
     }
     for (; x < out_width; ++x) {
       for (size_t c = 0; c < 3; ++c) {
