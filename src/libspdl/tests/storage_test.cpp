@@ -111,6 +111,11 @@ TEST(CPUStorageTest, KeepsFewFreedBuffers) {
     storages.push_back(std::make_unique<CPUStorage>(size));
     freed.push_back(storages.back()->data());
   }
+  // Free them in the order of `freed`. (The order in which `clear()` destroys
+  // the elements is not specified.)
+  for (auto& storage : storages) {
+    storage.reset();
+  }
   storages.clear();
   std::vector<void*> again;
   for (int i = 0; i < 6; ++i) {
