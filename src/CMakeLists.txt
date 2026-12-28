@@ -31,6 +31,7 @@ endif()
 ###############################################################################
 include(./_cmake/spdl_common_config.cmake)
 include(./_cmake/check_cxx_coroutine.cmake)
+include(./_cmake/check_cxx_jthread.cmake)
 if (SPDL_USE_CUDA)
   if(NOT DEFINED ${CMAKE_CUDA_ARCHITECTURES})
     set(CMAKE_CUDA_ARCHITECTURES 75)
