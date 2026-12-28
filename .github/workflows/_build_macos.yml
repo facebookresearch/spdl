@@ -21,6 +21,11 @@ on:
         required: true
         type: string
       machine:
+        description: "Runner that builds the wheel. Its Xcode must provide std::jthread."
+        default: "macos-26"
+        type: string
+      test-machine:
+        description: "Runner that tests the wheel: the oldest macOS that the wheel supports."
         default: "macos-15"
         type: string
       test-concurrency:
@@ -61,6 +66,13 @@ jobs:
           ls -alh /Applications/ | grep Xcode
 
           set -ex
+          # Fail early if the C++ library of this Xcode does not provide std::jthread
+          # for the deployment target.
+          printf "#include <thread>\\n#include <stop_token>\\nint main() { std::jthread t([](std::stop_token s) { (void)s.stop_requested(); }); }\\n" > /tmp/jthread_check.cpp
+          xcrun clang++ --version
+          xcrun clang++ -std=c++20 -mmacosx-version-min="${MACOSX_DEPLOYMENT_TARGET}" /tmp/jthread_check.cpp -o /tmp/jthread_check
+          /tmp/jthread_check
+
           source .github/scripts/helper.sh
           install_uv curl
           setup_build_python "${{ inputs.python-version }}" "${{ inputs.free-threaded }}"
@@ -95,7 +107,7 @@ jobs:
       fail-fast: false
       matrix:
         ffmpeg-version: ${{ fromJSON( inputs.ffmpeg-versions ) }}
-    runs-on:  "${{ inputs.machine }}"
+    runs-on: "${{ inputs.test-machine }}"
     defaults:
       run:
         shell: bash -el {0}
