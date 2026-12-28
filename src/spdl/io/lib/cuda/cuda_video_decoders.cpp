@@ -36,6 +36,12 @@
 
 #include <stdexcept>
 
+#if defined(__clang__) && !defined(SPDL_USE_NVCODEC)
+// Without NVDEC, some of these functions only raise an error. Newer Clang
+// reports such functions as candidates for `[[noreturn]]`.
+#pragma clang diagnostic ignored "-Wmissing-noreturn"
+#endif
+
 namespace nb = nanobind;
 
 namespace spdl::cuda {
