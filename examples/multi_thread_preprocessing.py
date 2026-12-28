@@ -56,17 +56,23 @@ The following observations can be made.
 
 from __future__ import annotations
 
+import argparse
 import logging
 import multiprocessing
+import multiprocessing.queues
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Sequence
 from multiprocessing import Process, Queue
+from typing import Protocol, TYPE_CHECKING, TypeAlias, TypedDict
 
 import spdl.io
 import torch
 from spdl.pipeline import PipelineBuilder
 from torchvision.datasets import ImageNet
 from torchvision.transforms import Compose, Normalize, PILToTensor, Resize
+
+if TYPE_CHECKING:
+    from typing import Unpack
 
 __all__ = [
     "entrypoint",
@@ -77,6 +83,25 @@ __all__ = [
 
 
 logging.getLogger().setLevel(logging.ERROR)
+
+
+class _Options(TypedDict, total=False):
+    batch_size: int | None
+    normalize: bool
+    transfer: bool
+
+
+class _TestArgs(_Options):
+    root_dir: str
+    split: str
+    max_items: int
+
+
+class _ExpArgs(_TestArgs):
+    num_workers: int
+
+
+_ResultQueue: TypeAlias = "multiprocessing.queues.Queue[tuple[int, float]]"
 
 
 def run_dataloader(
@@ -141,7 +166,9 @@ def exp_torch(
         std=[0.229, 0.224, 0.225],
     )
 
-    def collate(item):
+    def collate(
+        item: list[tuple[torch.Tensor, int]],
+    ) -> tuple[torch.Tensor, torch.Tensor]:
         batch, cls = torch.utils.data.default_collate(item)
         if normalize:
             batch = batch.float() / 255
@@ -159,7 +186,9 @@ def exp_torch(
 
     if transfer:
 
-        def with_transfer(dataloader):
+        def with_transfer(
+            dataloader: Iterable[tuple[torch.Tensor, torch.Tensor | int]],
+        ) -> Iterator[tuple[torch.Tensor, torch.Tensor | int]]:
             for tensor, cls in dataloader:
                 tensor = tensor.cuda()
                 yield tensor, cls
@@ -199,7 +228,7 @@ def exp_spdl(
         scale_height=224,
     )
 
-    def decode_image(path):
+    def decode_image(path: str) -> spdl.io.ImageFrames:
         packets = spdl.io.demux_image(path)
         return spdl.io.decode_packets(packets, filter_desc=filter_desc)
 
@@ -209,7 +238,9 @@ def exp_spdl(
         loader=decode_image,
     )
 
-    def convert(items):
+    def convert(
+        items: Sequence[tuple[spdl.io.ImageFrames, int]],
+    ) -> tuple[torch.Tensor, tuple[int, ...]]:
         frames, cls = list(zip(*items, strict=True))
         buffer = spdl.io.convert_frames(frames)
         tensor = spdl.io.to_torch(buffer).permute(0, 3, 1, 2)
@@ -226,7 +257,9 @@ def exp_spdl(
     if normalize:
         transform = Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225])
 
-        def normalize_item(item):
+        def normalize_item(
+            item: tuple[torch.Tensor, tuple[int, ...]],
+        ) -> tuple[torch.Tensor, tuple[int, ...]]:
             tensor, cls = item
             tensor = tensor.float() / 255
             tensor = transform(tensor)
@@ -247,27 +280,31 @@ def exp_spdl(
 ##############################################################################
 # Execute the test function in subprocess, so as to isolate them
 ##############################################################################
-def exp_torch_(queue, **kwargs):
+class _Experiment(Protocol):
+    def __call__(self, queue: _ResultQueue, /, **kwargs: Unpack[_ExpArgs]) -> None: ...
+
+
+def exp_torch_(queue: _ResultQueue, /, **kwargs: Unpack[_ExpArgs]) -> None:
     queue.put(exp_torch(**kwargs))
 
 
-def exp_spdl_(queue, **kwargs):
+def exp_spdl_(queue: _ResultQueue, /, **kwargs: Unpack[_ExpArgs]) -> None:
     queue.put(exp_spdl(**kwargs))
 
 
-def run_in_process(func, **kwargs):
+def run_in_process(func: _Experiment, **kwargs: Unpack[_ExpArgs]) -> tuple[int, float]:
     queue = Queue()
     Process(target=func, args=[queue], kwargs=kwargs).run()
     return queue.get()
 
 
-def run_test(**kwargs):
-    data = {}
+def run_test(**kwargs: Unpack[_TestArgs]) -> dict[str, tuple[list[int], list[float]]]:
+    data: dict[str, tuple[list[int], list[float]]] = {}
     num_workers_ = [1, 2, 4, 8, 16, 32]
     for func in [exp_torch_, exp_spdl_]:  # exp_torch_thread, exp_spdl]:
         print(func.__name__)
         print("\tnum_workers\tFPS")
-        y = []
+        y: list[float] = []
         for num_workers in num_workers_:
             num_images, elapsed = run_in_process(
                 func, num_workers=num_workers, **kwargs
@@ -281,7 +318,7 @@ def run_test(**kwargs):
     return data
 
 
-def _print(data):
+def _print(data: dict[str, tuple[list[int], list[float]]]) -> None:
     for i, (x, y) in enumerate(data.values()):
         if i == 0:
             print("\t".join(str(v) for v in x))
@@ -304,7 +341,7 @@ def entrypoint(
     """
     multiprocessing.set_start_method("spawn")
 
-    argset = (
+    argset: tuple[_Options, ...] = (
         {"batch_size": None},
         {"batch_size": batch_size},
         {"batch_size": batch_size, "normalize": True},
@@ -317,9 +354,7 @@ def entrypoint(
         _print(data)
 
 
-def _parse_args():
-    import argparse
-
+def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--root-dir",
