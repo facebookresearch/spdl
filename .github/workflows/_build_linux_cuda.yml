@@ -304,8 +304,11 @@ jobs:
           # Note: Somehow NumPy got downgraded to 1.24 when using FFmpeg 7.1, so adding constraint here.
           # Note: Matplotlib comes from PyPI. The Python 3.15 matplotlib-base build needs
           # ICU >= 78.3 (libraqm -> libharfbuzz); FFmpeg 4.4.2-7.1 need libxml2 < 2.14 (ICU <= 75).
-          conda install -q numba pytest pytest-xdist pytest-timeout parameterized \
-              "ffmpeg==${{ matrix.ffmpeg-version }}" libiconv 'numpy>=2'
+          # numba is optional: conda-forge has no free-threaded numba for some Python
+          # versions, and no test needs it. Try with numba first, so that it is in the
+          # same transaction where it is available.
+          packages=(pytest pytest-xdist pytest-timeout parameterized "ffmpeg==${{ matrix.ffmpeg-version }}" libiconv 'numpy>=2')
+          conda install -q numba "${packages[@]}" || conda install -q "${packages[@]}"
 
           # Install SPDL
           install_wheel_artifacts "${HOME}/package" conda run -n test_env python -m pip install
