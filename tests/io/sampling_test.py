@@ -433,7 +433,7 @@ class TestSamplingConfig(unittest.TestCase):
         ]
         for config in configs:
 
-            def run(path: str, config: Any = config) -> object:
+            def run(path: str, config: Any = config) -> np.ndarray:
                 frames = spdl.io.sample_decode_video(
                     spdl.io.demux_video(path),
                     sampling_config=config,
@@ -442,9 +442,9 @@ class TestSamplingConfig(unittest.TestCase):
                 return spdl.io.to_numpy(spdl.io.convert_frames(frames))
 
             with self.subTest(config=config):
-                np.testing.assert_array_equal(
-                    spdl.io.fuse(run)(self.src.path), run(self.src.path)
-                )
+                # The frames are only converted, so fused, they are decoded
+                # into the buffer, and converted to RGB with SPDL's kernel.
+                assert_rgb_close(spdl.io.fuse(run)(self.src.path), run(self.src.path))
 
 
 def _encode(codec: str, vsync: str) -> str:
