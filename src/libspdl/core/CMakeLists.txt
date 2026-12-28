@@ -25,6 +25,7 @@ set(srcs
   detail/container_ops.cpp
   detail/deflate.cpp
   detail/logging.cpp
+  detail/thread_pool.cpp
   detail/yuv_to_rgb.cpp
   buffer.cpp
   codec.cpp
