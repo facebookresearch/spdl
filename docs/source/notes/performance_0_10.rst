@@ -7,8 +7,9 @@ This note compares the speed of SPDL 0.9.0 and SPDL 0.10.0. Version 0.10.0
 changes many parts of SPDL: the decoders of video, audio and images on the
 CPU, the decoding on the GPU, and the pipeline. This note shows how these
 changes affect the speed of common tasks. Both versions do the same tasks on
-the same machines. Each figure shows one kind of task, and the table under it
-gives the same values as numbers.
+the same machines. The note also shows the speed of two new features of
+v0.10.0, image encoding and downscaling. Each figure shows one kind of task,
+and the table under it gives the same values as numbers.
 
 All the values in this note are results of our benchmarks. The speed of
 decoding depends on the CPU, the GPU, the media format and the number of
@@ -39,6 +40,11 @@ so the callers keep only some of the CPU cores busy, in both versions. These
 values show the speed of a Python program that calls the function in a loop,
 not the limit of the library.
 
+The figures of the new features (image encoding and downscaling) show only
+v0.10.0. They use other markers: the open triangle is the value with 1 Python
+thread, the filled diamond is the value with 16 Python threads, and the cross
+is the value of one batch call with 16 native threads.
+
 Hardware and software
 ---------------------
 
@@ -46,7 +52,7 @@ Hardware and software
   GPU. Before and after each run, a short speed test confirmed that the
   machine ran at the normal clock speed of this type.
 - Arm CPU: the Arm (AArch64) CPU of an NVIDIA GB300 machine, with 35 cores
-  for the benchmark.
+  for the benchmark. The image encoding and downscaling tasks had 72 cores.
 - GPU: one NVIDIA H100 GPU.
 - Software: Python 3.12, FFmpeg 7.1.1 and PyTorch 2.14.1, in one environment
   for both SPDL versions.
@@ -54,6 +60,11 @@ Hardware and software
   package of v0.9.0 does not include nvJPEG, so the nvJPEG tasks use v0.9.0
   built from source with nvJPEG.
 - SPDL v0.10.0: the packages that the SPDL repository builds for the release.
+  We measured the CPU decoding and pipeline tasks two times: first with the
+  packages of commit ``92b8dfb5``, and again with the packages of commit
+  ``da5c96b4``. The GPU tasks use the packages of commit ``92b8dfb5``. The
+  image encoding and downscaling tasks use the packages of commit
+  ``da5c96b4``.
 
 How we measured
 ---------------
@@ -67,9 +78,25 @@ The input data was in memory (``bytes``), unless the task says otherwise. The
 functions used their default settings: RGB24 output and one decoder thread,
 unless the task says otherwise.
 
+In the second run of the CPU tasks, only the stop of a process region changed
+by more than the noise of the measurement: it took 3.3 seconds with commit
+``92b8dfb5`` and 0.39 seconds with commit ``da5c96b4``, on both CPUs. The note
+shows the stop times of commit ``da5c96b4``. For all the other tasks, the
+note shows the values of the first run, because the second run gave the same
+values within the noise.
+
 v0.10.0 changes some decoded values slightly, for example the conversion from
 YUV to RGB. An untimed pass compared the outputs of the two versions. The
 differences agree with the changes that the v0.10.0 release notes list.
+
+The image encoding and downscaling tasks ran only v0.10.0, in separate runs.
+For each number of threads, the caller threads stayed alive across the passes,
+and each thread took the next image when it was free. There were 3 rounds of
+one untimed pass and 3 timed passes, and each value is the mean of the 3
+rounds. Each batch call got the same images as one pass of the 16 threads.
+Every task kept all its outputs until the end of a pass, so that the memory
+use is the same for all the ways to call the function. The BLAS library of
+NumPy used one thread (``OPENBLAS_NUM_THREADS=1``).
 
 Video decoding on the CPU
 -------------------------
@@ -396,6 +423,188 @@ levels. Lossless WebP gives the same values in both versions.
      - 728
      - 1,093
 
+.. _perf-0-10-image-encoding:
+
+Image encoding on the CPU
+-------------------------
+
+.. image:: ../_static/data/benchmark_versions_image_encode.png
+   :width: 100%
+   :alt: Images per second of SPDL 0.10.0 for WebP lossless, WebP lossy and PNG encoding on the x86-64 CPU and the Arm CPU, with 1 Python thread, 16 Python threads and one batch call.
+
+Image encoding is new in v0.10.0, so this section shows only v0.10.0.
+:py:func:`spdl.io.encode_webp_image` encodes WebP with libwebp, and
+:py:func:`spdl.io.encode_png_image` encodes PNG with libdeflate. Each function
+encodes one image, or a list of images on native threads with one call.
+
+The inputs are RGB images in two sets: 512 computer-rendered frames at
+320x144, which have large areas of the same color, and 64 natural video frames at
+456x256 (frames of Kinetics-400 clips). The tasks use these calls:
+
+- WebP lossless: ``encode_webp_image(image)``. The default is lossless, with
+  ``effort=0`` (the fastest preset of libwebp).
+- WebP lossy: ``encode_webp_image(image, lossless=False, quality=90)``.
+- PNG: ``encode_png_image(image)``. The default is compression level 3 and
+  no row filter.
+- One batch call: ``encode_webp_image(images, num_threads=16)`` (with the
+  same options) and ``encode_png_image(images, num_threads=16)``.
+
+The encoding functions release the GIL while they encode, so 16 Python
+threads encode about 16 times as many images per second as 1 thread. The
+batch call gives the same speed as 16 Python threads, within 4%. It is a
+simpler way to encode a list of images in parallel.
+
+The default PNG encoding uses no row filter, because this is the fastest to
+encode and to decode. Images with smooth changes of color, such as the
+natural frames, make smaller files with a row filter (the ``filter`` argument
+of :py:func:`spdl.io.encode_png_image`), but the encoding is slower.
+
+Output check: the lossless WebP and PNG outputs decode to the input images
+exactly.
+
+.. list-table:: Image encoding on the CPU, SPDL 0.10.0
+   :header-rows: 1
+
+   * - Task
+     - Hardware
+     - 1 Python thread, images/s (higher is better)
+     - 16 Python threads, images/s (higher is better)
+     - One batch call, images/s (higher is better)
+     - Bytes for each image (lower is better)
+   * - WebP lossless, rendered 320x144
+     - x86-64 CPU
+     - 512
+     - 8,158
+     - 7,906
+     - 52,966
+   * - WebP lossless, rendered 320x144
+     - Arm CPU
+     - 502
+     - 7,934
+     - 8,256
+     - 52,966
+   * - WebP lossless, natural 456x256
+     - x86-64 CPU
+     - 223
+     - 3,558
+     - 3,431
+     - 105,275
+   * - WebP lossless, natural 456x256
+     - Arm CPU
+     - 221
+     - 3,523
+     - 3,630
+     - 108,396
+   * - WebP lossy q90, rendered 320x144
+     - x86-64 CPU
+     - 185
+     - 2,931
+     - 2,921
+     - 12,124
+   * - WebP lossy q90, rendered 320x144
+     - Arm CPU
+     - 197
+     - 3,128
+     - 3,123
+     - 12,124
+   * - WebP lossy q90, natural 456x256
+     - x86-64 CPU
+     - 89.6
+     - 1,420
+     - 1,421
+     - 15,780
+   * - WebP lossy q90, natural 456x256
+     - Arm CPU
+     - 91.8
+     - 1,458
+     - 1,456
+     - 15,770
+   * - PNG, rendered 320x144
+     - x86-64 CPU
+     - 676
+     - 10,475
+     - 10,581
+     - 68,118
+   * - PNG, rendered 320x144
+     - Arm CPU
+     - 969
+     - 15,047
+     - 15,477
+     - 68,118
+   * - PNG, natural 456x256
+     - x86-64 CPU
+     - 262
+     - 4,117
+     - 4,143
+     - 209,470
+   * - PNG, natural 456x256
+     - Arm CPU
+     - 365
+     - 5,789
+     - 5,881
+     - 213,031
+
+.. _perf-0-10-downscale:
+
+Downscaling images on the CPU
+-----------------------------
+
+.. image:: ../_static/data/benchmark_versions_downscale.png
+   :width: 100%
+   :alt: Images per second of SPDL 0.10.0 for downscaling images by 2 on the x86-64 CPU and the Arm CPU, with 1 Python thread, 16 Python threads and one batch call.
+
+Downscaling is new in v0.10.0, so this section shows only v0.10.0.
+:py:func:`spdl.io.downscale_area` makes a smaller copy of an image. It reduces
+the size by an integer factor with an area filter: each output pixel is the
+mean of a block of input pixels. These tasks reduce the size by 2, so each
+output pixel is the mean of 2x2 input pixels. The inputs are the two sets of
+images of the encoding tasks.
+
+The tasks call ``downscale_area(image, 2)``, which returns a NumPy array. The
+batch call is ``downscale_area(images, 2, num_threads=16)``, which returns a
+list of NumPy arrays.
+
+One call takes only 7 to 38 microseconds. So with 16 Python threads, the
+Python code between the calls holds the GIL for a large part of the time, and
+the speed is only 1.3 to 4.6 times the speed of 1 thread (†). The batch call
+processes all the images in one native call, so it gives 2.5 to 3.7 times the
+speed of 16 Python threads. Use the batch call to downscale many images. The
+passes of the batch call are short, so its values vary more between the
+rounds (up to 20%) than the other values.
+
+Output check: each output pixel is the mean of its 2x2 input pixels, rounded
+to the nearest integer. The outputs are the same as the outputs of a second
+area filter implementation for all the images.
+
+.. list-table:: Downscaling by 2 on the CPU, SPDL 0.10.0
+   :header-rows: 1
+
+   * - Task
+     - Hardware
+     - 1 Python thread, images/s (higher is better)
+     - 16 Python threads (†), images/s (higher is better)
+     - One batch call, images/s (higher is better)
+   * - Rendered 320x144 to 160x72
+     - x86-64 CPU
+     - 60,148
+     - 141,229
+     - 452,573
+   * - Rendered 320x144 to 160x72
+     - Arm CPU
+     - 144,889
+     - 188,917
+     - 695,854
+   * - Natural 456x256 to 228x128
+     - x86-64 CPU
+     - 26,142
+     - 119,896
+     - 298,302
+   * - Natural 456x256 to 228x128
+     - Arm CPU
+     - 71,356
+     - 176,161
+     - 491,215
+
 JPEG decoding on the GPU
 ------------------------
 
@@ -502,9 +711,9 @@ tasks measure how long it takes to start and to stop a process region:
      - x86-64 CPU
      - seconds
      - 27.04
-     - 3.31
+     - 0.39
    * - Stop of a process region
      - Arm CPU
      - seconds
      - 27.03
-     - 3.30
+     - 0.39
