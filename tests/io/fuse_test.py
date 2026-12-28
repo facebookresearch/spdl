@@ -796,7 +796,7 @@ class FuseLazyTest(_FuseTestCase):
         ]
         for config, desc in cases:
 
-            def run(src: bytes, config: Any = config, desc: str = desc) -> object:
+            def run(src: bytes, config: Any = config, desc: str = desc) -> np.ndarray:
                 frames = spdl.io.sample_decode_video(
                     spdl.io.demux_video(src), sampling_config=config, filter_desc=desc
                 )
@@ -804,7 +804,9 @@ class FuseLazyTest(_FuseTestCase):
 
             with self.subTest(config=config), warnings.catch_warnings():
                 warnings.simplefilter("ignore", UserWarning)
-                np.testing.assert_array_equal(fuse(run)(data), run(data))
+                # The frames are only converted, so fused, they can be decoded
+                # into the buffer, and converted to RGB with SPDL's kernel.
+                assert_rgb_close(fuse(run)(data), run(data))
 
     def test_sample_decode_video_errors(self) -> None:
         """The errors of a recorded `sample_decode_video` are those of eager
@@ -1682,6 +1684,55 @@ class FuseTracingErrorTest(unittest.TestCase):
 
         with self.assertRaisesRegex(ValueError, "used after sample decoding"):
             load(b"dummy")
+
+    def test_frames_used_after_conversion(self) -> None:
+        """`convert_frames` consumes the frames, with and without fusion, so a
+        later use of the frames raises `TypeError` in both cases."""
+        data = _read_sample(_VIDEO_CMD)
+
+        def load(src: bytes) -> object:
+            frames = spdl.io.decode_packets(spdl.io.demux_video(src))
+            buffer = spdl.io.convert_frames(frames)
+            return buffer, frames.metadata
+
+        with _eager(), warnings.catch_warnings():
+            # The bindings warn about the use of the consumed object.
+            warnings.simplefilter("ignore", RuntimeWarning)
+            with self.assertRaises(TypeError):
+                load(data)
+        with self.assertRaisesRegex(TypeError, "used after conversion"):
+            fuse(load)(data)
+
+    def test_frames_in_a_batch_used_after_conversion(self) -> None:
+        """`convert_frames` of a list consumes all the frames of the list."""
+        data = _read(_image_samples(2))
+
+        @fuse
+        def load(srcs: list[bytes]) -> object:
+            frames = [spdl.io.decode_packets(spdl.io.demux_image(s)) for s in srcs]
+            spdl.io.convert_frames(frames)
+            return frames[1].metadata
+
+        with self.assertRaisesRegex(TypeError, "used after conversion"):
+            load(data)
+
+    def test_frames_cloned_before_conversion(self) -> None:
+        """A clone made before `convert_frames` can be used after it, with and
+        without fusion, with the same results."""
+        data = _read_sample(_VIDEO_CMD)
+
+        def load(src: bytes) -> tuple[np.ndarray, list[int]]:
+            frames = spdl.io.decode_packets(spdl.io.demux_video(src))
+            copy = frames.clone()
+            buffer = spdl.io.convert_frames(frames)
+            return spdl.io.to_numpy(buffer), list(copy.metadata.pts)
+
+        with _eager():
+            ref = load(data)
+        for _ in range(2):
+            hyp = fuse(load)(data)
+            np.testing.assert_array_equal(hyp[0], ref[0])
+            self.assertEqual(hyp[1], ref[1])
 
     def test_python_object_output(self) -> None:
         """Python objects and containers in the result are preserved."""

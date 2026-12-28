@@ -213,7 +213,9 @@ class TestDecodeToBuffer(unittest.TestCase):
 
         def run_and_query(src: str) -> tuple[spdl.io.CPUBuffer, list[int]]:
             frames = spdl.io.decode_packets(spdl.io.demux_video(src))
-            return spdl.io.convert_frames(frames), frames.metadata.pts
+            # Before the conversion, which consumes the frames.
+            pts = frames.metadata.pts
+            return spdl.io.convert_frames(frames), pts
 
         fused = spdl.io.fuse(run)
         for _ in range(3):

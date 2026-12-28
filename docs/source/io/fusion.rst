@@ -335,11 +335,13 @@ Do not decorate generators and coroutines
    generators and coroutines, happens before their body runs. Decorate a
    regular function that they call instead.
 
-Packets are consumed by decoding
+Packets are consumed by decoding, and frames by conversion
    As with eager calls, :py:func:`~spdl.io.decode_packets` and
-   :py:func:`~spdl.io.sample_decode_video` consume the packets. Using the
-   packets after that raises an error. Use ``packets.clone()`` to decode the
-   same packets multiple times.
+   :py:func:`~spdl.io.sample_decode_video` consume the packets, and
+   :py:func:`~spdl.io.convert_frames` consumes the frames. Using them after
+   that raises ``TypeError``, as without :py:func:`~spdl.io.fuse`. Use
+   ``packets.clone()`` to decode the same packets multiple times, and read the
+   metadata of the frames (or make ``frames.clone()``) before the conversion.
 
 Returned values
    The placeholders in the returned value are replaced with the actual

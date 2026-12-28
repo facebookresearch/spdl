@@ -259,6 +259,16 @@ class _UsageValueError(_UsageError, ValueError):
     pass
 
 
+class _ConsumedError(_UsageError, TypeError, ValueError):
+    """A use of a value that an operation consumed, e.g. frames after
+    ``convert_frames``.
+
+    Without ``fuse``, the native function rejects the consumed object with
+    ``TypeError``. Fused functions raised ``ValueError`` for consumed packets
+    before, so it is both.
+    """
+
+
 class _FusionError(BaseException):
     """Raised when recording a call fails, as opposed to executing it.
 
@@ -647,7 +657,11 @@ class _Graph:
         if media is not None and sym._media != media:
             raise _UsageTypeError(f"Expected {media} {sym._kind}, but found {sym!r}.")
         if sym._consumed:
-            raise _UsageValueError(f"{sym!r} is used after {sym._consumed}.")
+            raise _ConsumedError(
+                f"{sym!r} is used after {sym._consumed}, which consumed it. "
+                "To use it after that, use a clone made before: "
+                f"`{sym._kind}.clone()`."
+            )
         if consume:
             sym._consumed = consume
         return sym
@@ -840,7 +854,7 @@ class _Graph:
         dest_regs = [] if dest is None else [dest]
         if isinstance(frames, _FramesListSymbol):
             # The list of images is one video frames value.
-            sym = self.use(frames, "frames")
+            sym = self.use(frames, "frames", consume="conversion")
             out = self._new("buffer")
             self._emit(
                 "convert",
@@ -861,7 +875,7 @@ class _Graph:
         )
         if not items:
             raise _UsageValueError("`frames` must not be empty.")
-        syms = [self.use(f, "frames") for f in items]
+        syms = [self.use(f, "frames", consume="conversion") for f in items]
         if len({s._media for s in syms}) != 1:
             raise _UsageTypeError("All the frames must be the same media type.")
         out = self._new("buffer")
