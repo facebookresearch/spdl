@@ -18,6 +18,10 @@ if TYPE_CHECKING:
 
 __all__ = ["downscale_area"]
 
+# Looked up once, for the common case of `downscale_area`.
+_NDARRAY = np.ndarray
+_active_graph = _fuse._ACTIVE.get
+
 
 def _factors(factor: int | tuple[int, int]) -> tuple[int, int]:
     match factor:
@@ -132,17 +136,15 @@ def downscale_area(
 
     .. versionadded:: 0.10.0
     """
-    core = _lib._spdl_core
-    if (
-        type(data) is np.ndarray
-        and type(factor) is int
-        and _fuse._active_graph() is None
-    ):
-        # The common case, without the checks below.
+    if type(data) is _NDARRAY and type(factor) is int and _active_graph() is None:
+        # The common case, without the checks below. (With many threads, the
+        # time of each call with the GIL held limits the speed.)
+        fast = _lib._spdl_core._downscale_area_buffer  # type: ignore[attr-defined]
         try:
-            return core._downscale_area(data, factor, factor, num_threads)  # type: ignore[attr-defined]
+            return fast(data, factor, factor, num_threads)
         except TypeError:
             pass
+    core = _lib._spdl_core
     if type(factor) is int:
         height = width = factor
     else:

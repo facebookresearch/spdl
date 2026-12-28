@@ -25,6 +25,9 @@ if TYPE_CHECKING:
     CUDABuffer = _libspdl_cuda.CUDABuffer
 
 
+# `numpy.ndarray`, after the first call of `to_numpy`.
+_ndarray: type | None = None
+
 __all__ = [
     "to_numba",
     "to_numpy",
@@ -109,10 +112,10 @@ def to_numpy(buffer: ArrayInterface) -> "NDArray":
     See also:
         https://numpy.org/doc/stable/reference/arrays.interface.html
     """
+    global _ndarray
     # A NumPy array, for example the output of `downscale_area`, is returned
-    # as it is. (`np` is imported only when needed, so the type is checked by
-    # name.)
-    if (t := type(buffer)).__name__ == "ndarray" and t.__module__ == "numpy":
+    # as it is.
+    if type(buffer) is _ndarray:
         return cast("NDArray", buffer)
     if isinstance(buffer, _fuse._Symbol):
         buffer = _fuse._unwrap_materialized(buffer)
@@ -127,6 +130,8 @@ def to_numpy(buffer: ArrayInterface) -> "NDArray":
         raise RuntimeError(
             "The given object does not have `__array_interface__` attribute."
         )
+    # `np` is imported only when needed, so the type is kept at the first call.
+    _ndarray = np.ndarray
     return np.array(buffer, copy=False)
 
 
