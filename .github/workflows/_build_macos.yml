@@ -21,6 +21,11 @@ on:
         required: true
         type: string
       machine:
+        description: "Runner that builds the wheel. Its Xcode must provide std::jthread."
+        default: "macos-26"
+        type: string
+      test-machine:
+        description: "Runner that tests the wheel: the oldest macOS that the wheel supports."
         default: "macos-15"
         type: string
       test-concurrency:
@@ -54,6 +59,7 @@ jobs:
           ls -alh /Applications/ | grep Xcode
 
           set -ex
+
           source .github/scripts/helper.sh
           install_uv curl
           setup_build_python "${{ inputs.python-version }}" "${{ inputs.free-threaded }}"
@@ -88,7 +94,7 @@ jobs:
       fail-fast: false
       matrix:
         ffmpeg-version: ${{ fromJSON( inputs.ffmpeg-versions ) }}
-    runs-on:  "${{ inputs.machine }}"
+    runs-on: "${{ inputs.test-machine }}"
     defaults:
       run:
         shell: bash -el {0}
