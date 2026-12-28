@@ -38,11 +38,19 @@ install_uv() (
 )
 
 # Arguments: Python version, free-threaded marker ("ft" or empty).
+# The later `uv build` of the caller uses the same Python, because this
+# function exports UV_PYTHON_PREFERENCE.
 setup_build_python() {
     local python_version=$1 free_threaded=${2:-}
     if [[ "${free_threaded}" == ft ]]; then
         python_version="${python_version}t"
     fi
+    # Build every wheel with a Python that uv manages, never with one of the
+    # build machine. The Pythons of the machines differ between images (for
+    # example, the Homebrew Python of a macOS runner is built for the macOS
+    # of the runner, and the wheel takes the platform of the Python that
+    # builds it).
+    export UV_PYTHON_PREFERENCE=only-managed
     uv --version || return $?
     uv python pin "${python_version}" || return $?
     uv python list --only-installed || return $?
