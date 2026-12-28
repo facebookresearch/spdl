@@ -15,6 +15,12 @@
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 
+#if defined(__clang__) && !defined(SPDL_USE_CUDA)
+// Without CUDA, some of these functions only raise an error. Newer Clang
+// reports such functions as candidates for `[[noreturn]]`.
+#pragma clang diagnostic ignored "-Wmissing-noreturn"
+#endif
+
 namespace nb = nanobind;
 
 // Workaround for -Werror,-Wunused-variable in case SPDL_USE_CUDA
