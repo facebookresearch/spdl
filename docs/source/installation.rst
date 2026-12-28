@@ -92,10 +92,9 @@ Requirements
 
 * Runtime Requirements and dependencies
     - Python 3.11+
-    - NumPy
-    - (Optional) PyTorch
-    - (Optional) Numba
-    - (Optional) Jax
+    - NumPy, for ``spdl-io`` (``spdl-core`` has no dependencies)
+    - (Optional) PyTorch, Numba, JAX: imported only when you call the
+      functions that use them
     - (Optional) CUDA runtime
     - (Optional) nvJPEG, for GPU JPEG decoding (see
       :ref:`GPU JPEG decoding <installation-nvjpeg>`)

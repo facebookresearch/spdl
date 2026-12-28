@@ -6,6 +6,11 @@ explore the design of performant data loading.
 It provides flexible pipeline abstraction and a set of operations used
 for processing array data.
 
+SPDL does not depend on any ML framework. The pipeline package
+(`spdl-core`) has no dependencies, and the I/O package (`spdl-io`) needs
+only NumPy. The functions for PyTorch, JAX and Numba import those
+libraries only when you call them.
+
 ![A conventional data loader runs the whole pipeline in each worker process, one sample at a time. An SPDL pipeline runs each stage with its own concurrency.](docs/source/_static/data/paradigm_shift.gif)
 
 ## Documentation
