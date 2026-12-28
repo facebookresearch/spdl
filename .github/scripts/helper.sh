@@ -132,3 +132,48 @@ print_python_environment() {
     python -m pip show pygments || true
     python3 -m pip show pygments || true
 }
+
+# Check that the platform tag of each macOS wheel matches its libraries:
+# the macOS version is MACOSX_DEPLOYMENT_TARGET, no library needs a newer
+# macOS, and the architecture of the tag is the architecture of the libraries.
+check_macos_wheel_tags() {
+    local dist_dir=$1 whl tag tag_version tag_arch work lib archs minos
+    local target="${MACOSX_DEPLOYMENT_TARGET:?MACOSX_DEPLOYMENT_TARGET is not set}"
+    local target_tag="${target/./_}"
+    for whl in "${dist_dir}"/*-macosx_*.whl; do
+        [[ -e "${whl}" ]] || continue
+        tag=$(basename "${whl}" .whl)
+        tag=${tag##*-macosx_}
+        tag_version=${tag%_*}
+        tag_arch=${tag##*_}
+        if [[ "${tag_arch}" == universal2 ]]; then
+            tag_version=${tag%_universal2}
+        fi
+        if [[ "${tag_version}" != "${target_tag}" ]]; then
+            echo "${whl}: tagged macOS ${tag_version}, expected ${target_tag}." >&2
+            return 1
+        fi
+        work=$(mktemp -d)
+        unzip -q "${whl}" -d "${work}/wheel"
+        # A list file, not process substitution: the Linux builds source this
+        # file with a POSIX shell.
+        find "${work}/wheel" -type f \( -name "*.so" -o -name "*.dylib" \) > "${work}/libs.txt"
+        while IFS= read -r lib; do
+            archs=$(lipo -archs "${lib}")
+            case "${tag_arch}" in
+                universal2) [[ " ${archs} " == *" arm64 "* && " ${archs} " == *" x86_64 "* ]] ;;
+                *) [[ "${archs}" == "${tag_arch}" ]] ;;
+            esac || {
+                echo "${whl}: tagged ${tag_arch}, but $(basename "${lib}") is built for ${archs}." >&2
+                return 1
+            }
+            minos=$(otool -l "${lib}" | awk "/LC_BUILD_VERSION/ {found = 1} found && \$1 == \"minos\" {print \$2; exit}")
+            if [[ -n "${minos}" ]] && [[ "$(printf "%s\n%s\n" "${minos}" "${target}" | sort -V | tail -n 1)" != "${target}" ]]; then
+                echo "${whl}: $(basename "${lib}") needs macOS ${minos}, more than ${target}." >&2
+                return 1
+            fi
+        done < "${work}/libs.txt"
+        rm -rf "${work}"
+        echo "${whl}: tag matches its libraries (macOS ${target}, ${tag_arch})."
+    done
+}
