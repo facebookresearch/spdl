@@ -203,6 +203,29 @@ class DownscaleAreaTest(unittest.TestCase):
             spdl.io.downscale_area(image, 2),
         )
 
+    def test_inputs_of_the_common_case(self) -> None:
+        """NumPy arrays that are read-only, broadcast or of other types are
+        processed as other arrays."""
+        image = _images((1, 8, 10, 3))
+        expected = _reference(image, 2, 2)[0]
+        read_only = image[0].copy()
+        read_only.flags.writeable = False
+        broadcast = np.broadcast_to(image[0, :1], (8, 10, 3))
+        for data, ref in (
+            (read_only, expected),
+            (broadcast, _reference(np.ascontiguousarray(broadcast)[None], 2, 2)[0]),
+            (image[0].view(np.int8).view(np.uint8), expected),
+        ):
+            np.testing.assert_array_equal(spdl.io.downscale_area(data, 2), ref)
+        with self.assertRaisesRegex(ValueError, "uint8"):
+            spdl.io.downscale_area(image[0].view(np.int8), 2)
+
+    def test_to_numpy_returns_the_array(self) -> None:
+        """`to_numpy` of the output, which is a NumPy array, is the same object."""
+        output = spdl.io.downscale_area(_images((4, 4, 3)), 2)
+        for _ in range(2):
+            self.assertIs(spdl.io.to_numpy(output), output)
+
     def test_errors(self) -> None:
         image = np.zeros((144, 320, 3), dtype=np.uint8)
         with self.assertRaisesRegex(ValueError, "uint8"):

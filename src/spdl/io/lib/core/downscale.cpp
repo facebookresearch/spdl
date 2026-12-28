@@ -360,15 +360,15 @@ std::vector<nb::object> downscale(
   }
   return ret;
 }
-// One array: `downscale` without the vectors.
-nb::object downscale_one(
-    const src_array& src,
+// One input: `downscale` without the vectors.
+nb::object downscale_input(
+    const Input& in,
     int factor_height,
     int factor_width,
     int num_threads) {
   check_factors(factor_height, factor_width);
   check_num_threads(num_threads);
-  Task t = make_task(to_input(src), factor_height, factor_width, true);
+  Task t = make_task(in, factor_height, factor_width, true);
   const auto [n, h, w, c] = t.in.shape;
   if (n != 1 || !rows_contiguous(t.in)) {
     std::vector<Task> tasks;
@@ -394,6 +394,60 @@ nb::object downscale_one(
     }
   }
   return to_array(t);
+}
+
+nb::object downscale_one(
+    const src_array& src,
+    int factor_height,
+    int factor_width,
+    int num_threads) {
+  return downscale_input(
+      to_input(src), factor_height, factor_width, num_threads);
+}
+
+// The common case of `downscale_area`, a NumPy array. It is read through the
+// buffer protocol, which takes less time than the conversion to `src_array`.
+// Another object raises `TypeError`, and the caller converts it.
+nb::object downscale_buffer(
+    nb::handle src,
+    int factor_height,
+    int factor_width,
+    int num_threads) {
+  Py_buffer view;
+  if (PyObject_GetBuffer(src.ptr(), &view, PyBUF_RECORDS_RO | PyBUF_FORMAT) !=
+      0) {
+    PyErr_Clear();
+    throw nb::type_error("The image does not support the buffer protocol.");
+  }
+  struct Release {
+    Py_buffer* view;
+    ~Release() {
+      PyBuffer_Release(view);
+    }
+  } release{&view};
+  if (view.itemsize != 1 || !view.format ||
+      std::strcmp(view.format, "B") != 0) {
+    throw nb::type_error("The data type must be uint8.");
+  }
+  if (view.ndim < 2 || view.ndim > 4) {
+    throw nb::type_error(
+        "The image must be [H, W], [H, W, C] or [N, H, W, C].");
+  }
+  std::array<size_t, 4> shape{};
+  std::array<int64_t, 4> strides{};
+  for (int d = 0; d < view.ndim; ++d) {
+    shape[d] = static_cast<size_t>(view.shape[d]);
+    strides[d] = static_cast<int64_t>(view.strides[d]);
+  }
+  return downscale_input(
+      to_input(
+          static_cast<const uint8_t*>(view.buf),
+          static_cast<size_t>(view.ndim),
+          shape.data(),
+          strides.data()),
+      factor_height,
+      factor_width,
+      num_threads);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -451,6 +505,15 @@ void register_downscale(nb::module_& m) {
       nb::arg("num_threads"),
       "Downscale a uint8 `[H, W]`, `[H, W, C]` or `[N, H, W, C]` array with "
       "an area filter. See `spdl.io.downscale_area`.");
+  m.def(
+      "_downscale_area_buffer",
+      &downscale_buffer,
+      nb::arg("src"),
+      nb::arg("factor_height"),
+      nb::arg("factor_width"),
+      nb::arg("num_threads"),
+      "`_downscale_area` for an object with the buffer protocol, such as a NumPy "
+      "array. Raises `TypeError` for other objects.");
   m.def(
       "_downscale_area_list",
       &downscale,
