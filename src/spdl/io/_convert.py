@@ -6,7 +6,7 @@
 
 
 from types import ModuleType
-from typing import Any, Protocol, runtime_checkable, TYPE_CHECKING
+from typing import Any, cast, Protocol, runtime_checkable, TYPE_CHECKING
 
 from . import _fuse
 from ._internal import import_utils
@@ -109,6 +109,11 @@ def to_numpy(buffer: ArrayInterface) -> "NDArray":
     See also:
         https://numpy.org/doc/stable/reference/arrays.interface.html
     """
+    # A NumPy array, for example the output of `downscale_area`, is returned
+    # as it is. (`np` is imported only when needed, so the type is checked by
+    # name.)
+    if (t := type(buffer)).__name__ == "ndarray" and t.__module__ == "numpy":
+        return cast("NDArray", buffer)
     if isinstance(buffer, _fuse._Symbol):
         buffer = _fuse._unwrap_materialized(buffer)
         if _fuse._is_symbol(buffer):

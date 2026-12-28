@@ -7,16 +7,18 @@
  */
 
 #include "libspdl/core/downscale.h"
+#include "libspdl/core/detail/thread_pool.h"
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+#include <arm_neon.h>
+#endif
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
 #include <cstring>
-#include <exception>
-#include <mutex>
 #include <stdexcept>
 #include <string>
-#include <thread>
+#include <vector>
 
 namespace spdl::core {
 namespace {
@@ -67,35 +69,60 @@ inline uint8_t mean_2x2(const uint8_t* r0, const uint8_t* r1, size_t i) {
 // depends on the instruction set, so there are two.
 
 #if defined(__aarch64__) || defined(_M_ARM64)
-// On AArch64: blocks of 16 output pixels. The vertical sums are split by
-// channel, and the horizontal sums are computed from them, so that compilers
-// use the de-interleaving loads and interleaving stores of NEON (`ld3`, `st3`
-// and the like).
+// On AArch64: NEON intrinsics, so that the speed does not depend on the
+// auto-vectorizer of the compiler.
+
+// 16 means of one channel, from 32 samples of each of two rows (`a0`, `a1`:
+// the first row, `b0`, `b1`: the second). The pairwise adds sum each sample
+// and the sample of the next pixel, and the rounding narrowing shift computes
+// `(sum + 2) >> 2`.
+inline uint8x16_t
+mean_16(uint8x16_t a0, uint8x16_t a1, uint8x16_t b0, uint8x16_t b1) {
+  const uint16x8_t lo = vpadalq_u8(vpaddlq_u8(a0), b0);
+  const uint16x8_t hi = vpadalq_u8(vpaddlq_u8(a1), b1);
+  return vcombine_u8(vrshrn_n_u16(lo, 2), vrshrn_n_u16(hi, 2));
+}
+
+// 16 output pixels from 32 input pixels of rows `p0` and `p1`. The loads
+// split the samples by channel, and the store interleaves them again.
+template <size_t C>
+inline void downscale_16(const uint8_t* p0, const uint8_t* p1, uint8_t* q) {
+  if constexpr (C == 1) {
+    vst1q_u8(
+        q,
+        mean_16(
+            vld1q_u8(p0), vld1q_u8(p0 + 16), vld1q_u8(p1), vld1q_u8(p1 + 16)));
+  } else if constexpr (C == 3) {
+    const uint8x16x3_t a0 = vld3q_u8(p0), a1 = vld3q_u8(p0 + 48);
+    const uint8x16x3_t b0 = vld3q_u8(p1), b1 = vld3q_u8(p1 + 48);
+    uint8x16x3_t out;
+    out.val[0] = mean_16(a0.val[0], a1.val[0], b0.val[0], b1.val[0]);
+    out.val[1] = mean_16(a0.val[1], a1.val[1], b0.val[1], b1.val[1]);
+    out.val[2] = mean_16(a0.val[2], a1.val[2], b0.val[2], b1.val[2]);
+    vst3q_u8(q, out);
+  } else {
+    const uint8x16x4_t a0 = vld4q_u8(p0), a1 = vld4q_u8(p0 + 64);
+    const uint8x16x4_t b0 = vld4q_u8(p1), b1 = vld4q_u8(p1 + 64);
+    uint8x16x4_t out;
+    out.val[0] = mean_16(a0.val[0], a1.val[0], b0.val[0], b1.val[0]);
+    out.val[1] = mean_16(a0.val[1], a1.val[1], b0.val[1], b1.val[1]);
+    out.val[2] = mean_16(a0.val[2], a1.val[2], b0.val[2], b1.val[2]);
+    out.val[3] = mean_16(a0.val[3], a1.val[3], b0.val[3], b1.val[3]);
+    vst4q_u8(q, out);
+  }
+}
+
 template <size_t C>
 void downscale_2x2_lanes(const ImageView& src, uint8_t* dst) {
   constexpr size_t kBlock = 16;
   const size_t out_width = src.width / 2;
   for (size_t y = 0; y < src.height / 2; ++y) {
-    const uint8_t* __restrict r0 = src.data + 2 * y * src.row_stride;
-    const uint8_t* __restrict r1 = r0 + src.row_stride;
-    uint8_t* __restrict d = dst + y * out_width * C;
+    const uint8_t* r0 = src.data + 2 * y * src.row_stride;
+    const uint8_t* r1 = r0 + src.row_stride;
+    uint8_t* d = dst + y * out_width * C;
     size_t x = 0;
     for (; x + kBlock <= out_width; x += kBlock) {
-      uint16_t sums[C][2 * kBlock];
-      const uint8_t* p0 = r0 + 2 * x * C;
-      const uint8_t* p1 = r1 + 2 * x * C;
-      for (size_t k = 0; k < 2 * kBlock; ++k) {
-        for (size_t c = 0; c < C; ++c) {
-          sums[c][k] = static_cast<uint16_t>(p0[k * C + c] + p1[k * C + c]);
-        }
-      }
-      uint8_t* q = d + x * C;
-      for (size_t k = 0; k < kBlock; ++k) {
-        for (size_t c = 0; c < C; ++c) {
-          const unsigned sum = sums[c][2 * k] + sums[c][2 * k + 1];
-          q[k * C + c] = static_cast<uint8_t>((sum + 2) >> 2);
-        }
-      }
+      downscale_16<C>(r0 + 2 * x * C, r1 + 2 * x * C, d + x * C);
     }
     for (; x < out_width; ++x) {
       for (size_t c = 0; c < C; ++c) {
@@ -258,43 +285,9 @@ void downscale_area_batch(
   for (const auto& job : jobs) {
     check_image(job.src, factor_height, factor_width);
   }
-  std::atomic<size_t> next{0};
-  std::mutex mutex;
-  std::exception_ptr error;
-  auto work = [&] {
-    for (size_t i = next++; i < jobs.size(); i = next++) {
-      try {
-        downscale_checked(
-            jobs[i].src, factor_height, factor_width, jobs[i].dst);
-      } catch (...) {
-        std::lock_guard<std::mutex> lock{mutex};
-        if (!error) {
-          error = std::current_exception();
-        }
-      }
-    }
-  };
-  const size_t num_workers =
-      std::min(static_cast<size_t>(num_threads), jobs.size());
-  std::vector<std::thread> threads;
-  // Reserved, so that `emplace_back` does not reallocate after a thread runs.
-  threads.reserve(num_workers);
-  for (size_t t = 1; t < num_workers; ++t) {
-    try {
-      threads.emplace_back(work);
-    } catch (...) {
-      // A thread could not start (`std::system_error` or `std::bad_alloc`).
-      // The threads that started (and this thread) do the remaining work.
-      break;
-    }
-  }
-  work();
-  for (auto& t : threads) {
-    t.join();
-  }
-  if (error) {
-    std::rethrow_exception(error);
-  }
+  detail::run_parallel(jobs.size(), num_threads, [&](size_t i) {
+    downscale_checked(jobs[i].src, factor_height, factor_width, jobs[i].dst);
+  });
 }
 
 } // namespace spdl::core

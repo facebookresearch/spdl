@@ -53,7 +53,8 @@ struct DownscaleJob {
 };
 
 /// Downscale many images with `downscale_area`, on `num_threads` threads
-/// (the calling thread and `num_threads - 1` new threads).
+/// (the calling thread and up to `num_threads - 1` threads of the pool that
+/// the process shares).
 ///
 /// All the arguments are checked before any image is processed.
 void downscale_area_batch(
