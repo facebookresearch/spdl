@@ -125,26 +125,39 @@ class SharedMemoryRingBufferTest(unittest.TestCase):
         off0, n0 = writer.write_binary(b"x" * 50)
         span0 = writer.commit_unit()
 
+        # The consumer starts its delay only after the producer takes its start
+        # time. (Starting the delay at thread start lets a stall of the main
+        # thread, such as a long garbage collection pause, use up the delay
+        # before the timed write.)
+        go = threading.Event()
+        releasing = threading.Event()
+
         def _release_soon() -> None:
+            go.wait()
             time.sleep(0.1)
+            releasing.set()
             reader.read_binary(off0, n0)
             reader.end_unit(span0, [])
 
         t = threading.Thread(target=_release_soon)
         t.start()
         try:
-            t0 = time.monotonic()
             writer.begin_unit()
+            t0 = time.monotonic()
+            go.set()
             # 50 bytes is more than the 14 free; producer blocks until release.
             off1, n1 = writer.write_binary(b"y" * 50)
             elapsed = time.monotonic() - t0
+            released_before_write_returned = releasing.is_set()
         finally:
+            go.set()
             t.join()
         writer.commit_unit()
-        # Should have unblocked roughly when the consumer released, well under
-        # the 5s acquire_timeout, and not "instant" (proves it actually waited).
-        self.assertLess(elapsed, 2.0)
-        self.assertGreaterEqual(elapsed, 0.05)
+        # The write returned only after the consumer started to release, so it
+        # actually waited, and well within the 5 s acquire_timeout.
+        self.assertTrue(released_before_write_returned)
+        self.assertGreaterEqual(elapsed, 0.1)
+        self.assertLess(elapsed, 5.0)
 
     def test_blocking_timeout_raises(self) -> None:
         """A producer with no consumer raises BufferError after acquire_timeout."""
