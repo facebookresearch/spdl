@@ -43,7 +43,8 @@ jobs:
       python-version: "${{ matrix.python-version }}"
       free-threaded: "${{ matrix.free-threaded }}"
       # Run tests only with latset FFmpeg with oldest supported Python
-      run-test: "${{ ( matrix.python-version == '3.11' ) }}"
+      # TEMPORARY (CI test PR only): test every macOS wheel.
+      run-test: "true"
       ffmpeg-versions: '["9.0"]'
       test-concurrency: 3
 
