@@ -132,11 +132,21 @@ def downscale_area(
 
     .. versionadded:: 0.10.0
     """
+    core = _lib._spdl_core
+    if (
+        type(data) is np.ndarray
+        and type(factor) is int
+        and _fuse._active_graph() is None
+    ):
+        # The common case, without the checks below.
+        try:
+            return core._downscale_area(data, factor, factor, num_threads)  # type: ignore[attr-defined]
+        except TypeError:
+            pass
     if type(factor) is int:
         height = width = factor
     else:
         height, width = _factors(factor)
-    core = _lib._spdl_core
     if isinstance(data, list):
         items = [_fuse._unwrap_materialized(d) for d in data]
         if any(isinstance(d, _fuse._Symbol) for d in items):

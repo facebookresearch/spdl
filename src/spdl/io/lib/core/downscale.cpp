@@ -50,10 +50,11 @@ struct Input {
 
 Input to_input(
     const uint8_t* data,
-    const std::vector<size_t>& shape,
-    const std::vector<int64_t>& strides) {
-  Input in{.data = data, .ndim = shape.size(), .shape = {}, .strides = {}};
-  switch (shape.size()) {
+    size_t ndim,
+    const size_t* shape,
+    const int64_t* strides) {
+  Input in{.data = data, .ndim = ndim, .shape = {}, .strides = {}};
+  switch (ndim) {
     case 2: // [H, W]
       in.shape = {1, shape[0], shape[1], 1};
       in.strides = {0, strides[0], strides[1], 1};
@@ -69,25 +70,33 @@ Input to_input(
     default:
       throw std::invalid_argument(
           "The image must be [H, W], [H, W, C] or [N, H, W, C]. Found: " +
-          shape_str(shape) + ".");
+          shape_str({shape, shape + ndim}) + ".");
   }
   const size_t c = in.shape[3];
   if (c != 1 && c != 3 && c != 4) {
     throw std::invalid_argument(
         "The number of channels must be 1, 3 or 4. Found: " +
-        std::to_string(c) + " (shape: " + shape_str(shape) + ").");
+        std::to_string(c) + " (shape: " + shape_str({shape, shape + ndim}) +
+        ").");
   }
   return in;
 }
 
 Input to_input(const src_array& a) {
-  std::vector<size_t> shape(a.ndim());
-  std::vector<int64_t> strides(a.ndim());
+  if (a.ndim() > 4) {
+    std::vector<size_t> shape(a.ndim());
+    for (size_t d = 0; d < a.ndim(); ++d) {
+      shape[d] = a.shape(d);
+    }
+    return to_input(a.data(), shape.size(), shape.data(), nullptr);
+  }
+  std::array<size_t, 4> shape{};
+  std::array<int64_t, 4> strides{};
   for (size_t d = 0; d < a.ndim(); ++d) {
     shape[d] = a.shape(d);
     strides[d] = a.stride(d);
   }
-  return to_input(a.data(), shape, strides);
+  return to_input(a.data(), a.ndim(), shape.data(), strides.data());
 }
 
 // A contiguous CPU buffer of the fused program, for example the output of
@@ -103,7 +112,11 @@ Input to_input(const CPUBuffer& buffer) {
     strides[d] = stride;
     stride *= static_cast<int64_t>(shape[d]);
   }
-  return to_input(static_cast<const uint8_t*>(buffer.data()), shape, strides);
+  return to_input(
+      static_cast<const uint8_t*>(buffer.data()),
+      shape.size(),
+      shape.data(),
+      strides.data());
 }
 
 void check_size(const Input& in, int factor_height, int factor_width) {
@@ -154,17 +167,65 @@ std::vector<uint8_t> copy_contiguous(const Input& in) {
   return out;
 }
 
-// The work for one input, prepared with the GIL held.
+// `numpy.empty` and `numpy.uint8`, looked up at the first call (the GIL
+// protects them). They are never released, as NumPy stays loaded.
+PyObject* numpy_empty = nullptr;
+PyObject* numpy_uint8 = nullptr;
+
+// A new uninitialized NumPy array of uint8. Called with the GIL held.
+nb::object empty_array(const std::vector<size_t>& shape, uint8_t** data) {
+  if (!numpy_empty) {
+    const nb::module_ numpy = nb::module_::import_("numpy");
+    numpy_uint8 = nb::object(numpy.attr("uint8")).release().ptr();
+    numpy_empty = nb::object(numpy.attr("empty")).release().ptr();
+  }
+  nb::object dims =
+      nb::steal(PyTuple_New(static_cast<Py_ssize_t>(shape.size())));
+  for (size_t d = 0; d < shape.size(); ++d) {
+    PyTuple_SET_ITEM(dims.ptr(), d, PyLong_FromSize_t(shape[d]));
+  }
+  PyObject* args[] = {dims.ptr(), numpy_uint8};
+  nb::object array =
+      nb::steal(PyObject_Vectorcall(numpy_empty, args, 2, nullptr));
+  if (!array.is_valid()) {
+    throw nb::python_error();
+  }
+  Py_buffer view;
+  if (PyObject_GetBuffer(array.ptr(), &view, PyBUF_WRITABLE) != 0) {
+    throw nb::python_error();
+  }
+  // The array owns the memory, so the pointer stays valid after the release.
+  *data = static_cast<uint8_t*>(view.buf);
+  PyBuffer_Release(&view);
+  return array;
+}
+
+// The work for one input, prepared with the GIL held. The output is a NumPy
+// array (`array`), except in a fused program, which runs without the GIL
+// (`owned`).
 struct Task {
   Input in;
   std::vector<size_t> out_shape;
   size_t out_size;
-  std::unique_ptr<uint8_t[]> out;
+  uint8_t* out;
+  nb::object array;
+  std::unique_ptr<uint8_t[]> owned;
   std::vector<uint8_t> copy;
 };
 
-Task make_task(Input in, int factor_height, int factor_width) {
-  Task t{.in = in, .out_shape = {}, .out_size = 0, .out = nullptr, .copy = {}};
+Task make_task(
+    Input in,
+    int factor_height,
+    int factor_width,
+    bool numpy_output) {
+  Task t{
+      .in = in,
+      .out_shape = {},
+      .out_size = 0,
+      .out = nullptr,
+      .array = {},
+      .owned = nullptr,
+      .copy = {}};
   check_size(t.in, factor_height, factor_width);
   const size_t fh = factor_height > 0 ? factor_height : 1;
   const size_t fw = factor_width > 0 ? factor_width : 1;
@@ -180,7 +241,12 @@ Task make_task(Input in, int factor_height, int factor_width) {
       t.out_shape = {n, h / fh, w / fw, c};
   }
   t.out_size = n * (h / fh) * (w / fw) * c;
-  t.out.reset(new uint8_t[t.out_size > 0 ? t.out_size : 1]);
+  if (numpy_output) {
+    t.array = empty_array(t.out_shape, &t.out);
+  } else {
+    t.owned.reset(new uint8_t[t.out_size > 0 ? t.out_size : 1]);
+    t.out = t.owned.get();
+  }
   return t;
 }
 
@@ -219,7 +285,7 @@ void run_tasks(
                 .width = w,
                 .channels = c,
                 .row_stride = static_cast<size_t>(t.in.strides[1])},
-           .dst = t.out.get() + i * out_frame});
+           .dst = t.out + i * out_frame});
     }
   }
   downscale_area_batch(jobs, factor_height, factor_width, num_threads);
@@ -227,12 +293,28 @@ void run_tasks(
 
 // The capsule owns the output once it exists, so no exception leaks it.
 nb::object to_array(Task& t) {
-  uint8_t* data = t.out.get();
+  if (t.array.is_valid()) {
+    return std::move(t.array);
+  }
+  uint8_t* data = t.owned.get();
   nb::capsule owner(
       data, [](void* p) noexcept { delete[] static_cast<uint8_t*>(p); });
-  static_cast<void>(t.out.release());
+  static_cast<void>(t.owned.release());
   return nb::cast(
       dst_array(data, t.out_shape.size(), t.out_shape.data(), owner));
+}
+
+// Below this size of the input, the work keeps the GIL: it takes less time
+// than another thread needs to take the GIL and give it back.
+constexpr size_t kReleaseGilBytes = 16 * 1024;
+
+size_t input_bytes(const std::vector<Task>& tasks) {
+  size_t bytes = 0;
+  for (const auto& t : tasks) {
+    const auto [n, h, w, c] = t.in.shape;
+    bytes += n * h * w * c;
+  }
+  return bytes;
 }
 
 void check_factors(int factor_height, int factor_width) {
@@ -263,9 +345,11 @@ std::vector<nb::object> downscale(
   std::vector<Task> tasks;
   tasks.reserve(srcs.size());
   for (const auto& a : srcs) {
-    tasks.push_back(make_task(to_input(a), factor_height, factor_width));
+    tasks.push_back(make_task(to_input(a), factor_height, factor_width, true));
   }
-  {
+  if (input_bytes(tasks) < kReleaseGilBytes) {
+    run_tasks(tasks, factor_height, factor_width, num_threads);
+  } else {
     nb::gil_scoped_release release;
     run_tasks(tasks, factor_height, factor_width, num_threads);
   }
@@ -276,6 +360,42 @@ std::vector<nb::object> downscale(
   }
   return ret;
 }
+// One array: `downscale` without the vectors.
+nb::object downscale_one(
+    const src_array& src,
+    int factor_height,
+    int factor_width,
+    int num_threads) {
+  check_factors(factor_height, factor_width);
+  check_num_threads(num_threads);
+  Task t = make_task(to_input(src), factor_height, factor_width, true);
+  const auto [n, h, w, c] = t.in.shape;
+  if (n != 1 || !rows_contiguous(t.in)) {
+    std::vector<Task> tasks;
+    tasks.push_back(std::move(t));
+    {
+      nb::gil_scoped_release release;
+      run_tasks(tasks, factor_height, factor_width, num_threads);
+    }
+    return to_array(tasks[0]);
+  }
+  {
+    const ImageView view{
+        .data = t.in.data,
+        .height = h,
+        .width = w,
+        .channels = c,
+        .row_stride = static_cast<size_t>(t.in.strides[1])};
+    if (h * w * c < kReleaseGilBytes) {
+      downscale_area(view, factor_height, factor_width, t.out);
+    } else {
+      nb::gil_scoped_release release;
+      downscale_area(view, factor_height, factor_width, t.out);
+    }
+  }
+  return to_array(t);
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // The operation of fused programs (`spdl.io.fuse`)
 ////////////////////////////////////////////////////////////////////////////////
@@ -313,7 +433,7 @@ struct DownscaleOp : fused::ExternalOp {
     }
     std::vector<Task> tasks;
     tasks.push_back(
-        make_task(to_input(***buffer), factor_height, factor_width));
+        make_task(to_input(***buffer), factor_height, factor_width, false));
     run_tasks(tasks, factor_height, factor_width, num_threads);
     return std::make_shared<DownscaledImage>(std::move(tasks[0]));
   }
@@ -324,12 +444,7 @@ struct DownscaleOp : fused::ExternalOp {
 void register_downscale(nb::module_& m) {
   m.def(
       "_downscale_area",
-      [](const src_array& src,
-         int factor_height,
-         int factor_width,
-         int num_threads) {
-        return downscale({src}, factor_height, factor_width, num_threads)[0];
-      },
+      &downscale_one,
       nb::arg("src").noconvert(),
       nb::arg("factor_height"),
       nb::arg("factor_width"),

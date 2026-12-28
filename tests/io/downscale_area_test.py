@@ -40,6 +40,25 @@ class DownscaleAreaTest(unittest.TestCase):
 
         np.testing.assert_array_equal(output, _reference(images, 2, 2)[0])
 
+    def test_2x2_matches_reference_at_every_width(self) -> None:
+        """Rows with blocks of 16 output pixels and the rest, and the largest
+        values. The images are large and small, which are processed without
+        the GIL and with it."""
+        for channels in (1, 3, 4):
+            for out_width in [*range(1, 41), 160]:
+                for height in (2, 96):
+                    images = _images(
+                        (1, height, 2 * out_width, channels), seed=out_width
+                    )
+                    for image in (images, np.full_like(images, 255)):
+                        output = spdl.io.downscale_area(image[0], 2)
+
+                        np.testing.assert_array_equal(
+                            output,
+                            _reference(image, 2, 2)[0],
+                            err_msg=f"{channels} channels, {height} x {2 * out_width}",
+                        )
+
     @parameterized.expand(
         [((1, 1),), ((2, 1),), ((1, 2),), ((2, 3),), ((3, 3),), ((4, 4),), ((5, 7),)]
     )
