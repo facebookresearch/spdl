@@ -9,8 +9,9 @@ CPU, the decoding on the GPU, and the pipeline. This note shows how these
 changes affect the speed of common tasks. Both versions do the same tasks on
 the same machines. The note also shows the speed of two new features of
 v0.10.0, image encoding and downscaling, and the CPU tasks on Python 3.14 and
-on free-threaded Python 3.14t (:ref:`perf-0-10-free-threaded`). Each figure shows one kind of task,
-and the table under it gives the same values as numbers.
+on free-threaded Python 3.14t (:ref:`perf-0-10-free-threaded`). Each figure
+shows one kind of task, and the table under it gives the same values as
+numbers.
 
 All the values in this note are results of our benchmarks. The speed of
 decoding depends on the CPU, the GPU, the media format and the number of
@@ -20,11 +21,23 @@ hardware and data, use the benchmark scripts on the :doc:`../examples` page.
 How to read the figures
 -----------------------
 
-Each row of a figure is one task. The open circle is the value of v0.9.0. The
-filled square is the value of v0.10.0. The number next to each marker is the
-measured value. The x-axis title tells you if a higher value or a lower value
-is better. Most figures use a log scale, because the values of the tasks are
-very different.
+Each row of a figure is one task. The open marker is the value of v0.9.0, and
+the filled marker is the value of v0.10.0. A line joins the two markers. The
+number next to the filled marker is the value of v0.10.0, and the number in
+parentheses is the ratio of v0.10.0 to v0.9.0 (for example, ×2.00 is twice
+the value of v0.9.0). The x-axis title tells you if a higher value or a lower
+value is better. Most figures use a log scale, because the values of the tasks
+are very different. The tables give the values of both versions.
+
+The figures of video, audio and image decoding on the CPU and of the pipeline
+also show the values on Python 3.14 and on free-threaded Python 3.14t. In
+these figures, each task has three rows, one for each build of Python: the
+small circle is Python 3.12, the medium triangle is Python 3.14, and the large
+square is Python 3.14t with the GIL off. The tables of these sections give the
+values of v0.9.0 and v0.10.0 on all three builds. The figures and tables of
+the GPU, image encoding and downscaling sections give only the values on
+Python 3.12. :ref:`perf-0-10-free-threaded` describes the builds of Python and
+the check of the GIL.
 
 A "caller" is a Python thread that calls the SPDL function. With 16 callers,
 16 threads call the function at the same time.
@@ -42,9 +55,10 @@ values show the speed of a Python program that calls the function in a loop,
 not the limit of the library.
 
 The figures of the new features (image encoding and downscaling) show only
-v0.10.0. They use other markers: the open triangle is the value with 1 Python
-thread, the filled diamond is the value with 16 Python threads, and the cross
-is the value of one batch call with 16 native threads.
+v0.10.0. In these figures, the open circle is the value with 1 Python thread,
+and the filled circle is the value with 16 Python threads, with the ratio to 1
+thread. The filled diamond is the value of one batch call with 16 native
+threads, with the ratio to 16 Python threads.
 
 Hardware and software
 ---------------------
@@ -56,7 +70,8 @@ Hardware and software
   for the benchmark. The image encoding and downscaling tasks had 72 cores.
 - GPU: one NVIDIA H100 GPU.
 - Software: Python 3.12, FFmpeg 7.1.1 and PyTorch 2.14.1, in one environment
-  for both SPDL versions.
+  for both SPDL versions. The CPU decoding and pipeline tasks also ran on
+  Python 3.14 and Python 3.14t (:ref:`perf-0-10-free-threaded`).
 - SPDL v0.9.0: the packages from the Python Package Index (PyPI). The PyPI
   package of v0.9.0 does not include nvJPEG, so the nvJPEG tasks use v0.9.0
   built from source with nvJPEG.
@@ -99,16 +114,82 @@ Every task kept all its outputs until the end of a pass, so that the memory
 use is the same for all the ways to call the function. The BLAS library of
 NumPy used one thread (``OPENBLAS_NUM_THREADS=1``).
 
+.. _perf-0-10-free-threaded:
+
+Python 3.12, 3.14 and free-threaded 3.14t
+-----------------------------------------
+
+Most sections of this note use Python 3.12. The sections on CPU decoding and
+on the pipeline also show the same tasks on two builds of Python 3.14: the
+regular build, and the free-threaded build, Python 3.14t. In the free-threaded
+build, the global interpreter lock (GIL) is off, so Python code can run on many
+threads at the same time. A data loader often calls SPDL from many threads, and
+each thread runs some Python code between the calls. With the GIL, only one thread at a time can run this
+Python code. Without the GIL, all the threads can run it at the same time.
+
+In v0.10.0, :py:func:`spdl.io.fuse` fuses the functions in all builds of
+Python, so the fused native paths are also used when the GIL is off. In
+summary:
+
+- On all three Python builds, v0.10.0 is faster than v0.9.0 in all the
+  decoding tasks, with one exception: on Python 3.14t, WAV files with the
+  default output and 16 callers decode at the same speed in both versions
+  (172,774 and 172,026 files per second). In the pipeline, v0.10.0 uses 19%
+  to 24% less CPU time for each item, and starts and stops a process region
+  faster, on all three builds.
+- With the GIL off (Python 3.14t) and the GIL on (Python 3.14), v0.10.0 with
+  1 caller gives the same values within 3% in most tasks. With 16 callers,
+  the tasks with short calls are much faster with the GIL off: for example,
+  JPEG 456x256 images decode at 30,672 images per second instead of 15,138,
+  and WAV files at 172,026 files per second instead of 35,011. The pipeline
+  uses 20% to 25% more CPU time for each item with the GIL off.
+- Python 3.14 with the GIL gives the same values as Python 3.12 within 6% in
+  most tasks. The exceptions are the WAV tasks with 16 callers, which are 8%
+  to 12% slower on Python 3.14.
+
+The builds of Python:
+
+- Python 3.12: the environment in `Hardware and software`_.
+- Python 3.14: the regular build of Python 3.14.11 from conda-forge.
+- Python 3.14t: the free-threaded build of Python 3.14.11 from conda-forge.
+- Both Python 3.14 environments have the same FFmpeg 7.1.1, NumPy 2.6.0 and
+  PyTorch 2.14.1, so only the build of Python is different.
+- SPDL v0.9.0: the packages for Python 3.14 and Python 3.14t from PyPI.
+- SPDL v0.10.0: the packages for Python 3.14 and Python 3.14t that the SPDL
+  repository built from commit ``8b0597f6``.
+- In each run, after the imports of ``spdl.io``, ``spdl.pipeline``, NumPy
+  and PyTorch, ``sys._is_gil_enabled()`` returned ``True`` on Python 3.14 and
+  ``False`` on Python 3.14t, for both SPDL versions.
+- The hardware, the tasks and the method are the same as on Python 3.12
+  (`How we measured`_), with one run on each machine for each Python build.
+
+The sections on video, audio and image decoding on the CPU and on the
+pipeline show the values of all three builds. The other sections show only
+Python 3.12.
+
 Video decoding on the CPU
 -------------------------
 
-.. image:: ../_static/data/benchmark_versions_video_cpu.png
+.. image:: ../_static/data/benchmark_versions_pyver_video_cpu.png
    :width: 100%
-   :alt: Frames per second of v0.9.0 and v0.10.0 for seven video decoding tasks on the CPU. v0.10.0 is faster in each task.
+   :alt: Frames per second of v0.9.0 and v0.10.0 for seven video decoding tasks on the CPU, on Python 3.12, Python 3.14 and Python 3.14t. v0.10.0 is faster in each task.
 
 The first five tasks use :py:func:`spdl.io.load_video`. The last two tasks use
 :py:func:`spdl.io.sample_decode_video` in a fused function. "Automatic decoder
 threads" means that FFmpeg selects the number of decoder threads.
+
+v0.10.0 is faster than v0.9.0 in all seven tasks, from 1.27 times (1080p
+H.264 with 16 callers) to 10.2 times (1080p HEVC 10-bit) on Python 3.12. The
+ratios are about the same on Python 3.14 and Python 3.14t, except 456x256
+H.264 on Python 3.14 (1.74 times), where v0.9.0 is faster than on Python 3.12.
+
+With 1 caller, the values of v0.10.0 are the same on all three builds within
+3%, except 4 clips of 8 frames, which is 6% slower with the GIL off (3,053
+against 3,240 frames per second). With 16 callers, 1080p H.264 is 12% faster
+with the GIL off (2,230 against 1,994 frames per second).
+
+Python 3.14 gives the same values as Python 3.12 within 3%, except 1080p H.264
+with 16 callers (1,994 against 2,121 frames per second).
 
 .. list-table:: Video decoding on the CPU
    :header-rows: 1
@@ -116,41 +197,73 @@ threads" means that FFmpeg selects the number of decoder threads.
    * - Task
      - Callers and decoder threads
      - Hardware
-     - v0.9.0, frames/s (higher is better)
-     - v0.10.0, frames/s (higher is better)
+     - Python 3.12, v0.9.0, frames/s (higher is better)
+     - Python 3.12, v0.10.0, frames/s (higher is better)
+     - Python 3.14, v0.9.0, frames/s (higher is better)
+     - Python 3.14, v0.10.0, frames/s (higher is better)
+     - Python 3.14t (GIL off), v0.9.0, frames/s (higher is better)
+     - Python 3.14t (GIL off), v0.10.0, frames/s (higher is better)
    * - 1080p H.264
      - 1 caller, automatic decoder threads
      - x86-64 CPU
      - 540
      - 1,138
+     - 512
+     - 1,135
+     - 516
+     - 1,126
    * - 1080p H.264
      - 16 callers, 1 decoder thread
      - x86-64 CPU
      - 1,668
      - 2,121
+     - 1,510
+     - 1,994
+     - 1,718
+     - 2,230
    * - 1080p H.264
      - 1 caller, automatic decoder threads
      - Arm CPU
      - 308
      - 1,315
+     - 312
+     - 1,343
+     - 318
+     - 1,348
    * - 456x256 H.264, 8-second clips
      - 1 caller, automatic decoder threads
      - x86-64 CPU
      - 5,135
      - 10,843
+     - 6,082
+     - 10,561
+     - 5,003
+     - 10,542
    * - 1080p HEVC Main10 (10-bit)
      - 1 caller, automatic decoder threads
      - x86-64 CPU
      - 85
      - 871
+     - 82
+     - 862
+     - 82
+     - 858
    * - 4 clips of 8 frames, 456x256 H.264
      - 1 caller, automatic decoder threads
      - x86-64 CPU
      - 1,084
      - 3,272
+     - 1,075
+     - 3,240
+     - 1,071
+     - 3,053
    * - 8 random frames of a 2-minute 1080p H.264 video
      - 1 caller, automatic decoder threads
      - x86-64 CPU
+     - 17.1
+     - 70.5
+     - 17.1
+     - 70.0
      - 17.1
      - 70.5
 
@@ -273,9 +386,9 @@ same speed.
 Audio decoding on the CPU
 -------------------------
 
-.. image:: ../_static/data/benchmark_versions_audio.png
+.. image:: ../_static/data/benchmark_versions_pyver_audio.png
    :width: 100%
-   :alt: Throughput of v0.9.0 and v0.10.0 for AAC, Ogg Vorbis, FLAC and WAV audio decoding on the x86-64 CPU.
+   :alt: Throughput of v0.9.0 and v0.10.0 for AAC, Ogg Vorbis, FLAC and WAV audio decoding on the x86-64 CPU, on Python 3.12, Python 3.14 and Python 3.14t.
 
 The AAC, Ogg Vorbis and FLAC tasks use :py:func:`spdl.io.load_audio`. The
 AAC task decodes 10-second windows of a 917-second file. The Ogg Vorbis and
@@ -290,66 +403,121 @@ float32 samples directly with ``load_wav(..., sample_fmt="fltp")``.
 
 All the tasks ran on the x86-64 CPU.
 
+v0.10.0 is faster than v0.9.0 in all tasks on Python 3.12, from 1.15 times
+(AAC, 1 caller) to 1.94 times (WAV to float32, 16 callers). On Python 3.14t,
+the tasks with 16 callers gain less, because v0.9.0 is already faster with the
+GIL off: for example, AAC is 1.15 times as fast, and WAV files with the default
+output decode at the same speed in both versions.
+
+The WAV tasks change the most. With the GIL off, v0.10.0 decodes WAV files
+with the default output 4.9 times as fast as with the GIL on, and WAV files
+to float32 1.5 times (1 caller) to 3.1 times (16 callers) as fast. AAC with
+16 callers is 7% faster with the GIL off. The other tasks are the same within
+2%.
+
+Python 3.14 gives the same values as Python 3.12 within 4%, except the WAV
+tasks with 16 callers, which are 8% to 12% slower on Python 3.14.
+
 .. list-table:: Audio decoding on the CPU, x86-64 CPU
    :header-rows: 1
 
    * - Task
      - Callers
      - Unit
-     - v0.9.0 (higher is better)
-     - v0.10.0 (higher is better)
+     - Python 3.12, v0.9.0 (higher is better)
+     - Python 3.12, v0.10.0 (higher is better)
+     - Python 3.14, v0.9.0 (higher is better)
+     - Python 3.14, v0.10.0 (higher is better)
+     - Python 3.14t (GIL off), v0.9.0 (higher is better)
+     - Python 3.14t (GIL off), v0.10.0 (higher is better)
    * - AAC, 10-second windows
      - 1
      - audio seconds/s
      - 1,292
      - 1,481
+     - 1,295
+     - 1,474
+     - 1,297
+     - 1,454
    * - AAC, 10-second windows
      - 16
      - audio seconds/s
      - 10,268
      - 18,002
+     - 10,853
+     - 18,687
+     - 17,445
+     - 20,087
    * - Ogg Vorbis, 10-second clips
      - 1
      - audio seconds/s
      - 1,238
      - 1,451
+     - 1,238
+     - 1,456
+     - 1,294
+     - 1,469
    * - Ogg Vorbis, 10-second clips
      - 16
      - audio seconds/s
      - 13,333
      - 20,858
+     - 15,802
+     - 20,799
+     - 19,441
+     - 20,890
    * - FLAC, 10-second clips
      - 1
      - audio seconds/s
      - 847
      - 1,286
+     - 872
+     - 1,293
+     - 864
+     - 1,301
    * - FLAC, 10-second clips
      - 16
      - audio seconds/s
      - 13,006
      - 19,932
+     - 13,217
+     - 19,796
+     - 13,393
+     - 20,233
    * - WAV, default output (†)
      - 16
      - files/s
      - 28,587
      - 39,766
+     - 24,704
+     - 35,011
+     - 172,774
+     - 172,026
    * - WAV, float32 output (*)
      - 1
      - files/s
      - 3,919
      - 4,819
+     - 3,782
+     - 5,015
+     - 5,000
+     - 7,389
    * - WAV, float32 output (*) (†)
      - 16
      - files/s
      - 11,038
      - 21,428
+     - 10,918
+     - 19,623
+     - 42,276
+     - 60,807
 
 Image decoding on the CPU
 -------------------------
 
-.. image:: ../_static/data/benchmark_versions_image_cpu.png
+.. image:: ../_static/data/benchmark_versions_pyver_image_cpu.png
    :width: 100%
-   :alt: Images per second of v0.9.0 and v0.10.0 for JPEG, PNG and WebP decoding on the x86-64 CPU.
+   :alt: Images per second of v0.9.0 and v0.10.0 for JPEG, PNG and WebP decoding on the x86-64 CPU, on Python 3.12, Python 3.14 and Python 3.14t.
 
 The single-image tasks call ``to_torch(load_image(...))``. The batch task uses
 :py:func:`spdl.io.load_image_batch` to decode 16 JPEG images of 456x256 and
@@ -360,69 +528,142 @@ the WebP decoder of FFmpeg, and v0.10.0 decodes it with libwebp. Lossy WebP is
 stored as YUV, so the RGB values of the two versions can differ by a few
 levels. Lossless WebP gives the same values in both versions.
 
+v0.10.0 is faster than v0.9.0 in all tasks on Python 3.12, from 1.32 times
+(lossy WebP 456x256, 16 callers) to 5.8 times (PNG 456x256, 1 caller). The
+ratios are about the same on Python 3.14. On Python 3.14t, some tasks with 16
+callers differ: for example, lossy WebP 456x256 is 2.13 times as fast, and PNG
+456x256 5.53 times as fast (4.29 times on Python 3.12).
+
+With 1 caller, the values of v0.10.0 are the same on all three builds within
+3%. With 16 callers and the GIL off, JPEG 456x256 images decode 2.0 times as
+fast, lossy WebP 456x256 images 1.9 times as fast, and PNG 456x256 images 1.3
+times as fast as with the GIL on. The other tasks are the same within 2%.
+
+Python 3.14 gives the same values as Python 3.12 within 5%.
+
 .. list-table:: Image decoding on the CPU, x86-64 CPU
    :header-rows: 1
 
    * - Task
      - Callers
-     - v0.9.0, images/s (higher is better)
-     - v0.10.0, images/s (higher is better)
+     - Python 3.12, v0.9.0, images/s (higher is better)
+     - Python 3.12, v0.10.0, images/s (higher is better)
+     - Python 3.14, v0.9.0, images/s (higher is better)
+     - Python 3.14, v0.10.0, images/s (higher is better)
+     - Python 3.14t (GIL off), v0.9.0, images/s (higher is better)
+     - Python 3.14t (GIL off), v0.10.0, images/s (higher is better)
    * - JPEG 456x256
      - 1
      - 1,086
      - 2,174
+     - 1,085
+     - 2,179
+     - 1,013
+     - 2,153
    * - JPEG 456x256 (†)
      - 16
      - 6,618
      - 15,693
+     - 6,448
+     - 15,138
+     - 15,157
+     - 30,672
    * - JPEG 1920x1080
      - 1
      - 106
      - 143
+     - 108
+     - 146
+     - 109
+     - 145
    * - JPEG 1920x1080
      - 16
      - 1,299
      - 1,998
+     - 1,342
+     - 2,092
+     - 1,518
+     - 2,077
    * - PNG 456x256
      - 1
      - 210
      - 1,218
+     - 210
+     - 1,231
+     - 207
+     - 1,205
    * - PNG 456x256
      - 16
      - 3,247
      - 13,933
+     - 3,268
+     - 13,973
+     - 3,290
+     - 18,195
    * - PNG 1920x1080
      - 1
      - 16
      - 91
+     - 16
+     - 93
+     - 16
+     - 93
    * - WebP lossy 456x256
      - 1
      - 485
      - 1,025
+     - 485
+     - 1,031
+     - 471
+     - 1,018
    * - WebP lossy 456x256
      - 16
      - 6,105
      - 8,034
+     - 6,097
+     - 8,220
+     - 7,306
+     - 15,537
    * - WebP lossless 456x256
      - 1
      - 123
      - 237
+     - 123
+     - 237
+     - 121
+     - 234
    * - WebP lossless 456x256
      - 16
      - 1,946
      - 3,680
+     - 1,948
+     - 3,664
+     - 1,926
+     - 3,667
    * - WebP lossy 1920x1080
      - 1
      - 36
      - 74
+     - 36
+     - 75
+     - 36
+     - 75
    * - WebP lossy 1920x1080
      - 16
      - 540
      - 1,089
+     - 548
+     - 1,119
+     - 549
+     - 1,128
    * - Batch of 16 JPEG images, resize to 224x224
      - 1
      - 728
      - 1,093
+     - 727
+     - 1,091
+     - 717
+     - 1,059
 
 .. _perf-0-10-image-encoding:
 
@@ -650,9 +891,9 @@ caller does not give a width or a height.
 Pipeline overhead
 -----------------
 
-.. image:: ../_static/data/benchmark_versions_pipeline.png
+.. image:: ../_static/data/benchmark_versions_pyver_pipeline.png
    :width: 100%
-   :alt: CPU time for each item, and the start and stop time of a process region, for v0.9.0 and v0.10.0. Lower values are better.
+   :alt: CPU time for each item, and the start and stop time of a process region, for v0.9.0 and v0.10.0 on Python 3.12, Python 3.14 and Python 3.14t. Lower values are better.
 
 The pipeline adds a small CPU cost to each item that goes through it. The
 first four tasks measure this cost. Each item runs one small asynchronous task
@@ -670,442 +911,23 @@ tasks measure how long it takes to start and to stop a process region:
   nothing reads their output. The time is from the stop request until the
   pipeline stops.
 
-.. list-table:: Pipeline overhead
-   :header-rows: 1
-
-   * - Task
-     - Hardware
-     - Unit
-     - v0.9.0 (lower is better)
-     - v0.10.0 (lower is better)
-   * - CPU time for each item, concurrency 64
-     - x86-64 CPU
-     - µs per item
-     - 115.4
-     - 93.2
-   * - CPU time for each item, concurrency 256
-     - x86-64 CPU
-     - µs per item
-     - 116.6
-     - 94.1
-   * - CPU time for each item, concurrency 64
-     - Arm CPU
-     - µs per item
-     - 103.3
-     - 83.4
-   * - CPU time for each item, concurrency 256
-     - Arm CPU
-     - µs per item
-     - 105.9
-     - 83.5
-   * - Start of a process region
-     - x86-64 CPU
-     - seconds
-     - 1.50
-     - 0.44
-   * - Start of a process region
-     - Arm CPU
-     - seconds
-     - 1.05
-     - 0.28
-   * - Stop of a process region
-     - x86-64 CPU
-     - seconds
-     - 27.04
-     - 0.39
-   * - Stop of a process region
-     - Arm CPU
-     - seconds
-     - 27.03
-     - 0.39
-
-.. _perf-0-10-free-threaded:
-
-Python 3.12, 3.14 and free-threaded 3.14t
------------------------------------------
-
-The sections above use Python 3.12. This section shows the same CPU tasks on
-two builds of Python 3.14: the regular build, and the free-threaded build,
-Python 3.14t. In the free-threaded build, the global interpreter lock (GIL)
-is off, so Python code can run on many threads at the same time. A data
-loader often calls SPDL from many threads, and each thread runs some Python
-code between the calls. With the GIL, only one thread at a time can run this
-Python code. Without the GIL, all the threads can run it at the same time.
-
-In v0.10.0, :py:func:`spdl.io.fuse` fuses the functions in all builds of
-Python, so the fused native paths are also used when the GIL is off. In
-summary:
-
-- On all three Python builds, v0.10.0 is faster than v0.9.0 in all the
-  decoding tasks, with one exception: on Python 3.14t, WAV files with the
-  default output and 16 callers decode at the same speed in both versions
-  (172,774 and 172,026 files per second). In the pipeline, v0.10.0 uses 19%
-  to 24% less CPU time for each item, and starts and stops a process region
-  faster, on all three builds.
-- With the GIL off (Python 3.14t) and the GIL on (Python 3.14), v0.10.0 with
-  1 caller gives the same values within 3% in most tasks. With 16 callers,
-  the tasks with short calls are much faster with the GIL off: for example,
-  JPEG 456x256 images decode at 30,672 images per second instead of 15,138,
-  and WAV files at 172,026 files per second instead of 35,011. The pipeline
-  uses 20% to 25% more CPU time for each item with the GIL off.
-- Python 3.14 with the GIL gives the same values as Python 3.12 within 6% in
-  most tasks. The exceptions are the WAV tasks with 16 callers, which are 8%
-  to 12% slower on Python 3.14.
-
-Environment and method
-~~~~~~~~~~~~~~~~~~~~~~
-
-- Python 3.12: the values of the sections above.
-- Python 3.14: the regular build of Python 3.14.11 from conda-forge.
-- Python 3.14t: the free-threaded build of Python 3.14.11 from conda-forge.
-- Both Python 3.14 environments have the same FFmpeg 7.1.1, NumPy 2.6.0 and
-  PyTorch 2.14.1, so only the build of Python is different.
-- SPDL v0.9.0: the packages for Python 3.14 and Python 3.14t from PyPI.
-- SPDL v0.10.0: the packages for Python 3.14 and Python 3.14t that the SPDL
-  repository built from commit ``8b0597f6``.
-- In each run, after the imports of ``spdl.io``, ``spdl.pipeline``, NumPy
-  and PyTorch, ``sys._is_gil_enabled()`` returned ``True`` on Python 3.14 and
-  ``False`` on Python 3.14t, for both SPDL versions.
-- The hardware, the tasks and the method are the same as in the sections
-  above (`How we measured`_), with one run on each machine for each Python
-  build.
-
-In the figures, each task has three rows, one for each Python build: the
-small circle is Python 3.12, the medium triangle is Python 3.14, and the
-large square is Python 3.14t (GIL off). The open marker is v0.9.0, and the
-filled marker is v0.10.0. The number is the value of v0.10.0. An asterisk (*)
-and a dagger (†) mark the same tasks as above. The tables give all the
-values.
-
-Video decoding by Python build
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. image:: ../_static/data/benchmark_versions_pyver_video_cpu.png
-   :width: 100%
-   :alt: Frames per second of v0.9.0 and v0.10.0 for seven video decoding tasks on the CPU, on Python 3.12, Python 3.14 and Python 3.14t.
-
-With 1 caller, the values of v0.10.0 are the same on all three builds within
-3%, except 4 clips of 8 frames, which is 6% slower with the GIL off (3,053
-against 3,240 frames per second). With 16 callers, 1080p H.264 is 12% faster
-with the GIL off (2,230 against 1,994 frames per second).
-
-.. list-table:: Video decoding on the CPU, by Python version
-   :header-rows: 1
-
-   * - Task
-     - Unit
-     - Python 3.12, v0.9.0 (higher is better)
-     - Python 3.12, v0.10.0 (higher is better)
-     - Python 3.14, v0.9.0 (higher is better)
-     - Python 3.14, v0.10.0 (higher is better)
-     - Python 3.14t (GIL off), v0.9.0 (higher is better)
-     - Python 3.14t (GIL off), v0.10.0 (higher is better)
-   * - 1080p H.264, 1 caller
-     - frames/s
-     - 540
-     - 1,138
-     - 512
-     - 1,135
-     - 516
-     - 1,126
-   * - 1080p H.264, 16 callers
-     - frames/s
-     - 1,668
-     - 2,121
-     - 1,510
-     - 1,994
-     - 1,718
-     - 2,230
-   * - 1080p H.264, 1 caller, Arm CPU
-     - frames/s
-     - 308
-     - 1,315
-     - 312
-     - 1,343
-     - 318
-     - 1,348
-   * - 456x256 H.264, 1 caller
-     - frames/s
-     - 5,135
-     - 10,843
-     - 6,082
-     - 10,561
-     - 5,003
-     - 10,542
-   * - 1080p HEVC 10-bit, 1 caller
-     - frames/s
-     - 85.0
-     - 871
-     - 82.3
-     - 862
-     - 81.5
-     - 858
-   * - 4 clips of 8 frames, 456x256
-     - frames/s
-     - 1,084
-     - 3,272
-     - 1,075
-     - 3,240
-     - 1,071
-     - 3,053
-   * - 8 random frames, 2-min 1080p
-     - frames/s
-     - 17.1
-     - 70.5
-     - 17.1
-     - 70.0
-     - 17.1
-     - 70.5
-
-Audio decoding by Python build
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. image:: ../_static/data/benchmark_versions_pyver_audio.png
-   :width: 100%
-   :alt: Throughput of v0.9.0 and v0.10.0 for AAC, Ogg Vorbis, FLAC and WAV audio decoding on the x86-64 CPU, on Python 3.12, Python 3.14 and Python 3.14t.
-
-The WAV tasks change the most. With the GIL off, v0.10.0 decodes WAV files
-with the default output 4.9 times as fast as with the GIL on, and WAV files
-to float32 1.5 times (1 caller) to 3.1 times (16 callers) as fast. AAC with
-16 callers is 7% faster with the GIL off. The other tasks are the same within
-2%.
-
-.. list-table:: Audio decoding on the CPU, x86-64 CPU, by Python version
-   :header-rows: 1
-
-   * - Task
-     - Unit
-     - Python 3.12, v0.9.0 (higher is better)
-     - Python 3.12, v0.10.0 (higher is better)
-     - Python 3.14, v0.9.0 (higher is better)
-     - Python 3.14, v0.10.0 (higher is better)
-     - Python 3.14t (GIL off), v0.9.0 (higher is better)
-     - Python 3.14t (GIL off), v0.10.0 (higher is better)
-   * - AAC, 10-s windows, 1 caller
-     - audio seconds/s
-     - 1,292
-     - 1,481
-     - 1,295
-     - 1,474
-     - 1,297
-     - 1,454
-   * - AAC, 10-s windows, 16 callers
-     - audio seconds/s
-     - 10,268
-     - 18,002
-     - 10,853
-     - 18,687
-     - 17,445
-     - 20,087
-   * - Ogg Vorbis, 10-s clips, 1 caller
-     - audio seconds/s
-     - 1,238
-     - 1,451
-     - 1,238
-     - 1,456
-     - 1,294
-     - 1,469
-   * - Ogg Vorbis, 10-s clips, 16 callers
-     - audio seconds/s
-     - 13,333
-     - 20,858
-     - 15,802
-     - 20,799
-     - 19,441
-     - 20,890
-   * - FLAC, 10-s clips, 1 caller
-     - audio seconds/s
-     - 847
-     - 1,286
-     - 872
-     - 1,293
-     - 864
-     - 1,301
-   * - FLAC, 10-s clips, 16 callers
-     - audio seconds/s
-     - 13,006
-     - 19,932
-     - 13,217
-     - 19,796
-     - 13,393
-     - 20,233
-   * - WAV, default output, 16 callers †
-     - files/s
-     - 28,587
-     - 39,766
-     - 24,704
-     - 35,011
-     - 172,774
-     - 172,026
-   * - WAV, float32 output, 1 caller *
-     - files/s
-     - 3,919
-     - 4,819
-     - 3,782
-     - 5,015
-     - 5,000
-     - 7,389
-   * - WAV, float32 output, 16 callers * †
-     - files/s
-     - 11,038
-     - 21,428
-     - 10,918
-     - 19,623
-     - 42,276
-     - 60,807
-
-Image decoding by Python build
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. image:: ../_static/data/benchmark_versions_pyver_image_cpu.png
-   :width: 100%
-   :alt: Images per second of v0.9.0 and v0.10.0 for JPEG, PNG and WebP decoding on the x86-64 CPU, on Python 3.12, Python 3.14 and Python 3.14t.
-
-With 1 caller, the values of v0.10.0 are the same on all three builds within
-3%. With 16 callers and the GIL off, JPEG 456x256 images decode 2.0 times as
-fast, lossy WebP 456x256 images 1.9 times as fast, and PNG 456x256 images 1.3
-times as fast as with the GIL on. The other tasks are the same within 2%.
-
-.. list-table:: Image decoding on the CPU, x86-64 CPU, by Python version
-   :header-rows: 1
-
-   * - Task
-     - Unit
-     - Python 3.12, v0.9.0 (higher is better)
-     - Python 3.12, v0.10.0 (higher is better)
-     - Python 3.14, v0.9.0 (higher is better)
-     - Python 3.14, v0.10.0 (higher is better)
-     - Python 3.14t (GIL off), v0.9.0 (higher is better)
-     - Python 3.14t (GIL off), v0.10.0 (higher is better)
-   * - JPEG 456x256, 1 caller
-     - images/s
-     - 1,086
-     - 2,174
-     - 1,085
-     - 2,179
-     - 1,013
-     - 2,153
-   * - JPEG 456x256, 16 callers †
-     - images/s
-     - 6,618
-     - 15,693
-     - 6,448
-     - 15,138
-     - 15,157
-     - 30,672
-   * - JPEG 1920x1080, 1 caller
-     - images/s
-     - 106
-     - 143
-     - 108
-     - 146
-     - 109
-     - 145
-   * - JPEG 1920x1080, 16 callers
-     - images/s
-     - 1,299
-     - 1,998
-     - 1,342
-     - 2,092
-     - 1,518
-     - 2,077
-   * - PNG 456x256, 1 caller
-     - images/s
-     - 210
-     - 1,218
-     - 210
-     - 1,231
-     - 207
-     - 1,205
-   * - PNG 456x256, 16 callers
-     - images/s
-     - 3,247
-     - 13,933
-     - 3,268
-     - 13,973
-     - 3,290
-     - 18,195
-   * - PNG 1920x1080, 1 caller
-     - images/s
-     - 16.0
-     - 91.0
-     - 16.2
-     - 93.0
-     - 16.2
-     - 92.9
-   * - WebP lossy 456x256, 1 caller
-     - images/s
-     - 485
-     - 1,025
-     - 485
-     - 1,031
-     - 471
-     - 1,018
-   * - WebP lossy 456x256, 16 callers
-     - images/s
-     - 6,105
-     - 8,034
-     - 6,097
-     - 8,220
-     - 7,306
-     - 15,537
-   * - WebP lossless 456x256, 1 caller
-     - images/s
-     - 123
-     - 237
-     - 123
-     - 237
-     - 121
-     - 234
-   * - WebP lossless 456x256, 16 callers
-     - images/s
-     - 1,946
-     - 3,680
-     - 1,948
-     - 3,664
-     - 1,926
-     - 3,667
-   * - WebP lossy 1920x1080, 1 caller
-     - images/s
-     - 36.0
-     - 74.0
-     - 36.0
-     - 74.7
-     - 36.0
-     - 74.8
-   * - WebP lossy 1920x1080, 16 callers
-     - images/s
-     - 540
-     - 1,089
-     - 548
-     - 1,119
-     - 549
-     - 1,128
-   * - Batch of 16 JPEG, resize to 224x224
-     - images/s
-     - 728
-     - 1,093
-     - 727
-     - 1,091
-     - 717
-     - 1,059
-
-Pipeline overhead by Python build
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-
-.. image:: ../_static/data/benchmark_versions_pyver_pipeline.png
-   :width: 100%
-   :alt: CPU time for each item, and the start and stop time of a process region, for v0.9.0 and v0.10.0 on Python 3.12, Python 3.14 and Python 3.14t. Lower values are better.
+On all three builds, v0.10.0 uses 19% to 24% less CPU time for each item than
+v0.9.0. It starts a process region 3.4 to 5.5 times as fast, and stops it in
+less than 0.5 seconds instead of 27 seconds.
 
 With the GIL off, the pipeline uses 20% to 25% more CPU time for each item
 than with the GIL on (for example, 114.1 against 94.9 microseconds on the
 x86-64 CPU with v0.10.0). The start and stop times of a process region are
 within 0.07 seconds on all three builds.
 
-.. list-table:: Pipeline overhead, by Python version
+Python 3.14 gives the same CPU time as Python 3.12 within 3%, and start and
+stop times within 0.05 seconds.
+
+.. list-table:: Pipeline overhead
    :header-rows: 1
 
    * - Task
+     - Hardware
      - Unit
      - Python 3.12, v0.9.0 (lower is better)
      - Python 3.12, v0.10.0 (lower is better)
@@ -1113,39 +935,44 @@ within 0.07 seconds on all three builds.
      - Python 3.14, v0.10.0 (lower is better)
      - Python 3.14t (GIL off), v0.9.0 (lower is better)
      - Python 3.14t (GIL off), v0.10.0 (lower is better)
-   * - Concurrency 64, x86-64
+   * - CPU time for each item, concurrency 64
+     - x86-64 CPU
      - µs per item
-     - 115
+     - 115.4
      - 93.2
-     - 118
+     - 118.3
      - 94.9
-     - 146
-     - 114
-   * - Concurrency 256, x86-64
+     - 146.4
+     - 114.1
+   * - CPU time for each item, concurrency 256
+     - x86-64 CPU
      - µs per item
-     - 117
+     - 116.6
      - 94.1
-     - 119
+     - 118.5
      - 92.6
-     - 147
-     - 112
-   * - Concurrency 64, Arm
+     - 147.0
+     - 112.4
+   * - CPU time for each item, concurrency 64
+     - Arm CPU
      - µs per item
-     - 103
+     - 103.3
      - 83.4
      - 100.0
      - 81.3
-     - 129
-     - 102
-   * - Concurrency 256, Arm
+     - 129.4
+     - 101.8
+   * - CPU time for each item, concurrency 256
+     - Arm CPU
      - µs per item
-     - 106
+     - 105.9
      - 83.5
      - 99.9
      - 81.2
-     - 130
-     - 102
-   * - Start of a process region, x86-64
+     - 130.5
+     - 101.8
+   * - Start of a process region
+     - x86-64 CPU
      - seconds
      - 1.50
      - 0.44
@@ -1153,7 +980,8 @@ within 0.07 seconds on all three builds.
      - 0.47
      - 1.70
      - 0.40
-   * - Start of a process region, Arm
+   * - Start of a process region
+     - Arm CPU
      - seconds
      - 1.05
      - 0.28
@@ -1161,19 +989,21 @@ within 0.07 seconds on all three builds.
      - 0.30
      - 1.42
      - 0.26
-   * - Stop of a process region, x86-64
+   * - Stop of a process region
+     - x86-64 CPU
      - seconds
-     - 27.0
+     - 27.04
      - 0.39
-     - 27.0
+     - 27.04
      - 0.44
-     - 27.0
+     - 27.04
      - 0.46
-   * - Stop of a process region, Arm
+   * - Stop of a process region
+     - Arm CPU
      - seconds
-     - 27.0
+     - 27.03
      - 0.39
-     - 27.0
+     - 27.03
      - 0.41
-     - 27.0
+     - 27.04
      - 0.39
