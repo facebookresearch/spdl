@@ -206,10 +206,12 @@ def get_video_filter_desc(
             - ``None``: The image is scaled as-is.
 
         crop_width:
-            `Video`, `Image`: *Optional:* Crop the image at center (after scaling).
+            `Video`, `Image`: *Optional:* Width of the center crop after scaling.
+            If omitted, keep the full width.
 
         crop_height:
-            `Video`, `Image`: *Optional:* Crop the image at center (after scaling).
+            `Video`, `Image`: *Optional:* Height of the center crop after scaling.
+            If omitted, keep the full height.
 
         pix_fmt:
             `Video`, `Image`: *Optional:* Change the pixel format.
@@ -266,7 +268,12 @@ def get_video_filter_desc(
                 'Expected values are "pad", "crop", or None.'
             )
     if crop_width is not None or crop_height is not None:
-        parts.append(f"crop=w={crop_width or 0}:h={crop_height or 0}")
+        crop = []
+        if crop_width is not None:
+            crop.append(f"w={crop_width}")
+        if crop_height is not None:
+            crop.append(f"h={crop_height}")
+        parts.append(f"crop={':'.join(crop)}")
     if num_frames is not None:
         if not _is_tpad_available():
             raise RuntimeError(

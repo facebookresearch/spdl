@@ -384,6 +384,20 @@ class TestDecodeImage(unittest.TestCase):
         # Image.fromarray(hyp[0]-ref[0]).save("diff.png")
         np.testing.assert_array_equal(hyp, ref, strict=True)
 
+    def test_crop_one_dimension(self) -> None:
+        """Cropping one dimension keeps the other at its input size."""
+        sample = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size=64x48 "
+            "-frames:v 1 sample_%03d.png"
+        )
+        image = _load_image(sample.path)
+
+        desc = get_video_filter_desc(crop_width=32)
+        np.testing.assert_array_equal(_load_image(sample.path, desc), image[:, 16:48])
+
+        desc = get_video_filter_desc(crop_height=24)
+        np.testing.assert_array_equal(_load_image(sample.path, desc), image[12:36])
+
     def test_truncated_header(self) -> None:
         """An image whose header is cut has the pixel format "none", and
         loading it fails because no frame is decoded."""
