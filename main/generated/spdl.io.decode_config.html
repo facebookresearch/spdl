@@ -6,9 +6,10 @@
 <link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" />
 
     <!-- Generated with Sphinx 7.4.7 and Furo 2024.07.18 -->
-        <title>spdl.io.decode_config - SPDL 0.10.0 documentation</title>
+        <title>spdl.io.decode_config - SPDL 0.11.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=613ab9ff" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=87e54e7c" />
     <link rel="stylesheet" type="text/css" href="../_static/collapsible-lists/css/tree_view.css?v=a885cde7" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=302659d7" />
     <link rel="stylesheet" type="text/css" href="../_static/css/custom.css?v=a8e03d5d" />
@@ -178,7 +179,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">SPDL 0.10.0 documentation</div></a>
+      <a href="../index.html"><div class="brand">SPDL 0.11.0 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -202,7 +203,7 @@
       <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
   
   
-  <span class="sidebar-brand-text">SPDL 0.10.0 documentation</span>
+  <span class="sidebar-brand-text">SPDL 0.11.0 documentation</span>
   
 </a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -389,6 +390,8 @@
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1StorageTooSmallError.html">Class StorageTooSmallError</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1TracingSession.html">Class TracingSession</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1Writer.html">Class Writer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1a6f122d97b24e8612ee26d7240b5b5452.html">Enum ChromaSiting</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/enum_types_8h_1afa2dd3f6a3e9bdf91a02971fe5519796.html">Enum ChromaUpsamplingMode</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_types_8h_1a5422694500d2203e301dc182e5f63d22.html">Enum CodecID</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1adbee2c449dd9ca29993e067747de313c.html">Enum ColorMatrix</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9.html">Enum ColorRange</a></li>
@@ -403,6 +406,7 @@
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a5e2965a44e330444a332aa81e44857dc.html">Function spdl::core::encode_png</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a20c018406b52885e1be52b143a5cd1c5.html">Function spdl::core::encode_png_batch(std::span&lt;const PngImage&gt;, const PngEncodeConfig&amp;, int, Writer&amp;)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a45ca5b59bce2ce8547104a6771521564.html">Function spdl::core::encode_png_batch(std::span&lt;const PngImage&gt;, const PngEncodeConfig&amp;, int, std::span&lt;Writer *const&gt;, const std::function&lt;void(size_t)&gt;&amp;)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/function_color_8h_1a65d35c993edffca428cce532c89d2846.html">Function spdl::core::get_chroma_siting</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab.html">Function spdl::core::get_decoding_groups</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_sample__plan_8h_1aea360cbbc0408496c60bbe897f9a7f5a.html">Function spdl::core::get_output_slot</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_color_8h_1a45f40b5709ab66f68e89c18271b4697a.html">Function spdl::core::get_yuv_to_rgb</a></li>
@@ -486,6 +490,7 @@
     <ul>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/main">dev</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/latest">latest-release</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.11.0">0.11.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.10.0">0.10.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.9.0">0.9.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.8.0">0.8.0</a></li>
@@ -554,19 +559,39 @@
 <h1>spdl.io.decode_config<a class="headerlink" href="#spdl-io-decode-config" title="Link to this heading">¶</a></h1>
 <dl class="py function">
 <dt class="sig sig-object py" id="spdl.io.decode_config">
-<span class="sig-name descname"><span class="pre">decode_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">decoder</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">decoder_options</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><span class="pre">Mapping</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="spdl.io.DecodeConfig.html#spdl.io.DecodeConfig" title="spdl.io.DecodeConfig"><span class="pre">DecodeConfig</span></a></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//src/spdl/io/_config.py?#L75-L110"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#spdl.io.decode_config" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">decode_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">decoder</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">decoder_options</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/collections.abc.html#collections.abc.Mapping" title="(in Python v3.15)"><span class="pre">Mapping</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">,</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">chroma_upsampling</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/library/typing.html#typing.Literal" title="(in Python v3.15)"><span class="pre">Literal</span></a><span class="p"><span class="pre">[</span></span><span class="s"><span class="pre">'bilinear'</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'nearest'</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'bilinear'</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="spdl.io.DecodeConfig.html#spdl.io.DecodeConfig" title="spdl.io.DecodeConfig"><span class="pre">DecodeConfig</span></a></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//src/spdl/io/_config.py?#L75-L135"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#spdl.io.decode_config" title="Link to this definition">¶</a></dt>
 <dd><p>Customize decoding behavior.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>decoder</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – <em>Optional</em> Override decoder.</p></li>
 <li><p><strong>decoder_options</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#dict" title="(in Python v3.15)"><em>dict</em></a><em>[</em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>]</em>) – <em>Optional</em> Provide decoder options</p></li>
+<li><p><strong>chroma_upsampling</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – <p><em>Optional</em> How decoding spreads the color (chroma) samples of
+4:2:0 and 4:2:2 images and video frames to the pixels, when SPDL’s
+own kernel converts them to RGB (the default RGB24 output; see
+<a class="reference internal" href="../io/decoding_overview.html#rgb-conversion"><span class="std std-ref">Conversion to RGB</span></a>).</p>
+<ul>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;bilinear&quot;</span></code> (default): Each pixel takes a linear
+interpolation of the nearest chroma samples, at the chroma
+location of the frame (for example, between two pixels for
+JPEG, and at the even column for H.264). Use it for natural
+images and video. For JPEG images, the interpolation and the
+color conversion are the same as the default ones of the
+reference JPEG decoder (libjpeg).</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">&quot;nearest&quot;</span></code>: Each pixel takes the chroma sample of its 2x2
+(4:2:0) or 2x1 (4:2:2) block, for every bit depth. It is
+faster, and it is good for computer-rendered frames.</p></li>
+</ul>
+</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p>Config object.</p>
 </dd>
 </dl>
+<div class="versionadded">
+<p><span class="versionmodified added">Added in version 0.11.0: </span>The <code class="docutils literal notranslate"><span class="pre">chroma_upsampling</span></code> argument.</p>
+</div>
 <div class="admonition-example-specifying-the-decoder-for-h264 admonition">
 <p class="admonition-title">Example: Specifying the decoder for H264</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Use libopenh264 decoder to decode video</span>
@@ -605,7 +630,7 @@
         <div class="bottom-of-page">
           <div class="left-details">
             <div class="copyright">
-                Copyright &#169; 2026, Meta Platforms, Inc.
+                Copyright &#169; 2027, Meta Platforms, Inc.
             </div>
             Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
             
@@ -645,10 +670,11 @@
     </aside>
   </div>
 </div>
-    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=7e54ce6f"></script>
+    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=1a9b1e2b"></script>
     <script src="../_static/doctools.js?v=9a2dae69"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=5fa4622c"></script>
+    <script src="../_static/design-tabs.js?v=f930bc37"></script>
     <script src="../_static/collapsible-lists/js/CollapsibleLists.compressed.js?v=73120307"></script>
     <script src="../_static/collapsible-lists/js/apply-collapsible-lists.js?v=660e4f45"></script>
     </body>

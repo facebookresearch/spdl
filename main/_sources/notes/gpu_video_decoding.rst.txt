@@ -209,6 +209,7 @@ Lanes lease decoder state for each clip and return it afterwards; state that is 
 The decode engines are hardware, shared with other processes.
 
 The default number of lanes comes from a capacity query of the device's decode engines.
+On NVIDIA, the default also limits how many clips run at once by their picture size (see below).
 ``num_lanes`` overrides it, for example to oversubscribe or to leave engines to another process.
 How lanes map onto engines differs between vendors (see below).
 
@@ -285,7 +286,7 @@ NVIDIA (NVDEC) and AMD (VCN): the differences
      - The driver spreads pictures from all sessions over all engines dynamically
      - The kernel binds each VA display to one engine at its first submission; all contexts on that display share it
    * - Lanes
-     - One pool of sessions shared by all lanes; default 2 lanes per engine
+     - One pool of sessions shared by all lanes; default up to 6 lanes per engine, by picture size
      - One VA display per lane; default 1 lane per engine
    * - Switching sizes
      - ``cuvidReconfigureDecoder`` (0.01–0.7 ms) within the session's maximum size
@@ -325,12 +326,23 @@ So :py:class:`~spdl.io.CudaVideoDecoders` keeps one pool of decoders per GPU, sh
 4. If no decoder fits, it creates one at the stream's size bucket.
 5. At the end of the clip the decoder goes back to the pool, ready for any lane.
 
-Decoders are created with enough decode surfaces (20 for H.264/HEVC, 12 for VP9/AV1) that consecutive clips rarely need a reconfiguration to add surfaces.
+Decoders are created with the decode surfaces that the stream needs plus 4, up to 32 (the NVDEC limit), so that a later clip of the codec that needs a few more can use the decoder too. A decode surface of a 1080p decoder takes about 3 MB (NV12), so the count sets most of the memory of a decoder.
 
 The driver balances pictures from all sessions over all engines.
 A probe with one more session than engines showed every session decoding at the same rate.
 So lanes are a concurrency limit, not an engine binding, and a single shared pool is correct.
-Each lane also spends host time per clip (parsing, waiting for mapped frames, setup), so the default oversubscribes with two lanes per engine to keep the engines fed.
+One session leaves its engine idle between pictures: the lane waits for each picture, and the engine finishes small pictures quickly.
+On the H100 (7 engines), the lanes were busy 97% of the time and spent 98% of it waiting for the engine, but the engines were busy only 68% of the time on mixed clips from 426x240 to 1080p with two lanes per engine.
+Small pictures and 1080p pictures need about 6 sessions per engine to keep the engine busy: on a GB300, 1080p H.264 kept the engines 92% busy with 3 sessions per engine and 97% with 6.
+Each session holds a decoder, so the default sizes the concurrency by picture size instead of adding sessions for all clips:
+
+- There are 6 lanes per engine.
+- A clip always starts while fewer than 2 clips per engine run.
+- Beyond that, a clip starts only while the total load of the running clips stays within 6 1080p pictures per engine. The load of a clip is the macroblock count of its pictures, at least half that of 1080p.
+
+So clips up to 1080p run 6 per engine, 1440p clips 3 per engine, and 4K clips 2 per engine.
+The queue stays first in, first out: when the next clip does not fit, the lanes wait for running clips to finish.
+An explicit ``num_lanes`` turns this off and runs that many clips at once.
 
 A decoded picture is mapped (``cuvidMapVideoFrame``) and copied asynchronously.
 It is unmapped only after an event confirms the copy finished; NVIDIA does not document unmapping earlier as safe.
@@ -393,7 +405,7 @@ Their differences come from who owns the decoders and which thread pays for mana
      - :py:class:`~spdl.io.CudaVideoDecoders` (one per GPU)
    * - Who decodes
      - The calling Python thread, inside the call (with the GIL released)
-     - Lanes owned by the object (2 per engine by default); callers only submit and wait
+     - Lanes owned by the object (up to 6 per engine by default, by picture size); callers only submit and wait
    * - Concurrency
      - One Python thread per clip being decoded
      - Any number of threads calling :py:meth:`~spdl.io.CudaVideoDecoders.decode`, or one thread keeping many clips in flight with :py:meth:`~spdl.io.CudaVideoDecoders.decode_future` / :py:meth:`~spdl.io.CudaVideoDecoders.decode_async`

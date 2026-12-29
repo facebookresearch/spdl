@@ -94,6 +94,10 @@ Enums
 -----
 
 
+- :ref:`exhale_enum_color_8h_1a6f122d97b24e8612ee26d7240b5b5452`
+
+- :ref:`exhale_enum_types_8h_1afa2dd3f6a3e9bdf91a02971fe5519796`
+
 - :ref:`exhale_enum_types_8h_1a5422694500d2203e301dc182e5f63d22`
 
 - :ref:`exhale_enum_color_8h_1adbee2c449dd9ca29993e067747de313c`
@@ -124,6 +128,8 @@ Functions
 - :ref:`exhale_function_png__encoding_8h_1a45ca5b59bce2ce8547104a6771521564`
 
 - :ref:`exhale_function_png__encoding_8h_1a20c018406b52885e1be52b143a5cd1c5`
+
+- :ref:`exhale_function_color_8h_1a65d35c993edffca428cce532c89d2846`
 
 - :ref:`exhale_function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab`
 

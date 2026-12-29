@@ -6,9 +6,10 @@
 <link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" />
 
     <!-- Generated with Sphinx 7.4.7 and Furo 2024.07.18 -->
-        <title>spdl.source.imagenet.parse_wnid - SPDL 0.10.0 documentation</title>
+        <title>spdl.source.imagenet.parse_wnid - SPDL 0.11.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=613ab9ff" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=87e54e7c" />
     <link rel="stylesheet" type="text/css" href="../_static/collapsible-lists/css/tree_view.css?v=a885cde7" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=302659d7" />
     <link rel="stylesheet" type="text/css" href="../_static/css/custom.css?v=a8e03d5d" />
@@ -178,7 +179,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">SPDL 0.10.0 documentation</div></a>
+      <a href="../index.html"><div class="brand">SPDL 0.11.0 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -202,7 +203,7 @@
       <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
   
   
-  <span class="sidebar-brand-text">SPDL 0.10.0 documentation</span>
+  <span class="sidebar-brand-text">SPDL 0.11.0 documentation</span>
   
 </a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -389,6 +390,8 @@
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1StorageTooSmallError.html">Class StorageTooSmallError</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1TracingSession.html">Class TracingSession</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1Writer.html">Class Writer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1a6f122d97b24e8612ee26d7240b5b5452.html">Enum ChromaSiting</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/enum_types_8h_1afa2dd3f6a3e9bdf91a02971fe5519796.html">Enum ChromaUpsamplingMode</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_types_8h_1a5422694500d2203e301dc182e5f63d22.html">Enum CodecID</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1adbee2c449dd9ca29993e067747de313c.html">Enum ColorMatrix</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9.html">Enum ColorRange</a></li>
@@ -403,6 +406,7 @@
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a5e2965a44e330444a332aa81e44857dc.html">Function spdl::core::encode_png</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a20c018406b52885e1be52b143a5cd1c5.html">Function spdl::core::encode_png_batch(std::span&lt;const PngImage&gt;, const PngEncodeConfig&amp;, int, Writer&amp;)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a45ca5b59bce2ce8547104a6771521564.html">Function spdl::core::encode_png_batch(std::span&lt;const PngImage&gt;, const PngEncodeConfig&amp;, int, std::span&lt;Writer *const&gt;, const std::function&lt;void(size_t)&gt;&amp;)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/function_color_8h_1a65d35c993edffca428cce532c89d2846.html">Function spdl::core::get_chroma_siting</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab.html">Function spdl::core::get_decoding_groups</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_sample__plan_8h_1aea360cbbc0408496c60bbe897f9a7f5a.html">Function spdl::core::get_output_slot</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_color_8h_1a45f40b5709ab66f68e89c18271b4697a.html">Function spdl::core::get_yuv_to_rgb</a></li>
@@ -486,6 +490,7 @@
     <ul>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/main">dev</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/latest">latest-release</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.11.0">0.11.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.10.0">0.10.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.9.0">0.9.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.8.0">0.8.0</a></li>
@@ -586,7 +591,7 @@
         <div class="bottom-of-page">
           <div class="left-details">
             <div class="copyright">
-                Copyright &#169; 2026, Meta Platforms, Inc.
+                Copyright &#169; 2027, Meta Platforms, Inc.
             </div>
             Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
             
@@ -626,10 +631,11 @@
     </aside>
   </div>
 </div>
-    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=7e54ce6f"></script>
+    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=1a9b1e2b"></script>
     <script src="../_static/doctools.js?v=9a2dae69"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=5fa4622c"></script>
+    <script src="../_static/design-tabs.js?v=f930bc37"></script>
     <script src="../_static/collapsible-lists/js/CollapsibleLists.compressed.js?v=73120307"></script>
     <script src="../_static/collapsible-lists/js/apply-collapsible-lists.js?v=660e4f45"></script>
     </body>

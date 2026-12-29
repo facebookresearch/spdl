@@ -71,9 +71,15 @@ Program Listing for File types.h
      int buffer_size = SPDL_DEFAULT_BUFFER_SIZE;
    };
    
+   enum class ChromaUpsamplingMode {
+     Bilinear,
+     Nearest,
+   };
+   
    struct DecodeConfig {
      std::optional<std::string> decoder = std::nullopt;
      std::optional<OptionDict> decoder_options = std::nullopt;
+     ChromaUpsamplingMode chroma_upsampling = ChromaUpsamplingMode::Bilinear;
    };
    
    enum class ElemClass {

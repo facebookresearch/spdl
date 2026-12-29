@@ -90,6 +90,8 @@ Enums
 -----
 
 
+- :ref:`exhale_enum_types_8h_1afa2dd3f6a3e9bdf91a02971fe5519796`
+
 - :ref:`exhale_enum_types_8h_1a5422694500d2203e301dc182e5f63d22`
 
 - :ref:`exhale_enum_types_8h_1adb4e1adb2b3a59148c2797f903ead06f`

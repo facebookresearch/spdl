@@ -1,0 +1,14 @@
+.. _exhale_function_color_8h_1a65d35c993edffca428cce532c89d2846:
+
+Function spdl::core::get_chroma_siting
+======================================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_color.h`
+
+
+Function Documentation
+----------------------
+
+
+.. doxygenfunction:: spdl::core::get_chroma_siting(int)
+   :project: libspdl

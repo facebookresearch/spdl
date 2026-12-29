@@ -62,6 +62,8 @@ Enums
 -----
 
 
+- :ref:`exhale_enum_color_8h_1a6f122d97b24e8612ee26d7240b5b5452`
+
 - :ref:`exhale_enum_color_8h_1adbee2c449dd9ca29993e067747de313c`
 
 - :ref:`exhale_enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9`
@@ -70,6 +72,8 @@ Enums
 Functions
 ---------
 
+
+- :ref:`exhale_function_color_8h_1a65d35c993edffca428cce532c89d2846`
 
 - :ref:`exhale_function_color_8h_1a45f40b5709ab66f68e89c18271b4697a`
 

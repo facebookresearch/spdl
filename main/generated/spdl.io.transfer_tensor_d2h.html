@@ -6,9 +6,10 @@
 <link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" />
 
     <!-- Generated with Sphinx 7.4.7 and Furo 2024.07.18 -->
-        <title>spdl.io.transfer_tensor_d2h - SPDL 0.10.0 documentation</title>
+        <title>spdl.io.transfer_tensor_d2h - SPDL 0.11.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=613ab9ff" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=87e54e7c" />
     <link rel="stylesheet" type="text/css" href="../_static/collapsible-lists/css/tree_view.css?v=a885cde7" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=302659d7" />
     <link rel="stylesheet" type="text/css" href="../_static/css/custom.css?v=a8e03d5d" />
@@ -178,7 +179,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">SPDL 0.10.0 documentation</div></a>
+      <a href="../index.html"><div class="brand">SPDL 0.11.0 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -202,7 +203,7 @@
       <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
   
   
-  <span class="sidebar-brand-text">SPDL 0.10.0 documentation</span>
+  <span class="sidebar-brand-text">SPDL 0.11.0 documentation</span>
   
 </a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -389,6 +390,8 @@
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1StorageTooSmallError.html">Class StorageTooSmallError</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1TracingSession.html">Class TracingSession</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1Writer.html">Class Writer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1a6f122d97b24e8612ee26d7240b5b5452.html">Enum ChromaSiting</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/enum_types_8h_1afa2dd3f6a3e9bdf91a02971fe5519796.html">Enum ChromaUpsamplingMode</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_types_8h_1a5422694500d2203e301dc182e5f63d22.html">Enum CodecID</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1adbee2c449dd9ca29993e067747de313c.html">Enum ColorMatrix</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9.html">Enum ColorRange</a></li>
@@ -403,6 +406,7 @@
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a5e2965a44e330444a332aa81e44857dc.html">Function spdl::core::encode_png</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a20c018406b52885e1be52b143a5cd1c5.html">Function spdl::core::encode_png_batch(std::span&lt;const PngImage&gt;, const PngEncodeConfig&amp;, int, Writer&amp;)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a45ca5b59bce2ce8547104a6771521564.html">Function spdl::core::encode_png_batch(std::span&lt;const PngImage&gt;, const PngEncodeConfig&amp;, int, std::span&lt;Writer *const&gt;, const std::function&lt;void(size_t)&gt;&amp;)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/function_color_8h_1a65d35c993edffca428cce532c89d2846.html">Function spdl::core::get_chroma_siting</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab.html">Function spdl::core::get_decoding_groups</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_sample__plan_8h_1aea360cbbc0408496c60bbe897f9a7f5a.html">Function spdl::core::get_output_slot</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_color_8h_1a45f40b5709ab66f68e89c18271b4697a.html">Function spdl::core::get_yuv_to_rgb</a></li>
@@ -486,6 +490,7 @@
     <ul>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/main">dev</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/latest">latest-release</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.11.0">0.11.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.10.0">0.10.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.9.0">0.9.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.8.0">0.8.0</a></li>
@@ -554,10 +559,15 @@
 <h1>spdl.io.transfer_tensor_d2h<a class="headerlink" href="#spdl-io-transfer-tensor-d2h" title="Link to this heading">¶</a></h1>
 <dl class="py function">
 <dt class="sig sig-object py" id="spdl.io.transfer_tensor_d2h">
-<span class="sig-name descname"><span class="pre">transfer_tensor_d2h</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">batch</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">T</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">/</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">device</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">TDevice</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stream</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.cuda.Stream_class.html#torch.cuda.Stream" title="(in PyTorch v2.16)"><span class="pre">torch.cuda.Stream</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">producer_event</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.cuda.Event.html#torch.cuda.Event" title="(in PyTorch v2.16)"><span class="pre">torch.cuda.Event</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">T</span></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//src/spdl/io/_transfer.py?#L357-L447"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#spdl.io.transfer_tensor_d2h" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">transfer_tensor_d2h</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">batch</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">T</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">/</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">device</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">TDevice</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stream</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.cuda.Stream_class.html#torch.cuda.Stream" title="(in PyTorch v2.16)"><span class="pre">torch.cuda.Stream</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">producer_event</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.cuda.Event.html#torch.cuda.Event" title="(in PyTorch v2.16)"><span class="pre">torch.cuda.Event</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">T</span></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//src/spdl/io/_transfer.py?#L373-L470"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#spdl.io.transfer_tensor_d2h" title="Link to this definition">¶</a></dt>
 <dd><p>Transfer PyTorch CUDA tensors to CPU through a dedicated stream.</p>
 <div class="versionadded">
 <p><span class="versionmodified added">Added in version 0.8.0.</span></p>
+</div>
+<div class="versionchanged">
+<p><span class="versionmodified changed">Changed in version 0.11.0: </span>The calling thread waits for the transfer with a blocking CUDA event, so
+it sleeps instead of keeping a CPU core busy. When <code class="docutils literal notranslate"><span class="pre">stream</span></code> is given,
+the wait covers only the work queued before the event.</p>
 </div>
 <p>This function transfers tensors directly to CPU with
 <a class="reference external" href="https://docs.pytorch.org/docs/stable/generated/torch.Tensor.to.html#torch.Tensor.to" title="(in PyTorch v2.16)"><code class="xref py py-meth docutils literal notranslate"><span class="pre">torch.Tensor.to()</span></code></a> on a dedicated CUDA stream. Non-blocking D2H
@@ -565,7 +575,10 @@ transfers produce page-locked (pinned) CPU tensors.</p>
 <p>The transfer process:
 1. Traverses the batch recursively.
 2. Asynchronously transfers each matching tensor directly to CPU.
-3. Synchronizes the transfer stream before returning the rebuilt batch.</p>
+3. Waits for the transfers with a blocking CUDA event before returning</p>
+<blockquote>
+<div><p>the rebuilt batch.</p>
+</div></blockquote>
 <p>The returned CPU tensors remain page-locked. Retaining many transferred
 batches therefore retains the corresponding amount of pinned host memory.</p>
 <p>By default, the function records an event on the calling thread’s current
@@ -573,7 +586,8 @@ stream and makes the copy stream wait for that event. When dispatching the
 function to another CPU thread, record the event on the producer thread
 before dispatch and pass it as <code class="docutils literal notranslate"><span class="pre">producer_event</span></code>. This captures the exact
 readiness boundary without waiting for later foreground work. The function
-waits for the copy stream before returning.</p>
+waits for the copies before returning. This wait also includes the time
+that the producer work is still running.</p>
 <p class="rubric">Example</p>
 <div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">torch</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">spdl.io</span><span class="w"> </span><span class="kn">import</span> <span class="n">transfer_tensor_d2h</span>
@@ -634,7 +648,7 @@ on the specified device are transferred to CPU.</p>
         <div class="bottom-of-page">
           <div class="left-details">
             <div class="copyright">
-                Copyright &#169; 2026, Meta Platforms, Inc.
+                Copyright &#169; 2027, Meta Platforms, Inc.
             </div>
             Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
             
@@ -674,10 +688,11 @@ on the specified device are transferred to CPU.</p>
     </aside>
   </div>
 </div>
-    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=7e54ce6f"></script>
+    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=1a9b1e2b"></script>
     <script src="../_static/doctools.js?v=9a2dae69"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=5fa4622c"></script>
+    <script src="../_static/design-tabs.js?v=f930bc37"></script>
     <script src="../_static/collapsible-lists/js/CollapsibleLists.compressed.js?v=73120307"></script>
     <script src="../_static/collapsible-lists/js/apply-collapsible-lists.js?v=660e4f45"></script>
     </body>

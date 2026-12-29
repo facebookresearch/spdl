@@ -6,9 +6,10 @@
 <link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="Benchmark transfer overlap" href="benchmark_transfer_overlap.html" /><link rel="prev" title="Benchmark pinned arena" href="benchmark_pinned_arena.html" />
 
     <!-- Generated with Sphinx 7.4.7 and Furo 2024.07.18 -->
-        <title>Benchmark ipc dataloader - SPDL 0.10.0 documentation</title>
+        <title>Benchmark ipc dataloader - SPDL 0.11.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=613ab9ff" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=87e54e7c" />
     <link rel="stylesheet" type="text/css" href="../_static/collapsible-lists/css/tree_view.css?v=a885cde7" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=302659d7" />
     <link rel="stylesheet" type="text/css" href="../_static/css/custom.css?v=a8e03d5d" />
@@ -178,7 +179,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">SPDL 0.10.0 documentation</div></a>
+      <a href="../index.html"><div class="brand">SPDL 0.11.0 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -202,7 +203,7 @@
       <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
   
   
-  <span class="sidebar-brand-text">SPDL 0.10.0 documentation</span>
+  <span class="sidebar-brand-text">SPDL 0.11.0 documentation</span>
   
 </a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -389,6 +390,8 @@
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1StorageTooSmallError.html">Class StorageTooSmallError</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1TracingSession.html">Class TracingSession</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/classspdl_1_1core_1_1Writer.html">Class Writer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1a6f122d97b24e8612ee26d7240b5b5452.html">Enum ChromaSiting</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/enum_types_8h_1afa2dd3f6a3e9bdf91a02971fe5519796.html">Enum ChromaUpsamplingMode</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_types_8h_1a5422694500d2203e301dc182e5f63d22.html">Enum CodecID</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1adbee2c449dd9ca29993e067747de313c.html">Enum ColorMatrix</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9.html">Enum ColorRange</a></li>
@@ -403,6 +406,7 @@
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a5e2965a44e330444a332aa81e44857dc.html">Function spdl::core::encode_png</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a20c018406b52885e1be52b143a5cd1c5.html">Function spdl::core::encode_png_batch(std::span&lt;const PngImage&gt;, const PngEncodeConfig&amp;, int, Writer&amp;)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_png__encoding_8h_1a45ca5b59bce2ce8547104a6771521564.html">Function spdl::core::encode_png_batch(std::span&lt;const PngImage&gt;, const PngEncodeConfig&amp;, int, std::span&lt;Writer *const&gt;, const std::function&lt;void(size_t)&gt;&amp;)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="libspdl/function_color_8h_1a65d35c993edffca428cce532c89d2846.html">Function spdl::core::get_chroma_siting</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab.html">Function spdl::core::get_decoding_groups</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_sample__plan_8h_1aea360cbbc0408496c60bbe897f9a7f5a.html">Function spdl::core::get_output_slot</a></li>
 <li class="toctree-l3"><a class="reference internal" href="libspdl/function_color_8h_1a45f40b5709ab66f68e89c18271b4697a.html">Function spdl::core::get_yuv_to_rgb</a></li>
@@ -486,6 +490,7 @@
     <ul>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/main">dev</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/latest">latest-release</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.11.0">0.11.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.10.0">0.10.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.9.0">0.9.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.8.0">0.8.0</a></li>
@@ -582,20 +587,27 @@ flat — the benchmark defaults to <code class="docutils literal notranslate"><s
 also the start method used with CUDA. See the <a class="reference internal" href="../case_studies/ipc.html#ipc-cost"><span class="std std-ref">The Cost of Inter-Process Communication</span></a> case study.</p>
 </div>
 <p><strong>Results</strong></p>
-<p>From <code class="docutils literal notranslate"><span class="pre">--sizes</span> <span class="pre">16</span> <span class="pre">32</span> <span class="pre">64</span> <span class="pre">128</span> <span class="pre">--workers</span> <span class="pre">1</span> <span class="pre">2</span> <span class="pre">4</span> <span class="pre">8</span> <span class="pre">--runs</span> <span class="pre">3</span></code> on a CPU-only host
-(<code class="docutils literal notranslate"><span class="pre">spawn</span></code>, 64-byte strings). Building the dataset stays well under a second and
-barely moves with size, while startup climbs with both the payload size and the
-worker count — every worker gets its own serialized copy:</p>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>payload   workers   build s   startup s
-----------------------------------------
- 16 MiB         1      0.09         2.9
-128 MiB         1      0.65         3.8
- 16 MiB         8      0.08        22.4
-128 MiB         8      0.65        28.3
+<p>From <code class="docutils literal notranslate"><span class="pre">--sizes</span> <span class="pre">16</span> <span class="pre">32</span> <span class="pre">64</span> <span class="pre">128</span> <span class="pre">--workers</span> <span class="pre">1</span> <span class="pre">2</span> <span class="pre">4</span> <span class="pre">8</span> <span class="pre">--runs</span> <span class="pre">3</span></code> on a Linux host with an
+x86-64 server CPU (<code class="docutils literal notranslate"><span class="pre">spawn</span></code>, 64-byte strings), measured with SPDL 0.10.0 on
+Python 3.14 and the free-threaded Python 3.14t. Building the dataset stays well
+under a second, while startup climbs with the worker count and, more slowly,
+with the payload size — every worker gets its own serialized copy, and the
+workers are started one at a time:</p>
+<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>payload   workers   build s   startup s (3.14)   startup s (3.14t)
+-----------------------------------------------------------------
+ 16 MiB         1      0.07                1.1                 1.1
+128 MiB         1      0.54                1.6                 1.8
+ 16 MiB         8      0.07                8.6                 8.6
+128 MiB         8      0.54               13.0                13.6
+
 (startup = create iterator -&gt; first batch; grows with size x workers, while
-build = dataset instantiation stays flat. See the plot for the full sweep.)
+build = dataset instantiation stays flat. Build time is from Python 3.14.
+See the plot for the full sweep on Python 3.14.)
 </pre></div>
 </div>
+<p>The two Python builds give almost the same results: the cost is in starting the
+worker processes and in pickling and copying the dataset, not in contention
+on the GIL.</p>
 <img alt="../_static/data/example_benchmark_ipc_dataloader.png" src="../_static/data/example_benchmark_ipc_dataloader.png" />
 <p><strong>Example</strong></p>
 <div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>$<span class="w"> </span>python<span class="w"> </span>benchmark_ipc_dataloader.py<span class="w"> </span>--sizes<span class="w"> </span><span class="m">16</span><span class="w"> </span><span class="m">32</span><span class="w"> </span><span class="m">64</span><span class="w"> </span><span class="m">128</span><span class="w"> </span>--output<span class="w"> </span>ipc.csv
@@ -648,300 +660,308 @@ $<span class="w"> </span>python<span class="w"> </span>benchmark_ipc_dataloader_
 <span class="linenos"> 40</span>
 <span class="linenos"> 41</span><span class="sd">**Results**</span>
 <span class="linenos"> 42</span>
-<span class="linenos"> 43</span><span class="sd">From ``--sizes 16 32 64 128 --workers 1 2 4 8 --runs 3`` on a CPU-only host</span>
-<span class="linenos"> 44</span><span class="sd">(``spawn``, 64-byte strings). Building the dataset stays well under a second and</span>
-<span class="linenos"> 45</span><span class="sd">barely moves with size, while startup climbs with both the payload size and the</span>
-<span class="linenos"> 46</span><span class="sd">worker count — every worker gets its own serialized copy:</span>
-<span class="linenos"> 47</span>
-<span class="linenos"> 48</span><span class="sd">.. code-block:: text</span>
+<span class="linenos"> 43</span><span class="sd">From ``--sizes 16 32 64 128 --workers 1 2 4 8 --runs 3`` on a Linux host with an</span>
+<span class="linenos"> 44</span><span class="sd">x86-64 server CPU (``spawn``, 64-byte strings), measured with SPDL 0.10.0 on</span>
+<span class="linenos"> 45</span><span class="sd">Python 3.14 and the free-threaded Python 3.14t. Building the dataset stays well</span>
+<span class="linenos"> 46</span><span class="sd">under a second, while startup climbs with the worker count and, more slowly,</span>
+<span class="linenos"> 47</span><span class="sd">with the payload size — every worker gets its own serialized copy, and the</span>
+<span class="linenos"> 48</span><span class="sd">workers are started one at a time:</span>
 <span class="linenos"> 49</span>
-<span class="linenos"> 50</span><span class="sd">   payload   workers   build s   startup s</span>
-<span class="linenos"> 51</span><span class="sd">   ----------------------------------------</span>
-<span class="linenos"> 52</span><span class="sd">    16 MiB         1      0.09         2.9</span>
-<span class="linenos"> 53</span><span class="sd">   128 MiB         1      0.65         3.8</span>
-<span class="linenos"> 54</span><span class="sd">    16 MiB         8      0.08        22.4</span>
-<span class="linenos"> 55</span><span class="sd">   128 MiB         8      0.65        28.3</span>
-<span class="linenos"> 56</span><span class="sd">   (startup = create iterator -&gt; first batch; grows with size x workers, while</span>
-<span class="linenos"> 57</span><span class="sd">   build = dataset instantiation stays flat. See the plot for the full sweep.)</span>
+<span class="linenos"> 50</span><span class="sd">.. code-block:: text</span>
+<span class="linenos"> 51</span>
+<span class="linenos"> 52</span><span class="sd">   payload   workers   build s   startup s (3.14)   startup s (3.14t)</span>
+<span class="linenos"> 53</span><span class="sd">   -----------------------------------------------------------------</span>
+<span class="linenos"> 54</span><span class="sd">    16 MiB         1      0.07                1.1                 1.1</span>
+<span class="linenos"> 55</span><span class="sd">   128 MiB         1      0.54                1.6                 1.8</span>
+<span class="linenos"> 56</span><span class="sd">    16 MiB         8      0.07                8.6                 8.6</span>
+<span class="linenos"> 57</span><span class="sd">   128 MiB         8      0.54               13.0                13.6</span>
 <span class="linenos"> 58</span>
-<span class="linenos"> 59</span><span class="sd">.. image:: ../../_static/data/example_benchmark_ipc_dataloader.png</span>
-<span class="linenos"> 60</span>
-<span class="linenos"> 61</span><span class="sd">**Example**</span>
+<span class="linenos"> 59</span><span class="sd">   (startup = create iterator -&gt; first batch; grows with size x workers, while</span>
+<span class="linenos"> 60</span><span class="sd">   build = dataset instantiation stays flat. Build time is from Python 3.14.</span>
+<span class="linenos"> 61</span><span class="sd">   See the plot for the full sweep on Python 3.14.)</span>
 <span class="linenos"> 62</span>
-<span class="linenos"> 63</span><span class="sd">.. code-block:: shell</span>
-<span class="linenos"> 64</span>
-<span class="linenos"> 65</span><span class="sd">   $ python benchmark_ipc_dataloader.py --sizes 16 32 64 128 --output ipc.csv</span>
-<span class="linenos"> 66</span><span class="sd">   $ python benchmark_ipc_dataloader_plot.py --input ipc.csv --output ipc.png</span>
-<span class="linenos"> 67</span><span class="sd">"""</span>
+<span class="linenos"> 63</span><span class="sd">The two Python builds give almost the same results: the cost is in starting the</span>
+<span class="linenos"> 64</span><span class="sd">worker processes and in pickling and copying the dataset, not in contention</span>
+<span class="linenos"> 65</span><span class="sd">on the GIL.</span>
+<span class="linenos"> 66</span>
+<span class="linenos"> 67</span><span class="sd">.. image:: ../../_static/data/example_benchmark_ipc_dataloader.png</span>
 <span class="linenos"> 68</span>
-<span class="linenos"> 69</span><span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+<span class="linenos"> 69</span><span class="sd">**Example**</span>
 <span class="linenos"> 70</span>
-<span class="linenos"> 71</span><span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
-<span class="linenos"> 72</span>    <span class="s2">"ByteStringDataset"</span><span class="p">,</span>
-<span class="linenos"> 73</span>    <span class="s2">"Row"</span><span class="p">,</span>
-<span class="linenos"> 74</span>    <span class="s2">"main"</span><span class="p">,</span>
-<span class="linenos"> 75</span>    <span class="s2">"measure_startup"</span><span class="p">,</span>
-<span class="linenos"> 76</span>    <span class="s2">"read_csv"</span><span class="p">,</span>
-<span class="linenos"> 77</span>    <span class="s2">"write_csv"</span><span class="p">,</span>
-<span class="linenos"> 78</span><span class="p">]</span>
-<span class="linenos"> 79</span>
-<span class="linenos"> 80</span><span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>
-<span class="linenos"> 81</span><span class="kn">import</span><span class="w"> </span><span class="nn">csv</span>
-<span class="linenos"> 82</span><span class="kn">import</span><span class="w"> </span><span class="nn">gc</span>
-<span class="linenos"> 83</span><span class="kn">import</span><span class="w"> </span><span class="nn">multiprocessing</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">mp</span>
-<span class="linenos"> 84</span><span class="kn">import</span><span class="w"> </span><span class="nn">statistics</span>
-<span class="linenos"> 85</span><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
-<span class="linenos"> 86</span><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">asdict</span><span class="p">,</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">fields</span>
-<span class="linenos"> 87</span><span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">product</span>
-<span class="linenos"> 88</span>
-<span class="linenos"> 89</span><span class="kn">from</span><span class="w"> </span><span class="nn">torch.utils.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataLoader</span><span class="p">,</span> <span class="n">Dataset</span>
-<span class="linenos"> 90</span>
-<span class="linenos"> 91</span><span class="n">_MiB</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="mi">20</span>
-<span class="linenos"> 92</span>
-<span class="linenos"> 93</span>
-<span class="linenos"> 94</span><span class="k">class</span><span class="w"> </span><span class="nc">ByteStringDataset</span><span class="p">(</span><span class="n">Dataset</span><span class="p">):</span>
-<span class="linenos"> 95</span><span class="w">    </span><span class="sd">"""A dataset of ``num_strings`` distinct byte strings of ``string_bytes`` each.</span>
+<span class="linenos"> 71</span><span class="sd">.. code-block:: shell</span>
+<span class="linenos"> 72</span>
+<span class="linenos"> 73</span><span class="sd">   $ python benchmark_ipc_dataloader.py --sizes 16 32 64 128 --output ipc.csv</span>
+<span class="linenos"> 74</span><span class="sd">   $ python benchmark_ipc_dataloader_plot.py --input ipc.csv --output ipc.png</span>
+<span class="linenos"> 75</span><span class="sd">"""</span>
+<span class="linenos"> 76</span>
+<span class="linenos"> 77</span><span class="kn">from</span><span class="w"> </span><span class="nn">__future__</span><span class="w"> </span><span class="kn">import</span> <span class="n">annotations</span>
+<span class="linenos"> 78</span>
+<span class="linenos"> 79</span><span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+<span class="linenos"> 80</span>    <span class="s2">"ByteStringDataset"</span><span class="p">,</span>
+<span class="linenos"> 81</span>    <span class="s2">"Row"</span><span class="p">,</span>
+<span class="linenos"> 82</span>    <span class="s2">"main"</span><span class="p">,</span>
+<span class="linenos"> 83</span>    <span class="s2">"measure_startup"</span><span class="p">,</span>
+<span class="linenos"> 84</span>    <span class="s2">"read_csv"</span><span class="p">,</span>
+<span class="linenos"> 85</span>    <span class="s2">"write_csv"</span><span class="p">,</span>
+<span class="linenos"> 86</span><span class="p">]</span>
+<span class="linenos"> 87</span>
+<span class="linenos"> 88</span><span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>
+<span class="linenos"> 89</span><span class="kn">import</span><span class="w"> </span><span class="nn">csv</span>
+<span class="linenos"> 90</span><span class="kn">import</span><span class="w"> </span><span class="nn">gc</span>
+<span class="linenos"> 91</span><span class="kn">import</span><span class="w"> </span><span class="nn">multiprocessing</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">mp</span>
+<span class="linenos"> 92</span><span class="kn">import</span><span class="w"> </span><span class="nn">statistics</span>
+<span class="linenos"> 93</span><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="linenos"> 94</span><span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">asdict</span><span class="p">,</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">fields</span>
+<span class="linenos"> 95</span><span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">product</span>
 <span class="linenos"> 96</span>
-<span class="linenos"> 97</span><span class="sd">    The strings are path-like and vary by index, so they are genuinely distinct</span>
-<span class="linenos"> 98</span><span class="sd">    objects (as real file paths are) and pickle cannot dedupe them — every one is</span>
-<span class="linenos"> 99</span><span class="sd">    traversed and copied when the dataset is shipped to a worker. The total</span>
-<span class="linenos">100</span><span class="sd">    payload is ``num_strings * string_bytes``.</span>
+<span class="linenos"> 97</span><span class="kn">from</span><span class="w"> </span><span class="nn">torch.utils.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataLoader</span><span class="p">,</span> <span class="n">Dataset</span>
+<span class="linenos"> 98</span>
+<span class="linenos"> 99</span><span class="n">_MiB</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="mi">20</span>
+<span class="linenos">100</span>
 <span class="linenos">101</span>
-<span class="linenos">102</span><span class="sd">    ``__getitem__`` returns only the length of an entry, not the entry itself, so</span>
-<span class="linenos">103</span><span class="sd">    the cost measured by the benchmark is the *outbound* transfer of the dataset</span>
-<span class="linenos">104</span><span class="sd">    to the workers rather than any per-item work.</span>
-<span class="linenos">105</span><span class="sd">    """</span>
-<span class="linenos">106</span>
-<span class="linenos">107</span>    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">num_strings</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">string_bytes</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="linenos">108</span>        <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
-<span class="linenos">109</span>            <span class="n">_make_entry</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">string_bytes</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_strings</span><span class="p">)</span>
-<span class="linenos">110</span>        <span class="p">]</span>
-<span class="linenos">111</span>
-<span class="linenos">112</span>    <span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="linenos">113</span>        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">)</span>
+<span class="linenos">102</span><span class="k">class</span><span class="w"> </span><span class="nc">ByteStringDataset</span><span class="p">(</span><span class="n">Dataset</span><span class="p">):</span>
+<span class="linenos">103</span><span class="w">    </span><span class="sd">"""A dataset of ``num_strings`` distinct byte strings of ``string_bytes`` each.</span>
+<span class="linenos">104</span>
+<span class="linenos">105</span><span class="sd">    The strings are path-like and vary by index, so they are genuinely distinct</span>
+<span class="linenos">106</span><span class="sd">    objects (as real file paths are) and pickle cannot dedupe them — every one is</span>
+<span class="linenos">107</span><span class="sd">    traversed and copied when the dataset is shipped to a worker. The total</span>
+<span class="linenos">108</span><span class="sd">    payload is ``num_strings * string_bytes``.</span>
+<span class="linenos">109</span>
+<span class="linenos">110</span><span class="sd">    ``__getitem__`` returns only the length of an entry, not the entry itself, so</span>
+<span class="linenos">111</span><span class="sd">    the cost measured by the benchmark is the *outbound* transfer of the dataset</span>
+<span class="linenos">112</span><span class="sd">    to the workers rather than any per-item work.</span>
+<span class="linenos">113</span><span class="sd">    """</span>
 <span class="linenos">114</span>
-<span class="linenos">115</span>    <span class="k">def</span><span class="w"> </span><span class="fm">__getitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
-<span class="linenos">116</span>        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">index</span><span class="p">])</span>
-<span class="linenos">117</span>
-<span class="linenos">118</span>
-<span class="linenos">119</span><span class="k">def</span><span class="w"> </span><span class="nf">_make_entry</span><span class="p">(</span><span class="n">index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">string_bytes</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
-<span class="linenos">120</span><span class="w">    </span><span class="sd">"""A distinct, path-like byte string padded / trimmed to ``string_bytes``."""</span>
-<span class="linenos">121</span>    <span class="n">s</span> <span class="o">=</span> <span class="sa">b</span><span class="s2">"/data/imagenet/train/img_</span><span class="si">%012d</span><span class="s2">.JPEG"</span> <span class="o">%</span> <span class="n">index</span>
-<span class="linenos">122</span>    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">s</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">string_bytes</span><span class="p">:</span>
-<span class="linenos">123</span>        <span class="k">return</span> <span class="n">s</span> <span class="o">+</span> <span class="sa">b</span><span class="s2">"</span><span class="se">\0</span><span class="s2">"</span> <span class="o">*</span> <span class="p">(</span><span class="n">string_bytes</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">s</span><span class="p">))</span>
-<span class="linenos">124</span>    <span class="k">return</span> <span class="n">s</span><span class="p">[:</span><span class="n">string_bytes</span><span class="p">]</span>
+<span class="linenos">115</span>    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">num_strings</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">string_bytes</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="linenos">116</span>        <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
+<span class="linenos">117</span>            <span class="n">_make_entry</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">string_bytes</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_strings</span><span class="p">)</span>
+<span class="linenos">118</span>        <span class="p">]</span>
+<span class="linenos">119</span>
+<span class="linenos">120</span>    <span class="k">def</span><span class="w"> </span><span class="fm">__len__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="linenos">121</span>        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">)</span>
+<span class="linenos">122</span>
+<span class="linenos">123</span>    <span class="k">def</span><span class="w"> </span><span class="fm">__getitem__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">index</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+<span class="linenos">124</span>        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">[</span><span class="n">index</span><span class="p">])</span>
 <span class="linenos">125</span>
 <span class="linenos">126</span>
-<span class="linenos">127</span><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-<span class="linenos">128</span><span class="k">class</span><span class="w"> </span><span class="nc">Row</span><span class="p">:</span>
-<span class="linenos">129</span><span class="w">    </span><span class="sd">"""Row()</span>
-<span class="linenos">130</span>
-<span class="linenos">131</span><span class="sd">    One measurement: dataset build + DataLoader startup for a (size, workers)."""</span>
-<span class="linenos">132</span>
-<span class="linenos">133</span>    <span class="n">total_mb</span><span class="p">:</span> <span class="nb">float</span>
-<span class="linenos">134</span><span class="w">    </span><span class="sd">"""Total payload size shipped to each worker, in MiB (the sweep knob)."""</span>
-<span class="linenos">135</span>
-<span class="linenos">136</span>    <span class="n">num_strings</span><span class="p">:</span> <span class="nb">int</span>
-<span class="linenos">137</span><span class="w">    </span><span class="sd">"""Number of byte strings in the dataset (``total_mb`` / ``string_bytes``)."""</span>
+<span class="linenos">127</span><span class="k">def</span><span class="w"> </span><span class="nf">_make_entry</span><span class="p">(</span><span class="n">index</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">string_bytes</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bytes</span><span class="p">:</span>
+<span class="linenos">128</span><span class="w">    </span><span class="sd">"""A distinct, path-like byte string padded / trimmed to ``string_bytes``."""</span>
+<span class="linenos">129</span>    <span class="n">s</span> <span class="o">=</span> <span class="sa">b</span><span class="s2">"/data/imagenet/train/img_</span><span class="si">%012d</span><span class="s2">.JPEG"</span> <span class="o">%</span> <span class="n">index</span>
+<span class="linenos">130</span>    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">s</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">string_bytes</span><span class="p">:</span>
+<span class="linenos">131</span>        <span class="k">return</span> <span class="n">s</span> <span class="o">+</span> <span class="sa">b</span><span class="s2">"</span><span class="se">\0</span><span class="s2">"</span> <span class="o">*</span> <span class="p">(</span><span class="n">string_bytes</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">s</span><span class="p">))</span>
+<span class="linenos">132</span>    <span class="k">return</span> <span class="n">s</span><span class="p">[:</span><span class="n">string_bytes</span><span class="p">]</span>
+<span class="linenos">133</span>
+<span class="linenos">134</span>
+<span class="linenos">135</span><span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="linenos">136</span><span class="k">class</span><span class="w"> </span><span class="nc">Row</span><span class="p">:</span>
+<span class="linenos">137</span><span class="w">    </span><span class="sd">"""Row()</span>
 <span class="linenos">138</span>
-<span class="linenos">139</span>    <span class="n">string_bytes</span><span class="p">:</span> <span class="nb">int</span>
-<span class="linenos">140</span><span class="w">    </span><span class="sd">"""Size of each byte string, in bytes."""</span>
-<span class="linenos">141</span>
-<span class="linenos">142</span>    <span class="n">num_workers</span><span class="p">:</span> <span class="nb">int</span>
-<span class="linenos">143</span><span class="w">    </span><span class="sd">"""Number of DataLoader worker processes."""</span>
-<span class="linenos">144</span>
-<span class="linenos">145</span>    <span class="n">start_method</span><span class="p">:</span> <span class="nb">str</span>
-<span class="linenos">146</span><span class="w">    </span><span class="sd">"""Multiprocessing start method (``"spawn"``, ``"fork"``, ``"forkserver"``)."""</span>
-<span class="linenos">147</span>
-<span class="linenos">148</span>    <span class="n">build_sec</span><span class="p">:</span> <span class="nb">float</span>
-<span class="linenos">149</span><span class="w">    </span><span class="sd">"""Time to instantiate the dataset object (build the list). Cheap and flat."""</span>
-<span class="linenos">150</span>
-<span class="linenos">151</span>    <span class="n">startup_sec</span><span class="p">:</span> <span class="nb">float</span>
-<span class="linenos">152</span><span class="w">    </span><span class="sd">"""Mean time from creating the iterator to the first batch — the IPC cost."""</span>
-<span class="linenos">153</span>
-<span class="linenos">154</span>    <span class="n">startup_sec_lo</span><span class="p">:</span> <span class="nb">float</span>
-<span class="linenos">155</span><span class="w">    </span><span class="sd">"""Lower bound of the ~95% confidence interval of ``startup_sec``."""</span>
-<span class="linenos">156</span>
-<span class="linenos">157</span>    <span class="n">startup_sec_hi</span><span class="p">:</span> <span class="nb">float</span>
-<span class="linenos">158</span><span class="w">    </span><span class="sd">"""Upper bound of the ~95% confidence interval of ``startup_sec``."""</span>
-<span class="linenos">159</span>
-<span class="linenos">160</span>
-<span class="linenos">161</span><span class="k">def</span><span class="w"> </span><span class="nf">measure_startup</span><span class="p">(</span>
-<span class="linenos">162</span>    <span class="n">dataset</span><span class="p">:</span> <span class="n">ByteStringDataset</span><span class="p">,</span>
-<span class="linenos">163</span>    <span class="n">num_workers</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-<span class="linenos">164</span>    <span class="o">*</span><span class="p">,</span>
-<span class="linenos">165</span>    <span class="n">mp_ctx</span><span class="p">:</span> <span class="s2">"mp.context.BaseContext"</span><span class="p">,</span>
-<span class="linenos">166</span>    <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-<span class="linenos">167</span>    <span class="n">runs</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-<span class="linenos">168</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]:</span>
-<span class="linenos">169</span><span class="w">    </span><span class="sd">"""Time creating the DataLoader iterator through the first batch, ``runs`` times.</span>
-<span class="linenos">170</span>
-<span class="linenos">171</span><span class="sd">    Creating the iterator spawns the workers and ships the dataset to each; the</span>
-<span class="linenos">172</span><span class="sd">    first :py:func:`next` blocks until a worker has received the dataset and</span>
-<span class="linenos">173</span><span class="sd">    produced a batch, so the interval captures the outbound transfer. One warmup</span>
-<span class="linenos">174</span><span class="sd">    pass is discarded. The iterator is fully drained and dropped between passes so</span>
-<span class="linenos">175</span><span class="sd">    the workers are torn down and re-spawned each time.</span>
-<span class="linenos">176</span>
-<span class="linenos">177</span><span class="sd">    Returns:</span>
-<span class="linenos">178</span><span class="sd">        One startup sample (seconds) per timed pass.</span>
-<span class="linenos">179</span><span class="sd">    """</span>
-<span class="linenos">180</span>    <span class="n">samples</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-<span class="linenos">181</span>    <span class="k">for</span> <span class="n">pass_i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">runs</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>  <span class="c1"># one warmup, then ``runs`` timed passes</span>
-<span class="linenos">182</span>        <span class="n">loader</span> <span class="o">=</span> <span class="n">DataLoader</span><span class="p">(</span>
-<span class="linenos">183</span>            <span class="n">dataset</span><span class="p">,</span>
-<span class="linenos">184</span>            <span class="n">batch_size</span><span class="o">=</span><span class="n">batch_size</span><span class="p">,</span>
-<span class="linenos">185</span>            <span class="n">num_workers</span><span class="o">=</span><span class="n">num_workers</span><span class="p">,</span>
-<span class="linenos">186</span>            <span class="n">multiprocessing_context</span><span class="o">=</span><span class="n">mp_ctx</span><span class="p">,</span>
-<span class="linenos">187</span>            <span class="n">persistent_workers</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-<span class="linenos">188</span>        <span class="p">)</span>
-<span class="linenos">189</span>        <span class="n">t0</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
-<span class="linenos">190</span>        <span class="n">it</span> <span class="o">=</span> <span class="nb">iter</span><span class="p">(</span><span class="n">loader</span><span class="p">)</span>  <span class="c1"># spawn workers + ship the dataset to each</span>
-<span class="linenos">191</span>        <span class="nb">next</span><span class="p">(</span><span class="n">it</span><span class="p">)</span>  <span class="c1"># block until the first batch crosses back</span>
-<span class="linenos">192</span>        <span class="n">elapsed</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">t0</span>
-<span class="linenos">193</span>        <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">it</span><span class="p">:</span>  <span class="c1"># drain so the workers exit cleanly</span>
-<span class="linenos">194</span>            <span class="k">pass</span>
-<span class="linenos">195</span>        <span class="k">del</span> <span class="n">it</span><span class="p">,</span> <span class="n">loader</span>
-<span class="linenos">196</span>        <span class="n">gc</span><span class="o">.</span><span class="n">collect</span><span class="p">()</span>
-<span class="linenos">197</span>        <span class="k">if</span> <span class="n">pass_i</span><span class="p">:</span>  <span class="c1"># skip the warmup pass</span>
-<span class="linenos">198</span>            <span class="n">samples</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">elapsed</span><span class="p">)</span>
-<span class="linenos">199</span>    <span class="k">return</span> <span class="n">samples</span>
-<span class="linenos">200</span>
-<span class="linenos">201</span>
-<span class="linenos">202</span><span class="k">def</span><span class="w"> </span><span class="nf">_confidence_interval</span><span class="p">(</span><span class="n">samples</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]:</span>
-<span class="linenos">203</span><span class="w">    </span><span class="sd">"""~95% confidence interval of the mean (normal approximation).</span>
-<span class="linenos">204</span>
-<span class="linenos">205</span><span class="sd">    Degenerate cases (a single pass) return ``(mean, mean)``.</span>
-<span class="linenos">206</span><span class="sd">    """</span>
-<span class="linenos">207</span>    <span class="n">mean</span> <span class="o">=</span> <span class="n">statistics</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span>
-<span class="linenos">208</span>    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
-<span class="linenos">209</span>        <span class="k">return</span> <span class="n">mean</span><span class="p">,</span> <span class="n">mean</span>
-<span class="linenos">210</span>    <span class="n">half</span> <span class="o">=</span> <span class="mf">1.96</span> <span class="o">*</span> <span class="n">statistics</span><span class="o">.</span><span class="n">stdev</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="o">**</span> <span class="mf">0.5</span><span class="p">)</span>
-<span class="linenos">211</span>    <span class="k">return</span> <span class="n">mean</span> <span class="o">-</span> <span class="n">half</span><span class="p">,</span> <span class="n">mean</span> <span class="o">+</span> <span class="n">half</span>
+<span class="linenos">139</span><span class="sd">    One measurement: dataset build + DataLoader startup for a (size, workers)."""</span>
+<span class="linenos">140</span>
+<span class="linenos">141</span>    <span class="n">total_mb</span><span class="p">:</span> <span class="nb">float</span>
+<span class="linenos">142</span><span class="w">    </span><span class="sd">"""Total payload size shipped to each worker, in MiB (the sweep knob)."""</span>
+<span class="linenos">143</span>
+<span class="linenos">144</span>    <span class="n">num_strings</span><span class="p">:</span> <span class="nb">int</span>
+<span class="linenos">145</span><span class="w">    </span><span class="sd">"""Number of byte strings in the dataset (``total_mb`` / ``string_bytes``)."""</span>
+<span class="linenos">146</span>
+<span class="linenos">147</span>    <span class="n">string_bytes</span><span class="p">:</span> <span class="nb">int</span>
+<span class="linenos">148</span><span class="w">    </span><span class="sd">"""Size of each byte string, in bytes."""</span>
+<span class="linenos">149</span>
+<span class="linenos">150</span>    <span class="n">num_workers</span><span class="p">:</span> <span class="nb">int</span>
+<span class="linenos">151</span><span class="w">    </span><span class="sd">"""Number of DataLoader worker processes."""</span>
+<span class="linenos">152</span>
+<span class="linenos">153</span>    <span class="n">start_method</span><span class="p">:</span> <span class="nb">str</span>
+<span class="linenos">154</span><span class="w">    </span><span class="sd">"""Multiprocessing start method (``"spawn"``, ``"fork"``, ``"forkserver"``)."""</span>
+<span class="linenos">155</span>
+<span class="linenos">156</span>    <span class="n">build_sec</span><span class="p">:</span> <span class="nb">float</span>
+<span class="linenos">157</span><span class="w">    </span><span class="sd">"""Time to instantiate the dataset object (build the list). Cheap and flat."""</span>
+<span class="linenos">158</span>
+<span class="linenos">159</span>    <span class="n">startup_sec</span><span class="p">:</span> <span class="nb">float</span>
+<span class="linenos">160</span><span class="w">    </span><span class="sd">"""Mean time from creating the iterator to the first batch — the IPC cost."""</span>
+<span class="linenos">161</span>
+<span class="linenos">162</span>    <span class="n">startup_sec_lo</span><span class="p">:</span> <span class="nb">float</span>
+<span class="linenos">163</span><span class="w">    </span><span class="sd">"""Lower bound of the ~95% confidence interval of ``startup_sec``."""</span>
+<span class="linenos">164</span>
+<span class="linenos">165</span>    <span class="n">startup_sec_hi</span><span class="p">:</span> <span class="nb">float</span>
+<span class="linenos">166</span><span class="w">    </span><span class="sd">"""Upper bound of the ~95% confidence interval of ``startup_sec``."""</span>
+<span class="linenos">167</span>
+<span class="linenos">168</span>
+<span class="linenos">169</span><span class="k">def</span><span class="w"> </span><span class="nf">measure_startup</span><span class="p">(</span>
+<span class="linenos">170</span>    <span class="n">dataset</span><span class="p">:</span> <span class="n">ByteStringDataset</span><span class="p">,</span>
+<span class="linenos">171</span>    <span class="n">num_workers</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="linenos">172</span>    <span class="o">*</span><span class="p">,</span>
+<span class="linenos">173</span>    <span class="n">mp_ctx</span><span class="p">:</span> <span class="s2">"mp.context.BaseContext"</span><span class="p">,</span>
+<span class="linenos">174</span>    <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="linenos">175</span>    <span class="n">runs</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="linenos">176</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]:</span>
+<span class="linenos">177</span><span class="w">    </span><span class="sd">"""Time creating the DataLoader iterator through the first batch, ``runs`` times.</span>
+<span class="linenos">178</span>
+<span class="linenos">179</span><span class="sd">    Creating the iterator spawns the workers and ships the dataset to each; the</span>
+<span class="linenos">180</span><span class="sd">    first :py:func:`next` blocks until a worker has received the dataset and</span>
+<span class="linenos">181</span><span class="sd">    produced a batch, so the interval captures the outbound transfer. One warmup</span>
+<span class="linenos">182</span><span class="sd">    pass is discarded. The iterator is fully drained and dropped between passes so</span>
+<span class="linenos">183</span><span class="sd">    the workers are torn down and re-spawned each time.</span>
+<span class="linenos">184</span>
+<span class="linenos">185</span><span class="sd">    Returns:</span>
+<span class="linenos">186</span><span class="sd">        One startup sample (seconds) per timed pass.</span>
+<span class="linenos">187</span><span class="sd">    """</span>
+<span class="linenos">188</span>    <span class="n">samples</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="linenos">189</span>    <span class="k">for</span> <span class="n">pass_i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">runs</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>  <span class="c1"># one warmup, then ``runs`` timed passes</span>
+<span class="linenos">190</span>        <span class="n">loader</span> <span class="o">=</span> <span class="n">DataLoader</span><span class="p">(</span>
+<span class="linenos">191</span>            <span class="n">dataset</span><span class="p">,</span>
+<span class="linenos">192</span>            <span class="n">batch_size</span><span class="o">=</span><span class="n">batch_size</span><span class="p">,</span>
+<span class="linenos">193</span>            <span class="n">num_workers</span><span class="o">=</span><span class="n">num_workers</span><span class="p">,</span>
+<span class="linenos">194</span>            <span class="n">multiprocessing_context</span><span class="o">=</span><span class="n">mp_ctx</span><span class="p">,</span>
+<span class="linenos">195</span>            <span class="n">persistent_workers</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
+<span class="linenos">196</span>        <span class="p">)</span>
+<span class="linenos">197</span>        <span class="n">t0</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="linenos">198</span>        <span class="n">it</span> <span class="o">=</span> <span class="nb">iter</span><span class="p">(</span><span class="n">loader</span><span class="p">)</span>  <span class="c1"># spawn workers + ship the dataset to each</span>
+<span class="linenos">199</span>        <span class="nb">next</span><span class="p">(</span><span class="n">it</span><span class="p">)</span>  <span class="c1"># block until the first batch crosses back</span>
+<span class="linenos">200</span>        <span class="n">elapsed</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">t0</span>
+<span class="linenos">201</span>        <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="n">it</span><span class="p">:</span>  <span class="c1"># drain so the workers exit cleanly</span>
+<span class="linenos">202</span>            <span class="k">pass</span>
+<span class="linenos">203</span>        <span class="k">del</span> <span class="n">it</span><span class="p">,</span> <span class="n">loader</span>
+<span class="linenos">204</span>        <span class="n">gc</span><span class="o">.</span><span class="n">collect</span><span class="p">()</span>
+<span class="linenos">205</span>        <span class="k">if</span> <span class="n">pass_i</span><span class="p">:</span>  <span class="c1"># skip the warmup pass</span>
+<span class="linenos">206</span>            <span class="n">samples</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">elapsed</span><span class="p">)</span>
+<span class="linenos">207</span>    <span class="k">return</span> <span class="n">samples</span>
+<span class="linenos">208</span>
+<span class="linenos">209</span>
+<span class="linenos">210</span><span class="k">def</span><span class="w"> </span><span class="nf">_confidence_interval</span><span class="p">(</span><span class="n">samples</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">float</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]:</span>
+<span class="linenos">211</span><span class="w">    </span><span class="sd">"""~95% confidence interval of the mean (normal approximation).</span>
 <span class="linenos">212</span>
-<span class="linenos">213</span>
-<span class="linenos">214</span><span class="k">def</span><span class="w"> </span><span class="nf">_run_config</span><span class="p">(</span>
-<span class="linenos">215</span>    <span class="n">size_mb</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-<span class="linenos">216</span>    <span class="n">num_workers</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
-<span class="linenos">217</span>    <span class="n">args</span><span class="p">:</span> <span class="n">argparse</span><span class="o">.</span><span class="n">Namespace</span><span class="p">,</span>
-<span class="linenos">218</span>    <span class="n">mp_ctx</span><span class="p">:</span> <span class="s2">"mp.context.BaseContext"</span><span class="p">,</span>
-<span class="linenos">219</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Row</span><span class="p">:</span>
-<span class="linenos">220</span><span class="w">    </span><span class="sd">"""Benchmark one (size, workers): time the build once and the startup ``runs`` times."""</span>
-<span class="linenos">221</span>    <span class="n">num_strings</span> <span class="o">=</span> <span class="p">(</span><span class="n">size_mb</span> <span class="o">*</span> <span class="n">_MiB</span><span class="p">)</span> <span class="o">//</span> <span class="n">args</span><span class="o">.</span><span class="n">string_bytes</span>
-<span class="linenos">222</span>    <span class="n">t0</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
-<span class="linenos">223</span>    <span class="n">dataset</span> <span class="o">=</span> <span class="n">ByteStringDataset</span><span class="p">(</span><span class="n">num_strings</span><span class="p">,</span> <span class="n">args</span><span class="o">.</span><span class="n">string_bytes</span><span class="p">)</span>
-<span class="linenos">224</span>    <span class="n">build_sec</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">t0</span>
-<span class="linenos">225</span>    <span class="n">samples</span> <span class="o">=</span> <span class="n">measure_startup</span><span class="p">(</span>
-<span class="linenos">226</span>        <span class="n">dataset</span><span class="p">,</span>
-<span class="linenos">227</span>        <span class="n">num_workers</span><span class="p">,</span>
-<span class="linenos">228</span>        <span class="n">mp_ctx</span><span class="o">=</span><span class="n">mp_ctx</span><span class="p">,</span>
-<span class="linenos">229</span>        <span class="n">batch_size</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">batch_size</span><span class="p">,</span>
-<span class="linenos">230</span>        <span class="n">runs</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">runs</span><span class="p">,</span>
-<span class="linenos">231</span>    <span class="p">)</span>
-<span class="linenos">232</span>    <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span> <span class="o">=</span> <span class="n">_confidence_interval</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span>
-<span class="linenos">233</span>    <span class="k">return</span> <span class="n">Row</span><span class="p">(</span>
-<span class="linenos">234</span>        <span class="n">total_mb</span><span class="o">=</span><span class="n">num_strings</span> <span class="o">*</span> <span class="n">args</span><span class="o">.</span><span class="n">string_bytes</span> <span class="o">/</span> <span class="n">_MiB</span><span class="p">,</span>
-<span class="linenos">235</span>        <span class="n">num_strings</span><span class="o">=</span><span class="n">num_strings</span><span class="p">,</span>
-<span class="linenos">236</span>        <span class="n">string_bytes</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">string_bytes</span><span class="p">,</span>
-<span class="linenos">237</span>        <span class="n">num_workers</span><span class="o">=</span><span class="n">num_workers</span><span class="p">,</span>
-<span class="linenos">238</span>        <span class="n">start_method</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">start_method</span><span class="p">,</span>
-<span class="linenos">239</span>        <span class="n">build_sec</span><span class="o">=</span><span class="n">build_sec</span><span class="p">,</span>
-<span class="linenos">240</span>        <span class="n">startup_sec</span><span class="o">=</span><span class="n">statistics</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">samples</span><span class="p">),</span>
-<span class="linenos">241</span>        <span class="n">startup_sec_lo</span><span class="o">=</span><span class="n">lo</span><span class="p">,</span>
-<span class="linenos">242</span>        <span class="n">startup_sec_hi</span><span class="o">=</span><span class="n">hi</span><span class="p">,</span>
-<span class="linenos">243</span>    <span class="p">)</span>
-<span class="linenos">244</span>
-<span class="linenos">245</span>
-<span class="linenos">246</span><span class="k">def</span><span class="w"> </span><span class="nf">_print_table</span><span class="p">(</span><span class="n">rows</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="linenos">247</span><span class="w">    </span><span class="sd">"""Print one row per (size, workers): dataset build vs DataLoader startup."""</span>
-<span class="linenos">248</span>    <span class="n">header</span> <span class="o">=</span> <span class="p">(</span>
-<span class="linenos">249</span>        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'size'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'strings'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'workers'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'build s'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'startup s'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2">"</span>
-<span class="linenos">250</span>    <span class="p">)</span>
-<span class="linenos">251</span>    <span class="nb">print</span><span class="p">(</span><span class="n">header</span><span class="p">)</span>
-<span class="linenos">252</span>    <span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">header</span><span class="p">))</span>
-<span class="linenos">253</span>    <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">r</span><span class="p">:</span> <span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">num_workers</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">total_mb</span><span class="p">)):</span>
-<span class="linenos">254</span>        <span class="nb">print</span><span class="p">(</span>
-<span class="linenos">255</span>            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">total_mb</span><span class="si">:</span><span class="s2">&gt;6.0f</span><span class="si">}</span><span class="s2">M </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">num_strings</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">num_workers</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> "</span>
-<span class="linenos">256</span>            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">build_sec</span><span class="si">:</span><span class="s2">&gt;8.2f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">startup_sec</span><span class="si">:</span><span class="s2">&gt;10.2f</span><span class="si">}</span><span class="s2">"</span>
-<span class="linenos">257</span>        <span class="p">)</span>
-<span class="linenos">258</span>    <span class="nb">print</span><span class="p">(</span>
-<span class="linenos">259</span>        <span class="s2">"(build = dataset instantiation, flat; startup = iterator -&gt; first batch, "</span>
-<span class="linenos">260</span>        <span class="s2">"the IPC cost, which grows with size and worker count)"</span>
-<span class="linenos">261</span>    <span class="p">)</span>
-<span class="linenos">262</span>
-<span class="linenos">263</span>
-<span class="linenos">264</span><span class="k">def</span><span class="w"> </span><span class="nf">write_csv</span><span class="p">(</span><span class="n">rows</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">],</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="linenos">265</span><span class="w">    </span><span class="sd">"""Write benchmark rows to ``path`` as CSV (one column per :class:`Row` field)."""</span>
-<span class="linenos">266</span>    <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="n">f</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">fields</span><span class="p">(</span><span class="n">Row</span><span class="p">)]</span>
-<span class="linenos">267</span>    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">,</span> <span class="n">newline</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
-<span class="linenos">268</span>        <span class="n">writer</span> <span class="o">=</span> <span class="n">csv</span><span class="o">.</span><span class="n">DictWriter</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">fieldnames</span><span class="o">=</span><span class="n">names</span><span class="p">)</span>
-<span class="linenos">269</span>        <span class="n">writer</span><span class="o">.</span><span class="n">writeheader</span><span class="p">()</span>
-<span class="linenos">270</span>        <span class="n">writer</span><span class="o">.</span><span class="n">writerows</span><span class="p">(</span><span class="n">asdict</span><span class="p">(</span><span class="n">r</span><span class="p">)</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">)</span>
-<span class="linenos">271</span>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"wrote </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">}</span><span class="s2"> rows to </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-<span class="linenos">272</span>
-<span class="linenos">273</span>
-<span class="linenos">274</span><span class="k">def</span><span class="w"> </span><span class="nf">read_csv</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">]:</span>
-<span class="linenos">275</span><span class="w">    </span><span class="sd">"""Read benchmark rows written by :py:func:`write_csv`."""</span>
-<span class="linenos">276</span>    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">newline</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
-<span class="linenos">277</span>        <span class="k">return</span> <span class="p">[</span>
-<span class="linenos">278</span>            <span class="n">Row</span><span class="p">(</span>
-<span class="linenos">279</span>                <span class="n">total_mb</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"total_mb"</span><span class="p">]),</span>
-<span class="linenos">280</span>                <span class="n">num_strings</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"num_strings"</span><span class="p">]),</span>
-<span class="linenos">281</span>                <span class="n">string_bytes</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"string_bytes"</span><span class="p">]),</span>
-<span class="linenos">282</span>                <span class="n">num_workers</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"num_workers"</span><span class="p">]),</span>
-<span class="linenos">283</span>                <span class="n">start_method</span><span class="o">=</span><span class="n">d</span><span class="p">[</span><span class="s2">"start_method"</span><span class="p">],</span>
-<span class="linenos">284</span>                <span class="n">build_sec</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"build_sec"</span><span class="p">]),</span>
-<span class="linenos">285</span>                <span class="n">startup_sec</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"startup_sec"</span><span class="p">]),</span>
-<span class="linenos">286</span>                <span class="n">startup_sec_lo</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"startup_sec_lo"</span><span class="p">]),</span>
-<span class="linenos">287</span>                <span class="n">startup_sec_hi</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"startup_sec_hi"</span><span class="p">]),</span>
-<span class="linenos">288</span>            <span class="p">)</span>
-<span class="linenos">289</span>            <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">csv</span><span class="o">.</span><span class="n">DictReader</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
-<span class="linenos">290</span>        <span class="p">]</span>
-<span class="linenos">291</span>
-<span class="linenos">292</span>
-<span class="linenos">293</span><span class="k">def</span><span class="w"> </span><span class="nf">_parse_args</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">Namespace</span><span class="p">:</span>
-<span class="linenos">294</span>    <span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span>
-<span class="linenos">295</span>        <span class="n">description</span><span class="o">=</span><span class="s2">"Cost of shipping a dataset to DataLoader workers over IPC"</span>
-<span class="linenos">296</span>    <span class="p">)</span>
-<span class="linenos">297</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
-<span class="linenos">298</span>        <span class="s2">"--sizes"</span><span class="p">,</span>
-<span class="linenos">299</span>        <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span>
-<span class="linenos">300</span>        <span class="n">nargs</span><span class="o">=</span><span class="s2">"+"</span><span class="p">,</span>
-<span class="linenos">301</span>        <span class="n">default</span><span class="o">=</span><span class="p">[</span><span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="mi">128</span><span class="p">],</span>
-<span class="linenos">302</span>        <span class="n">help</span><span class="o">=</span><span class="s2">"payload sizes (MiB)"</span><span class="p">,</span>
-<span class="linenos">303</span>    <span class="p">)</span>
-<span class="linenos">304</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
-<span class="linenos">305</span>        <span class="s2">"--workers"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">nargs</span><span class="o">=</span><span class="s2">"+"</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">],</span> <span class="n">help</span><span class="o">=</span><span class="s2">"worker counts"</span>
-<span class="linenos">306</span>    <span class="p">)</span>
-<span class="linenos">307</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
-<span class="linenos">308</span>        <span class="s2">"--string-bytes"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"size of each byte string"</span>
-<span class="linenos">309</span>    <span class="p">)</span>
-<span class="linenos">310</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--batch-size"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">256</span><span class="p">)</span>
-<span class="linenos">311</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--runs"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<span class="linenos">213</span><span class="sd">    Degenerate cases (a single pass) return ``(mean, mean)``.</span>
+<span class="linenos">214</span><span class="sd">    """</span>
+<span class="linenos">215</span>    <span class="n">mean</span> <span class="o">=</span> <span class="n">statistics</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span>
+<span class="linenos">216</span>    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+<span class="linenos">217</span>        <span class="k">return</span> <span class="n">mean</span><span class="p">,</span> <span class="n">mean</span>
+<span class="linenos">218</span>    <span class="n">half</span> <span class="o">=</span> <span class="mf">1.96</span> <span class="o">*</span> <span class="n">statistics</span><span class="o">.</span><span class="n">stdev</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="o">**</span> <span class="mf">0.5</span><span class="p">)</span>
+<span class="linenos">219</span>    <span class="k">return</span> <span class="n">mean</span> <span class="o">-</span> <span class="n">half</span><span class="p">,</span> <span class="n">mean</span> <span class="o">+</span> <span class="n">half</span>
+<span class="linenos">220</span>
+<span class="linenos">221</span>
+<span class="linenos">222</span><span class="k">def</span><span class="w"> </span><span class="nf">_run_config</span><span class="p">(</span>
+<span class="linenos">223</span>    <span class="n">size_mb</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="linenos">224</span>    <span class="n">num_workers</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+<span class="linenos">225</span>    <span class="n">args</span><span class="p">:</span> <span class="n">argparse</span><span class="o">.</span><span class="n">Namespace</span><span class="p">,</span>
+<span class="linenos">226</span>    <span class="n">mp_ctx</span><span class="p">:</span> <span class="s2">"mp.context.BaseContext"</span><span class="p">,</span>
+<span class="linenos">227</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Row</span><span class="p">:</span>
+<span class="linenos">228</span><span class="w">    </span><span class="sd">"""Benchmark one (size, workers): time the build once and the startup ``runs`` times."""</span>
+<span class="linenos">229</span>    <span class="n">num_strings</span> <span class="o">=</span> <span class="p">(</span><span class="n">size_mb</span> <span class="o">*</span> <span class="n">_MiB</span><span class="p">)</span> <span class="o">//</span> <span class="n">args</span><span class="o">.</span><span class="n">string_bytes</span>
+<span class="linenos">230</span>    <span class="n">t0</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span>
+<span class="linenos">231</span>    <span class="n">dataset</span> <span class="o">=</span> <span class="n">ByteStringDataset</span><span class="p">(</span><span class="n">num_strings</span><span class="p">,</span> <span class="n">args</span><span class="o">.</span><span class="n">string_bytes</span><span class="p">)</span>
+<span class="linenos">232</span>    <span class="n">build_sec</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">perf_counter</span><span class="p">()</span> <span class="o">-</span> <span class="n">t0</span>
+<span class="linenos">233</span>    <span class="n">samples</span> <span class="o">=</span> <span class="n">measure_startup</span><span class="p">(</span>
+<span class="linenos">234</span>        <span class="n">dataset</span><span class="p">,</span>
+<span class="linenos">235</span>        <span class="n">num_workers</span><span class="p">,</span>
+<span class="linenos">236</span>        <span class="n">mp_ctx</span><span class="o">=</span><span class="n">mp_ctx</span><span class="p">,</span>
+<span class="linenos">237</span>        <span class="n">batch_size</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">batch_size</span><span class="p">,</span>
+<span class="linenos">238</span>        <span class="n">runs</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">runs</span><span class="p">,</span>
+<span class="linenos">239</span>    <span class="p">)</span>
+<span class="linenos">240</span>    <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span> <span class="o">=</span> <span class="n">_confidence_interval</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span>
+<span class="linenos">241</span>    <span class="k">return</span> <span class="n">Row</span><span class="p">(</span>
+<span class="linenos">242</span>        <span class="n">total_mb</span><span class="o">=</span><span class="n">num_strings</span> <span class="o">*</span> <span class="n">args</span><span class="o">.</span><span class="n">string_bytes</span> <span class="o">/</span> <span class="n">_MiB</span><span class="p">,</span>
+<span class="linenos">243</span>        <span class="n">num_strings</span><span class="o">=</span><span class="n">num_strings</span><span class="p">,</span>
+<span class="linenos">244</span>        <span class="n">string_bytes</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">string_bytes</span><span class="p">,</span>
+<span class="linenos">245</span>        <span class="n">num_workers</span><span class="o">=</span><span class="n">num_workers</span><span class="p">,</span>
+<span class="linenos">246</span>        <span class="n">start_method</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">start_method</span><span class="p">,</span>
+<span class="linenos">247</span>        <span class="n">build_sec</span><span class="o">=</span><span class="n">build_sec</span><span class="p">,</span>
+<span class="linenos">248</span>        <span class="n">startup_sec</span><span class="o">=</span><span class="n">statistics</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">samples</span><span class="p">),</span>
+<span class="linenos">249</span>        <span class="n">startup_sec_lo</span><span class="o">=</span><span class="n">lo</span><span class="p">,</span>
+<span class="linenos">250</span>        <span class="n">startup_sec_hi</span><span class="o">=</span><span class="n">hi</span><span class="p">,</span>
+<span class="linenos">251</span>    <span class="p">)</span>
+<span class="linenos">252</span>
+<span class="linenos">253</span>
+<span class="linenos">254</span><span class="k">def</span><span class="w"> </span><span class="nf">_print_table</span><span class="p">(</span><span class="n">rows</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="linenos">255</span><span class="w">    </span><span class="sd">"""Print one row per (size, workers): dataset build vs DataLoader startup."""</span>
+<span class="linenos">256</span>    <span class="n">header</span> <span class="o">=</span> <span class="p">(</span>
+<span class="linenos">257</span>        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="s1">'size'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'strings'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'workers'</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'build s'</span><span class="si">:</span><span class="s2">&gt;8</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="s1">'startup s'</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2">"</span>
+<span class="linenos">258</span>    <span class="p">)</span>
+<span class="linenos">259</span>    <span class="nb">print</span><span class="p">(</span><span class="n">header</span><span class="p">)</span>
+<span class="linenos">260</span>    <span class="nb">print</span><span class="p">(</span><span class="s2">"-"</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">header</span><span class="p">))</span>
+<span class="linenos">261</span>    <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">r</span><span class="p">:</span> <span class="p">(</span><span class="n">r</span><span class="o">.</span><span class="n">num_workers</span><span class="p">,</span> <span class="n">r</span><span class="o">.</span><span class="n">total_mb</span><span class="p">)):</span>
+<span class="linenos">262</span>        <span class="nb">print</span><span class="p">(</span>
+<span class="linenos">263</span>            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">total_mb</span><span class="si">:</span><span class="s2">&gt;6.0f</span><span class="si">}</span><span class="s2">M </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">num_strings</span><span class="si">:</span><span class="s2">&gt;10</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">num_workers</span><span class="si">:</span><span class="s2">&gt;7</span><span class="si">}</span><span class="s2"> "</span>
+<span class="linenos">264</span>            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">build_sec</span><span class="si">:</span><span class="s2">&gt;8.2f</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">r</span><span class="o">.</span><span class="n">startup_sec</span><span class="si">:</span><span class="s2">&gt;10.2f</span><span class="si">}</span><span class="s2">"</span>
+<span class="linenos">265</span>        <span class="p">)</span>
+<span class="linenos">266</span>    <span class="nb">print</span><span class="p">(</span>
+<span class="linenos">267</span>        <span class="s2">"(build = dataset instantiation, flat; startup = iterator -&gt; first batch, "</span>
+<span class="linenos">268</span>        <span class="s2">"the IPC cost, which grows with size and worker count)"</span>
+<span class="linenos">269</span>    <span class="p">)</span>
+<span class="linenos">270</span>
+<span class="linenos">271</span>
+<span class="linenos">272</span><span class="k">def</span><span class="w"> </span><span class="nf">write_csv</span><span class="p">(</span><span class="n">rows</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">],</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="linenos">273</span><span class="w">    </span><span class="sd">"""Write benchmark rows to ``path`` as CSV (one column per :class:`Row` field)."""</span>
+<span class="linenos">274</span>    <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="n">f</span><span class="o">.</span><span class="n">name</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">fields</span><span class="p">(</span><span class="n">Row</span><span class="p">)]</span>
+<span class="linenos">275</span>    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">,</span> <span class="n">newline</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+<span class="linenos">276</span>        <span class="n">writer</span> <span class="o">=</span> <span class="n">csv</span><span class="o">.</span><span class="n">DictWriter</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">fieldnames</span><span class="o">=</span><span class="n">names</span><span class="p">)</span>
+<span class="linenos">277</span>        <span class="n">writer</span><span class="o">.</span><span class="n">writeheader</span><span class="p">()</span>
+<span class="linenos">278</span>        <span class="n">writer</span><span class="o">.</span><span class="n">writerows</span><span class="p">(</span><span class="n">asdict</span><span class="p">(</span><span class="n">r</span><span class="p">)</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">)</span>
+<span class="linenos">279</span>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"wrote </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">}</span><span class="s2"> rows to </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="linenos">280</span>
+<span class="linenos">281</span>
+<span class="linenos">282</span><span class="k">def</span><span class="w"> </span><span class="nf">read_csv</span><span class="p">(</span><span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="n">Row</span><span class="p">]:</span>
+<span class="linenos">283</span><span class="w">    </span><span class="sd">"""Read benchmark rows written by :py:func:`write_csv`."""</span>
+<span class="linenos">284</span>    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">newline</span><span class="o">=</span><span class="s2">""</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+<span class="linenos">285</span>        <span class="k">return</span> <span class="p">[</span>
+<span class="linenos">286</span>            <span class="n">Row</span><span class="p">(</span>
+<span class="linenos">287</span>                <span class="n">total_mb</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"total_mb"</span><span class="p">]),</span>
+<span class="linenos">288</span>                <span class="n">num_strings</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"num_strings"</span><span class="p">]),</span>
+<span class="linenos">289</span>                <span class="n">string_bytes</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"string_bytes"</span><span class="p">]),</span>
+<span class="linenos">290</span>                <span class="n">num_workers</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"num_workers"</span><span class="p">]),</span>
+<span class="linenos">291</span>                <span class="n">start_method</span><span class="o">=</span><span class="n">d</span><span class="p">[</span><span class="s2">"start_method"</span><span class="p">],</span>
+<span class="linenos">292</span>                <span class="n">build_sec</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"build_sec"</span><span class="p">]),</span>
+<span class="linenos">293</span>                <span class="n">startup_sec</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"startup_sec"</span><span class="p">]),</span>
+<span class="linenos">294</span>                <span class="n">startup_sec_lo</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"startup_sec_lo"</span><span class="p">]),</span>
+<span class="linenos">295</span>                <span class="n">startup_sec_hi</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="s2">"startup_sec_hi"</span><span class="p">]),</span>
+<span class="linenos">296</span>            <span class="p">)</span>
+<span class="linenos">297</span>            <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">csv</span><span class="o">.</span><span class="n">DictReader</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
+<span class="linenos">298</span>        <span class="p">]</span>
+<span class="linenos">299</span>
+<span class="linenos">300</span>
+<span class="linenos">301</span><span class="k">def</span><span class="w"> </span><span class="nf">_parse_args</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="n">argparse</span><span class="o">.</span><span class="n">Namespace</span><span class="p">:</span>
+<span class="linenos">302</span>    <span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span>
+<span class="linenos">303</span>        <span class="n">description</span><span class="o">=</span><span class="s2">"Cost of shipping a dataset to DataLoader workers over IPC"</span>
+<span class="linenos">304</span>    <span class="p">)</span>
+<span class="linenos">305</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+<span class="linenos">306</span>        <span class="s2">"--sizes"</span><span class="p">,</span>
+<span class="linenos">307</span>        <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span>
+<span class="linenos">308</span>        <span class="n">nargs</span><span class="o">=</span><span class="s2">"+"</span><span class="p">,</span>
+<span class="linenos">309</span>        <span class="n">default</span><span class="o">=</span><span class="p">[</span><span class="mi">16</span><span class="p">,</span> <span class="mi">32</span><span class="p">,</span> <span class="mi">64</span><span class="p">,</span> <span class="mi">128</span><span class="p">],</span>
+<span class="linenos">310</span>        <span class="n">help</span><span class="o">=</span><span class="s2">"payload sizes (MiB)"</span><span class="p">,</span>
+<span class="linenos">311</span>    <span class="p">)</span>
 <span class="linenos">312</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
-<span class="linenos">313</span>        <span class="s2">"--start-method"</span><span class="p">,</span>
-<span class="linenos">314</span>        <span class="n">default</span><span class="o">=</span><span class="s2">"spawn"</span><span class="p">,</span>
-<span class="linenos">315</span>        <span class="n">choices</span><span class="o">=</span><span class="p">[</span><span class="s2">"spawn"</span><span class="p">,</span> <span class="s2">"fork"</span><span class="p">,</span> <span class="s2">"forkserver"</span><span class="p">],</span>
-<span class="linenos">316</span>        <span class="n">help</span><span class="o">=</span><span class="s2">"start method; fork inherits memory (no IPC copy) so shows the flat baseline"</span><span class="p">,</span>
+<span class="linenos">313</span>        <span class="s2">"--workers"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">nargs</span><span class="o">=</span><span class="s2">"+"</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">8</span><span class="p">],</span> <span class="n">help</span><span class="o">=</span><span class="s2">"worker counts"</span>
+<span class="linenos">314</span>    <span class="p">)</span>
+<span class="linenos">315</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+<span class="linenos">316</span>        <span class="s2">"--string-bytes"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">64</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"size of each byte string"</span>
 <span class="linenos">317</span>    <span class="p">)</span>
-<span class="linenos">318</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--output"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"optional path to write results as CSV"</span><span class="p">)</span>
-<span class="linenos">319</span>    <span class="k">return</span> <span class="n">parser</span><span class="o">.</span><span class="n">parse_args</span><span class="p">()</span>
-<span class="linenos">320</span>
-<span class="linenos">321</span>
-<span class="linenos">322</span><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="linenos">323</span><span class="w">    </span><span class="sd">"""Sweep payload sizes x worker counts; print a table and optionally a CSV."""</span>
-<span class="linenos">324</span>    <span class="n">args</span> <span class="o">=</span> <span class="n">_parse_args</span><span class="p">()</span>
-<span class="linenos">325</span>    <span class="n">mp_ctx</span> <span class="o">=</span> <span class="n">mp</span><span class="o">.</span><span class="n">get_context</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">start_method</span><span class="p">)</span>
-<span class="linenos">326</span>    <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span>
-<span class="linenos">327</span>        <span class="n">_run_config</span><span class="p">(</span><span class="n">size_mb</span><span class="p">,</span> <span class="n">num_workers</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="n">mp_ctx</span><span class="p">)</span>
-<span class="linenos">328</span>        <span class="k">for</span> <span class="n">size_mb</span><span class="p">,</span> <span class="n">num_workers</span> <span class="ow">in</span> <span class="n">product</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">sizes</span><span class="p">,</span> <span class="n">args</span><span class="o">.</span><span class="n">workers</span><span class="p">)</span>
-<span class="linenos">329</span>    <span class="p">]</span>
-<span class="linenos">330</span>    <span class="n">_print_table</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
-<span class="linenos">331</span>    <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">output</span><span class="p">:</span>
-<span class="linenos">332</span>        <span class="n">write_csv</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">args</span><span class="o">.</span><span class="n">output</span><span class="p">)</span>
-<span class="linenos">333</span>
-<span class="linenos">334</span>
-<span class="linenos">335</span><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
-<span class="linenos">336</span>    <span class="n">main</span><span class="p">()</span>
+<span class="linenos">318</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--batch-size"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">256</span><span class="p">)</span>
+<span class="linenos">319</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--runs"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">5</span><span class="p">)</span>
+<span class="linenos">320</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+<span class="linenos">321</span>        <span class="s2">"--start-method"</span><span class="p">,</span>
+<span class="linenos">322</span>        <span class="n">default</span><span class="o">=</span><span class="s2">"spawn"</span><span class="p">,</span>
+<span class="linenos">323</span>        <span class="n">choices</span><span class="o">=</span><span class="p">[</span><span class="s2">"spawn"</span><span class="p">,</span> <span class="s2">"fork"</span><span class="p">,</span> <span class="s2">"forkserver"</span><span class="p">],</span>
+<span class="linenos">324</span>        <span class="n">help</span><span class="o">=</span><span class="s2">"start method; fork inherits memory (no IPC copy) so shows the flat baseline"</span><span class="p">,</span>
+<span class="linenos">325</span>    <span class="p">)</span>
+<span class="linenos">326</span>    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--output"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"optional path to write results as CSV"</span><span class="p">)</span>
+<span class="linenos">327</span>    <span class="k">return</span> <span class="n">parser</span><span class="o">.</span><span class="n">parse_args</span><span class="p">()</span>
+<span class="linenos">328</span>
+<span class="linenos">329</span>
+<span class="linenos">330</span><span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="linenos">331</span><span class="w">    </span><span class="sd">"""Sweep payload sizes x worker counts; print a table and optionally a CSV."""</span>
+<span class="linenos">332</span>    <span class="n">args</span> <span class="o">=</span> <span class="n">_parse_args</span><span class="p">()</span>
+<span class="linenos">333</span>    <span class="n">mp_ctx</span> <span class="o">=</span> <span class="n">mp</span><span class="o">.</span><span class="n">get_context</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">start_method</span><span class="p">)</span>
+<span class="linenos">334</span>    <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span>
+<span class="linenos">335</span>        <span class="n">_run_config</span><span class="p">(</span><span class="n">size_mb</span><span class="p">,</span> <span class="n">num_workers</span><span class="p">,</span> <span class="n">args</span><span class="p">,</span> <span class="n">mp_ctx</span><span class="p">)</span>
+<span class="linenos">336</span>        <span class="k">for</span> <span class="n">size_mb</span><span class="p">,</span> <span class="n">num_workers</span> <span class="ow">in</span> <span class="n">product</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">sizes</span><span class="p">,</span> <span class="n">args</span><span class="o">.</span><span class="n">workers</span><span class="p">)</span>
+<span class="linenos">337</span>    <span class="p">]</span>
+<span class="linenos">338</span>    <span class="n">_print_table</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
+<span class="linenos">339</span>    <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">output</span><span class="p">:</span>
+<span class="linenos">340</span>        <span class="n">write_csv</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">args</span><span class="o">.</span><span class="n">output</span><span class="p">)</span>
+<span class="linenos">341</span>
+<span class="linenos">342</span>
+<span class="linenos">343</span><span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+<span class="linenos">344</span>    <span class="n">main</span><span class="p">()</span>
 </pre></div>
 </div>
 </details></section>
@@ -950,13 +970,13 @@ $<span class="w"> </span>python<span class="w"> </span>benchmark_ipc_dataloader_
 <p class="rubric">Functions</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="benchmark_ipc_dataloader.main">
-<span class="sig-name descname"><span class="pre">main</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L322-L332"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.main" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">main</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L330-L340"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.main" title="Link to this definition">¶</a></dt>
 <dd><p>Sweep payload sizes x worker counts; print a table and optionally a CSV.</p>
 </dd></dl>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="benchmark_ipc_dataloader.measure_startup">
-<span class="sig-name descname"><span class="pre">measure_startup</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#benchmark_ipc_dataloader.ByteStringDataset" title="benchmark_ipc_dataloader.ByteStringDataset"><span class="pre">ByteStringDataset</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">num_workers</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mp_ctx</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">BaseContext</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_size</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">runs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L161-L199"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.measure_startup" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">measure_startup</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="#benchmark_ipc_dataloader.ByteStringDataset" title="benchmark_ipc_dataloader.ByteStringDataset"><span class="pre">ByteStringDataset</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">num_workers</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mp_ctx</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">BaseContext</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_size</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">runs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L169-L207"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.measure_startup" title="Link to this definition">¶</a></dt>
 <dd><p>Time creating the DataLoader iterator through the first batch, <code class="docutils literal notranslate"><span class="pre">runs</span></code> times.</p>
 <p>Creating the iterator spawns the workers and ships the dataset to each; the
 first <a class="reference external" href="https://docs.python.org/3/builtins/functions.html#next" title="(in Python v3.15)"><code class="xref py py-func docutils literal notranslate"><span class="pre">next()</span></code></a> blocks until a worker has received the dataset and
@@ -972,20 +992,20 @@ the workers are torn down and re-spawned each time.</p>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="benchmark_ipc_dataloader.read_csv">
-<span class="sig-name descname"><span class="pre">read_csv</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#benchmark_ipc_dataloader.Row" title="benchmark_ipc_dataloader.Row"><span class="pre">Row</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L274-L290"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.read_csv" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">read_csv</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#benchmark_ipc_dataloader.Row" title="benchmark_ipc_dataloader.Row"><span class="pre">Row</span></a><span class="p"><span class="pre">]</span></span></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L282-L298"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.read_csv" title="Link to this definition">¶</a></dt>
 <dd><p>Read benchmark rows written by <a class="reference internal" href="#benchmark_ipc_dataloader.write_csv" title="benchmark_ipc_dataloader.write_csv"><code class="xref py py-func docutils literal notranslate"><span class="pre">write_csv()</span></code></a>.</p>
 </dd></dl>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="benchmark_ipc_dataloader.write_csv">
-<span class="sig-name descname"><span class="pre">write_csv</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rows</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#benchmark_ipc_dataloader.Row" title="benchmark_ipc_dataloader.Row"><span class="pre">Row</span></a><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L264-L271"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.write_csv" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">write_csv</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rows</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><span class="pre">list</span></a><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#benchmark_ipc_dataloader.Row" title="benchmark_ipc_dataloader.Row"><span class="pre">Row</span></a><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><span class="pre">str</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L272-L279"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.write_csv" title="Link to this definition">¶</a></dt>
 <dd><p>Write benchmark rows to <code class="docutils literal notranslate"><span class="pre">path</span></code> as CSV (one column per <a class="reference internal" href="#benchmark_ipc_dataloader.Row" title="benchmark_ipc_dataloader.Row"><code class="xref py py-class docutils literal notranslate"><span class="pre">Row</span></code></a> field).</p>
 </dd></dl>
 
 <p class="rubric">Classes</p>
 <dl class="py class">
 <dt class="sig sig-object py" id="benchmark_ipc_dataloader.ByteStringDataset">
-<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">ByteStringDataset</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">num_strings</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">string_bytes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em><span class="sig-paren">)</span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L94-L116"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.ByteStringDataset" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">ByteStringDataset</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">num_strings</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">string_bytes</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em><span class="sig-paren">)</span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L102-L124"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.ByteStringDataset" title="Link to this definition">¶</a></dt>
 <dd><p>A dataset of <code class="docutils literal notranslate"><span class="pre">num_strings</span></code> distinct byte strings of <code class="docutils literal notranslate"><span class="pre">string_bytes</span></code> each.</p>
 <p>The strings are path-like and vary by index, so they are genuinely distinct
 objects (as real file paths are) and pickle cannot dedupe them — every one is
@@ -996,19 +1016,19 @@ the cost measured by the benchmark is the <em>outbound</em> transfer of the data
 to the workers rather than any per-item work.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="benchmark_ipc_dataloader.ByteStringDataset.__getitem__">
-<span class="sig-name descname"><span class="pre">__getitem__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">index</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L115-L116"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.ByteStringDataset.__getitem__" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">__getitem__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">index</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L123-L124"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.ByteStringDataset.__getitem__" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="benchmark_ipc_dataloader.ByteStringDataset.__len__">
-<span class="sig-name descname"><span class="pre">__len__</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L112-L113"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.ByteStringDataset.__len__" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">__len__</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L120-L121"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.ByteStringDataset.__len__" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
 </dd></dl>
 
 <dl class="py class">
 <dt class="sig sig-object py" id="benchmark_ipc_dataloader.Row">
-<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">Row</span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L127-L158"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.Row" title="Link to this definition">¶</a></dt>
+<em class="property"><span class="pre">class</span><span class="w"> </span></em><span class="sig-name descname"><span class="pre">Row</span></span><a class="reference external" href="https://github.com/facebookresearch/spdl/tree/main//examples/benchmark_ipc_dataloader.py?#L135-L166"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#benchmark_ipc_dataloader.Row" title="Link to this definition">¶</a></dt>
 <dd><p>One measurement: dataset build + DataLoader startup for a (size, workers).</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="benchmark_ipc_dataloader.Row.build_sec">
@@ -1098,7 +1118,7 @@ to the workers rather than any per-item work.</p>
         <div class="bottom-of-page">
           <div class="left-details">
             <div class="copyright">
-                Copyright &#169; 2026, Meta Platforms, Inc.
+                Copyright &#169; 2027, Meta Platforms, Inc.
             </div>
             Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
             
@@ -1162,10 +1182,11 @@ to the workers rather than any per-item work.</p>
     </aside>
   </div>
 </div>
-    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=7e54ce6f"></script>
+    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=1a9b1e2b"></script>
     <script src="../_static/doctools.js?v=9a2dae69"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=5fa4622c"></script>
+    <script src="../_static/design-tabs.js?v=f930bc37"></script>
     <script src="../_static/collapsible-lists/js/CollapsibleLists.compressed.js?v=73120307"></script>
     <script src="../_static/collapsible-lists/js/apply-collapsible-lists.js?v=660e4f45"></script>
     </body>

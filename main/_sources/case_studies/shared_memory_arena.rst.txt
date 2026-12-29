@@ -60,7 +60,9 @@ The :py:mod:`benchmark_arena_transport` example sends a fixed dataset from a
 subprocess to a consumer over three transports: ordinary IPC, a shared-memory
 ring buffer, and a shared-memory segment pool. Each row in the figure shows a
 payload type; the columns show receive throughput, CPU time, and peak resident
-memory on a CPU-only host.
+memory on a CPU-only host. The figure was measured with SPDL 0.10.0 and Python
+3.14 on a Linux host with an x86-64 server CPU; the example also lists the
+results on the free-threaded Python 3.14t.
 
 .. image:: /_static/data/example_benchmark_arena_transport.png
    :width: 100%
@@ -72,9 +74,11 @@ memory on a CPU-only host.
   rather than sending all of the tensor's bytes through the queue.
 - **Throughput:** The segment pool improved receive throughput. The largest
   differences were for bytes and NumPy arrays, especially at larger payloads.
-- **Peak memory:** For bytes, NumPy arrays, and packets, ordinary IPC used more
-  peak memory in this run. It included transient pickle buffers, whereas the
-  pool reused its fixed shared region. This is a result for the measured
+- **Peak memory:** At 2 and 8 MiB, the peak memory of all transports stayed
+  under about 0.7 GB. At 32 MiB, the arena transports used much more
+  peak resident memory than ordinary IPC in this run (about 2.2 GB, against
+  0.2 to 0.5 GB), because the resident memory of the consumer includes the
+  shared-memory pages that it maps. This is a result for the measured
   allocations, not a universal ranking of the transports.
 
 Relation to the noisy neighbour

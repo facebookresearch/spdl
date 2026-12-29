@@ -1,0 +1,14 @@
+.. _exhale_enum_color_8h_1a6f122d97b24e8612ee26d7240b5b5452:
+
+Enum ChromaSiting
+=================
+
+- Defined in :ref:`file__home_runner_work_spdl_spdl_src_libspdl_core_color.h`
+
+
+Enum Documentation
+------------------
+
+
+.. doxygenenum:: spdl::core::ChromaSiting
+   :project: libspdl

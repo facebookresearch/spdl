@@ -277,6 +277,10 @@ Measurement scopes
 Measured results
 ~~~~~~~~~~~~~~~~
 
+These figures were measured with SPDL 0.10.0 and Python 3.14 on a host with
+NVIDIA H100 GPUs (one GPU in use). The benchmark page also lists the results on
+the free-threaded Python 3.14t.
+
 .. figure:: /_static/data/direct_allocation_results.png
    :alt: COPY and DIRECT throughput, total CPU time per batch, and peak group PSS
 

@@ -6,9 +6,10 @@
 <link rel="index" title="Index" href="../genindex.html" /><link rel="search" title="Search" href="../search.html" /><link rel="next" title="GPU JPEG Decoding: CudaJpegDecoders" href="gpu_jpeg_decoding.html" /><link rel="prev" title="Why shared arena outputs keep storage alive" href="shared_memory_ownership.html" />
 
     <!-- Generated with Sphinx 7.4.7 and Furo 2024.07.18 -->
-        <title>GPU Video Decoding: CudaVideoDecoders and RocmVideoDecoders - SPDL 0.10.0 documentation</title>
+        <title>GPU Video Decoding: CudaVideoDecoders and RocmVideoDecoders - SPDL 0.11.0 documentation</title>
       <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=8f2a1f02" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo.css?v=613ab9ff" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx-design.min.css?v=87e54e7c" />
     <link rel="stylesheet" type="text/css" href="../_static/collapsible-lists/css/tree_view.css?v=a885cde7" />
     <link rel="stylesheet" type="text/css" href="../_static/styles/furo-extensions.css?v=302659d7" />
     <link rel="stylesheet" type="text/css" href="../_static/css/custom.css?v=a8e03d5d" />
@@ -178,7 +179,7 @@
       </label>
     </div>
     <div class="header-center">
-      <a href="../index.html"><div class="brand">SPDL 0.10.0 documentation</div></a>
+      <a href="../index.html"><div class="brand">SPDL 0.11.0 documentation</div></a>
     </div>
     <div class="header-right">
       <div class="theme-toggle-container theme-toggle-header">
@@ -202,7 +203,7 @@
       <div class="sidebar-sticky"><a class="sidebar-brand" href="../index.html">
   
   
-  <span class="sidebar-brand-text">SPDL 0.10.0 documentation</span>
+  <span class="sidebar-brand-text">SPDL 0.11.0 documentation</span>
   
 </a><form class="sidebar-search-container" method="get" action="../search.html" role="search">
   <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
@@ -389,6 +390,8 @@
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1StorageTooSmallError.html">Class StorageTooSmallError</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1TracingSession.html">Class TracingSession</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/classspdl_1_1core_1_1Writer.html">Class Writer</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_color_8h_1a6f122d97b24e8612ee26d7240b5b5452.html">Enum ChromaSiting</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1afa2dd3f6a3e9bdf91a02971fe5519796.html">Enum ChromaUpsamplingMode</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_types_8h_1a5422694500d2203e301dc182e5f63d22.html">Enum CodecID</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_color_8h_1adbee2c449dd9ca29993e067747de313c.html">Enum ColorMatrix</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/enum_color_8h_1a37e2c967491f52aed37e9ad89e6b8fd9.html">Enum ColorRange</a></li>
@@ -403,6 +406,7 @@
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_png__encoding_8h_1a5e2965a44e330444a332aa81e44857dc.html">Function spdl::core::encode_png</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_png__encoding_8h_1a20c018406b52885e1be52b143a5cd1c5.html">Function spdl::core::encode_png_batch(std::span&lt;const PngImage&gt;, const PngEncodeConfig&amp;, int, Writer&amp;)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_png__encoding_8h_1a45ca5b59bce2ce8547104a6771521564.html">Function spdl::core::encode_png_batch(std::span&lt;const PngImage&gt;, const PngEncodeConfig&amp;, int, std::span&lt;Writer *const&gt;, const std::function&lt;void(size_t)&gt;&amp;)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_color_8h_1a65d35c993edffca428cce532c89d2846.html">Function spdl::core::get_chroma_siting</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_packets_8h_1a7bccb8fd9ae7991fc87af38b641b60ab.html">Function spdl::core::get_decoding_groups</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_sample__plan_8h_1aea360cbbc0408496c60bbe897f9a7f5a.html">Function spdl::core::get_output_slot</a></li>
 <li class="toctree-l3"><a class="reference internal" href="../generated/libspdl/function_color_8h_1a45f40b5709ab66f68e89c18271b4697a.html">Function spdl::core::get_yuv_to_rgb</a></li>
@@ -486,6 +490,7 @@
     <ul>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/main">dev</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/latest">latest-release</a></li>
+      <li class="toctree-l2"><a class="reference internal" href="/spdl/0.11.0">0.11.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.10.0">0.10.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.9.0">0.9.0</a></li>
       <li class="toctree-l2"><a class="reference internal" href="/spdl/0.8.0">0.8.0</a></li>
@@ -774,6 +779,7 @@ The SPDL pipeline stage only needs enough concurrency to keep the queue non-empt
 Lanes lease decoder state for each clip and return it afterwards; state that is evicted is destroyed on a separate thread, so no lane waits for it.
 The decode engines are hardware, shared with other processes.</p>
 <p>The default number of lanes comes from a capacity query of the device’s decode engines.
+On NVIDIA, the default also limits how many clips run at once by their picture size (see below).
 <code class="docutils literal notranslate"><span class="pre">num_lanes</span></code> overrides it, for example to oversubscribe or to leave engines to another process.
 How lanes map onto engines differs between vendors (see below).</p>
 </section>
@@ -856,7 +862,7 @@ H.264/HEVC packets must be in Annex B format; demux them with <code class="docut
 <td><p>The kernel binds each VA display to one engine at its first submission; all contexts on that display share it</p></td>
 </tr>
 <tr class="row-odd"><td><p>Lanes</p></td>
-<td><p>One pool of sessions shared by all lanes; default 2 lanes per engine</p></td>
+<td><p>One pool of sessions shared by all lanes; default up to 6 lanes per engine, by picture size</p></td>
 <td><p>One VA display per lane; default 1 lane per engine</p></td>
 </tr>
 <tr class="row-even"><td><p>Switching sizes</p></td>
@@ -898,11 +904,22 @@ So <a class="reference internal" href="../generated/spdl.io.CudaVideoDecoders.ht
 <li><p>If no decoder fits, it creates one at the stream’s size bucket.</p></li>
 <li><p>At the end of the clip the decoder goes back to the pool, ready for any lane.</p></li>
 </ol>
-<p>Decoders are created with enough decode surfaces (20 for H.264/HEVC, 12 for VP9/AV1) that consecutive clips rarely need a reconfiguration to add surfaces.</p>
+<p>Decoders are created with the decode surfaces that the stream needs plus 4, up to 32 (the NVDEC limit), so that a later clip of the codec that needs a few more can use the decoder too. A decode surface of a 1080p decoder takes about 3 MB (NV12), so the count sets most of the memory of a decoder.</p>
 <p>The driver balances pictures from all sessions over all engines.
 A probe with one more session than engines showed every session decoding at the same rate.
 So lanes are a concurrency limit, not an engine binding, and a single shared pool is correct.
-Each lane also spends host time per clip (parsing, waiting for mapped frames, setup), so the default oversubscribes with two lanes per engine to keep the engines fed.</p>
+One session leaves its engine idle between pictures: the lane waits for each picture, and the engine finishes small pictures quickly.
+On the H100 (7 engines), the lanes were busy 97% of the time and spent 98% of it waiting for the engine, but the engines were busy only 68% of the time on mixed clips from 426x240 to 1080p with two lanes per engine.
+Small pictures and 1080p pictures need about 6 sessions per engine to keep the engine busy: on a GB300, 1080p H.264 kept the engines 92% busy with 3 sessions per engine and 97% with 6.
+Each session holds a decoder, so the default sizes the concurrency by picture size instead of adding sessions for all clips:</p>
+<ul class="simple">
+<li><p>There are 6 lanes per engine.</p></li>
+<li><p>A clip always starts while fewer than 2 clips per engine run.</p></li>
+<li><p>Beyond that, a clip starts only while the total load of the running clips stays within 6 1080p pictures per engine. The load of a clip is the macroblock count of its pictures, at least half that of 1080p.</p></li>
+</ul>
+<p>So clips up to 1080p run 6 per engine, 1440p clips 3 per engine, and 4K clips 2 per engine.
+The queue stays first in, first out: when the next clip does not fit, the lanes wait for running clips to finish.
+An explicit <code class="docutils literal notranslate"><span class="pre">num_lanes</span></code> turns this off and runs that many clips at once.</p>
 <p>A decoded picture is mapped (<code class="docutils literal notranslate"><span class="pre">cuvidMapVideoFrame</span></code>) and copied asynchronously.
 It is unmapped only after an event confirms the copy finished; NVIDIA does not document unmapping earlier as safe.</p>
 </section>
@@ -963,7 +980,7 @@ Their differences come from who owns the decoders and which thread pays for mana
 <tbody>
 <tr class="row-even"><td><p>Who decodes</p></td>
 <td><p>The calling Python thread, inside the call (with the GIL released)</p></td>
-<td><p>Lanes owned by the object (2 per engine by default); callers only submit and wait</p></td>
+<td><p>Lanes owned by the object (up to 6 per engine by default, by picture size); callers only submit and wait</p></td>
 </tr>
 <tr class="row-odd"><td><p>Concurrency</p></td>
 <td><p>One Python thread per clip being decoded</p></td>
@@ -1116,7 +1133,7 @@ Compare per engine and per codec, not per GPU.</p>
         <div class="bottom-of-page">
           <div class="left-details">
             <div class="copyright">
-                Copyright &#169; 2026, Meta Platforms, Inc.
+                Copyright &#169; 2027, Meta Platforms, Inc.
             </div>
             Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
             
@@ -1179,10 +1196,11 @@ Compare per engine and per codec, not per GPU.</p>
     </aside>
   </div>
 </div>
-    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=7e54ce6f"></script>
+    <script src="../_static/js/custom.js"></script><script src="../_static/documentation_options.js?v=1a9b1e2b"></script>
     <script src="../_static/doctools.js?v=9a2dae69"></script>
     <script src="../_static/sphinx_highlight.js?v=dc90522c"></script>
     <script src="../_static/scripts/furo.js?v=5fa4622c"></script>
+    <script src="../_static/design-tabs.js?v=f930bc37"></script>
     <script src="../_static/collapsible-lists/js/CollapsibleLists.compressed.js?v=73120307"></script>
     <script src="../_static/collapsible-lists/js/apply-collapsible-lists.js?v=660e4f45"></script>
     </body>

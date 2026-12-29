@@ -43,6 +43,7 @@ Program Listing for File color.h
    struct ColorTags {
      int matrix = 2;
      int range = 0;
+     int chroma_location = 0;
    };
    
    std::pair<ColorMatrix, ColorRange> resolve_color(
@@ -50,5 +51,12 @@ Program Listing for File color.h
        ColorRange range,
        const ColorTags& container,
        const ColorTags& bitstream);
+   
+   enum class ChromaSiting {
+     Center,
+     Cosited,
+   };
+   
+   std::pair<ChromaSiting, ChromaSiting> get_chroma_siting(int chroma_location);
    
    } // namespace spdl::core
