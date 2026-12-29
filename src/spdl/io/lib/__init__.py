@@ -13,17 +13,12 @@ it's used by user code.
 
 import copyreg
 import glob
-import hashlib
 import importlib
-import importlib.resources
 import importlib.util
 import logging
 import os
 import pkgutil
-import shutil
-import stat
 import sys
-import tempfile
 import threading
 from collections.abc import Callable, Mapping
 from functools import wraps
@@ -359,89 +354,23 @@ def _package_dir(name: str) -> str | None:
     return os.path.dirname(spec.origin)
 
 
-def _package_root(name: str) -> str | None:
-    """The directory of a package of runtime files. A package imported from a
-    zip archive (e.g. a zip-style PAR) is first copied out of it, keeping its
-    layout, since the dynamic linker loads only files."""
-    d = _package_dir(name)
-    if d is None or os.path.isdir(d):
-        return d
-    try:
-        return _extract(importlib.resources.files(name), d)
-    except (OSError, ModuleNotFoundError):
-        _LG.debug("Failed to extract %s.", name, exc_info=True)
-        return None
-
-
-def _check_private(path: str) -> None:
-    """Raise unless ``path`` is a directory (not a symlink) of this user that
-    no one else can write: the libraries in it are loaded."""
-    st = os.lstat(path)
-    if (
-        not stat.S_ISDIR(st.st_mode)
-        or st.st_uid != os.getuid()
-        or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH)
-    ):
-        raise OSError(f"{path} is not a private directory of this user.")
-
-
-def _extract(root: "importlib.resources.abc.Traversable", origin: str) -> str:
-    # Keyed by the archive file, so that a rebuilt archive is extracted again.
-    archive = origin
-    while not os.path.isfile(archive):
-        parent = os.path.dirname(archive)
-        if parent == archive:
-            raise OSError(f"No archive contains {origin}.")
-        archive = parent
-    st = os.stat(archive)
-    ident = f"{origin}:{st.st_size}:{st.st_mtime_ns}"
-    key = hashlib.sha256(ident.encode()).hexdigest()[:16]
-    base = os.path.join(tempfile.gettempdir(), f"spdl-{os.getuid()}")
-    try:
-        os.mkdir(base, 0o700)
-    except FileExistsError:
-        pass
-    _check_private(base)
-    dst = os.path.join(base, key)
-    if os.path.lexists(dst):
-        _check_private(dst)
-        return dst
-    tmp = tempfile.mkdtemp(dir=base)
-
-    def copy(src: "importlib.resources.abc.Traversable", out: str) -> None:
-        for entry in src.iterdir():
-            path = os.path.join(out, entry.name)
-            if entry.is_dir():
-                os.makedirs(path, exist_ok=True)
-                copy(entry, path)
-            elif not entry.name.startswith("__init__."):
-                with open(path, "wb") as f:
-                    f.write(entry.read_bytes())
-                os.chmod(path, 0o700)
-
-    try:
-        copy(root, tmp)
-        os.rename(tmp, dst)
-    except OSError:
-        shutil.rmtree(tmp, ignore_errors=True)
-        if not os.path.lexists(dst):
-            raise
-        # Another process extracted it first.
-        _check_private(dst)
-    return dst
-
-
 def _rocm_runtime_dirs() -> tuple[list[str], list[str]]:
-    """Where to look for libva and rocDecode before the system: packages that
-    ship TheRock's runtime in its layout (``lib/``, ``lib/rocm_sysdeps/lib/``):
-    TheRock's ``rocm-sdk-core`` (``_rocm_sdk_core*``), or the fbcode build's
-    ``therock_rocdecode``."""
-    # The package name may carry a suffix (``_rocm_sdk_core*``).
+    """Where to look for libva and rocDecode before the system."""
+    # The wheel package name may carry a suffix (``_rocm_sdk_core*``).
     names = sorted(
         m.name for m in pkgutil.iter_modules() if m.name.startswith("_rocm_sdk_core")
     )
-    names.append("therock_rocdecode")
-    roots = [d for d in map(_package_root, names) if d is not None]
+    hook = f"{__package__}.fb"
+    try:
+        fb = importlib.import_module(hook)
+    except ModuleNotFoundError as err:
+        if err.name != hook:
+            raise
+        roots = [
+            d for d in map(_package_dir, names) if d is not None and os.path.isdir(d)
+        ]
+    else:
+        roots = fb._rocm_package_roots(names, _package_dir)
     va = [os.path.join(r, "lib", "rocm_sysdeps", "lib") for r in roots]
     rocdecode = [os.path.join(r, "lib") for r in roots]
     return va, rocdecode
