@@ -71,8 +71,7 @@ class RunEagerlyIfTest(unittest.TestCase):
                 np.testing.assert_array_equal(self._run(fused), self.ref)
             np.testing.assert_array_equal(self._run(fused, src=self.data), self.ref)
         self.assertEqual(run.call_count, 0)
-        if _fuse._gil_enabled():  # Without the GIL, fused functions run eagerly.
-            self.assertEqual(seen, [self.data] * 4)
+        self.assertEqual(seen, [self.data] * 4)
 
     def test_rejected_source_keeps_the_fast_path(self) -> None:
         """A call whose source the check rejects runs the fused program, and
@@ -85,5 +84,4 @@ class RunEagerlyIfTest(unittest.TestCase):
             for _ in range(3):
                 np.testing.assert_array_equal(self._run(fused), self.ref)
         self.assertEqual(m.call_count, 0)
-        if _fuse._gil_enabled():  # Without the GIL, fused functions run eagerly.
-            self.assertEqual(len(seen), 5)
+        self.assertEqual(len(seen), 5)

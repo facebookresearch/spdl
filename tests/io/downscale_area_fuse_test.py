@@ -55,9 +55,7 @@ class DownscaleAreaFuseTest(unittest.TestCase):
             counts.append(execute.call_count)
             self.assertIsInstance(out, np.ndarray)
             np.testing.assert_array_equal(out, ref)
-        # Without the GIL, fused functions run eagerly, with no native program.
-        if _fuse._gil_enabled():
-            self.assertEqual(counts, expected)
+        self.assertEqual(counts, expected)
 
     def test_matches_separate_calls(self) -> None:
         """Gray, RGB and RGBA images, in one native call with the decoding."""
@@ -200,9 +198,8 @@ class DownscaleAreaFuseTest(unittest.TestCase):
         def mixed(src: bytes) -> list[np.ndarray]:
             return spdl.io.downscale_area([spdl.io.load_image(src), image], 2)
 
-        if _fuse._gil_enabled():  # Without the GIL, nothing is recorded.
-            with self.assertRaisesRegex(TypeError, "mixed"):
-                spdl.io.fuse(mixed)(src)
+        with self.assertRaisesRegex(TypeError, "mixed"):
+            spdl.io.fuse(mixed)(src)
 
         def bad_factor(src: bytes) -> np.ndarray:
             return spdl.io.downscale_area(spdl.io.load_image(src), 0)

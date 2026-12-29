@@ -31,17 +31,15 @@ def _EXECUTE(graph: Any, exports: list[int]) -> list[Any]:
 
 
 def setUpModule() -> None:
-    for name, value in (("_gil_enabled", True), ("_is_fusion_disabled", False)):
-        patcher = mock.patch.object(_fuse, name, return_value=value)
-        patcher.start()
-        unittest.addModuleCleanup(patcher.stop)
+    patcher = mock.patch.object(_fuse, "_is_fusion_disabled", return_value=False)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 @contextlib.contextmanager
 def _eager() -> Iterator[None]:
-    # `fuse` does nothing without the GIL, which is checked on every call.
     # (The switch is read only when a function is decorated.)
-    with mock.patch.object(_fuse, "_gil_enabled", return_value=False):
+    with mock.patch.object(_fuse, "_run_eagerly", return_value=True):
         yield
 
 

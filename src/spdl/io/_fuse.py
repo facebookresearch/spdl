@@ -48,7 +48,6 @@ import itertools
 import logging
 import operator
 import os
-import sys
 import threading
 import warnings
 import weakref
@@ -1843,19 +1842,6 @@ def _run(
     return fn(*args, **kwargs), None
 
 
-_IS_GIL_ENABLED: Callable[[], bool] | None = getattr(sys, "_is_gil_enabled", None)
-
-
-def _gil_enabled() -> bool:
-    """Whether the GIL is enabled.
-
-    Checked on every call, because free-threaded Python re-enables the GIL
-    when it imports an extension module that does not support running
-    without it.
-    """
-    return True if _IS_GIL_ENABLED is None else _IS_GIL_ENABLED()
-
-
 def _try_trace(
     fn: Callable[..., Any], tree: _TreeDef, leaves: list[Any], is_src: list[bool]
 ) -> object:
@@ -1903,7 +1889,7 @@ class _Switch:
 
 def _run_eagerly(switch: _Switch) -> bool:
     """Whether a fused function must run as if it was not decorated."""
-    return switch.disabled or _ACTIVE.get() is not None or not _gil_enabled()
+    return switch.disabled or _ACTIVE.get() is not None
 
 
 class _Params(NamedTuple):
@@ -2223,9 +2209,11 @@ def fuse(
     (MP4 and MOV with a complete index). See
     :ref:`sample-decoding-from-source`.
 
-    **When the GIL is disabled (free-threaded Python), fuse does nothing**,
-    and the function runs eagerly. Without the GIL, a native call does not
-    wait for other threads, so recording does not save time.
+    Without the GIL (free-threaded Python), a native call does not wait for
+    other threads, so fusing saves less time. The function is fused all the
+    same, because the fused program can do less work than the eager calls:
+    for example, sample decoding reads only the groups of pictures that it
+    decodes, and frames are decoded straight into the buffer.
 
     If executing the recorded operations fails (e.g. a source is corrupted),
     the function is executed again without recording, so that the error is
@@ -2305,6 +2293,10 @@ def fuse(
     .. versionchanged:: 0.10.0
        With ``cache=True``, a storage argument is an input of the program,
        not a constant. A storage that is not an argument prevents caching.
+
+    .. versionchanged:: 0.10.0
+       The function is fused also when the GIL is disabled. Before, it ran
+       eagerly.
 
     Args:
         fn: A function that loads media with SPDL IO functions.

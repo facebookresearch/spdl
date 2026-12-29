@@ -322,9 +322,8 @@ class TestDecodeToBuffer(unittest.TestCase):
                         [(m.pts, m.time_base) for m in metadata],
                         [(m.pts, m.time_base) for m in ref_metadata],
                     )
-            if _fuse._gil_enabled():  # Without the GIL, fused functions run eagerly.
-                self.assertIn("sample_decode", merged)
-                self.assertNotIn("convert", merged)
+            self.assertIn("sample_decode", merged)
+            self.assertNotIn("convert", merged)
 
     def test_merge(self) -> None:
         """Only a video or image decoding whose frames have no other use is
@@ -541,11 +540,10 @@ class TestDecodeImageToBuffer(unittest.TestCase):
             # The first call runs eagerly, the second traces the program, and
             # the third runs the cached program.
             buffers = [spdl.io.load_image(path) for _ in range(3)]
-        if _fuse._gil_enabled():  # Without the GIL, fused functions run eagerly.
-            self.assertIn(
-                ("decode", True),
-                [(op, kw.get("to_buffer")) for op, kw, _, _ in merged],
-            )
+        self.assertIn(
+            ("decode", True),
+            [(op, kw.get("to_buffer")) for op, kw, _, _ in merged],
+        )
         for buffer in buffers:
             np.testing.assert_array_equal(
                 spdl.io.to_numpy(buffer), spdl.io.to_numpy(ref), strict=True

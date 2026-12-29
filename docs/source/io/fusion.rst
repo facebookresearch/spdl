@@ -95,11 +95,10 @@ Metadata used    100%        33.72 ± 0.98    18.69 ± 0.09  18.67 ± 0.07    2.
 ===============  ==========  ==============  ============  ==============  ===========
 
 When nothing else competes for the GIL, fusing makes no difference, or adds
-a small overhead for recording the calls. The benefit comes only from
-re-acquiring the GIL fewer times. With free-threaded Python, which does not
-have the GIL, eager calls are not slowed down by other threads, so
-:py:func:`~spdl.io.fuse` does nothing there. (See
-`Free-threaded Python`_.)
+a small overhead for recording the calls. The benefit in this figure comes only
+from re-acquiring the GIL fewer times. The fused program can also do less work
+than the eager calls, for example in sample decoding (see
+`Free-threaded Python`_).
 
 Using ``fuse``
 --------------
@@ -407,28 +406,31 @@ structure.
 Free-threaded Python
 --------------------
 
-**When the GIL is disabled, fuse() does nothing**, and the
-function runs eagerly. Without the GIL, a native call does not wait for
-other threads when it returns, so recording only adds overhead.
+When the GIL is disabled, :py:func:`~spdl.io.fuse` records and executes
+the function in the same way. Without the GIL, a native call does not wait
+for other threads when it returns, so re-acquiring the GIL fewer times does
+not save time (the free-threaded series in `Why fuse IO calls`_ does not
+change with GIL contention). But the fused program can do less work than the
+eager calls:
 
-The free-threaded series in `Why fuse IO calls`_ shows the time without the
-GIL: it does not change with GIL contention. The following table compares
-both builds in two other conditions (time per call in milliseconds, one
-measurement each). "1 busy thread" is the time per call while another Python
-thread runs a Python loop all the time, which is 100% GIL contention.
-"8 loading threads" is the wall time per call while 8 threads call the
-function concurrently, with no other Python thread, so it is the total time
-divided by the number of calls of all 8 threads. The fused function was
-measured before making :py:func:`~spdl.io.fuse` do nothing without the GIL.
+- ``sample_decode_video(demux_video(src), ...)`` reads only the groups of
+  pictures that sample decoding decodes, instead of demuxing the whole
+  source (see :ref:`sample-decoding-from-source`).
+- Decoded frames are written straight into the output buffer.
+- The loading functions, such as :py:func:`~spdl.io.load_image`, run a
+  cached program in one native call.
 
-==============  =================  ===========  ===========  ============  ============
-Function        Condition          3.14, Eager  3.14, Fused  3.14t, Eager  3.14t, Fused
-==============  =================  ===========  ===========  ============  ============
-32 PNG images   1 busy thread      796.69       13.91        3.47          3.59
-``load_audio``  1 busy thread      36.07        11.78        1.31          1.40
-32 PNG images   8 loading threads  1.22         0.51         0.46          0.56
-==============  =================  ===========  ===========  ============  ============
+So a fused function is also faster without the GIL when it uses these
+paths. The following table shows the throughput of one thread with the GIL
+disabled (Python 3.14t, x86-64 CPU, items per second, mean of 9
+measurements; higher is better), when the function runs eagerly and when it
+is fused. The video is a 1080p H.264 video of 100 MB, decoded with automatic
+decoder threads.
 
-The check is made on every call, because free-threaded Python enables the
-GIL when it imports an extension module that does not support running
-without the GIL.
+==============================================  =====  =====
+Function                                        Eager  Fused
+==============================================  =====  =====
+8 random frames of the video (sample decoding)  7.48   8.13
+:py:func:`~spdl.io.load_image`, JPEG 456x256    2,358  2,422
+:py:func:`~spdl.io.load_image`, PNG 456x256     1,132  1,154
+==============================================  =====  =====

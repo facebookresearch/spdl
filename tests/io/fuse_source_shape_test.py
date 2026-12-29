@@ -65,8 +65,7 @@ class FuseSourceShapeTest(unittest.TestCase):
             spdl.io.load_image(src=self.data, storage=buf)
             spdl.io.load_image(src=self.data, storage=buf)
             spdl.io.load_image(src=self.data, storage=buf)
-        if _fuse._gil_enabled():  # Without the GIL, fused functions run eagerly.
-            self.assertEqual(m.call_count, 1)
+        self.assertEqual(m.call_count, 1)
 
     def test_bytearray_source(self) -> None:
         """A source of another type is another structure."""

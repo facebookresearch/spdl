@@ -72,13 +72,11 @@ def _normalize(obj: object) -> object:
 
 
 def setUpModule() -> None:
-    # `fuse` does nothing without the GIL, or when it is disabled by the switch
-    # read at decoration. Test recording on any Python build, regardless of
-    # the switch.
-    for name, value in (("_gil_enabled", True), ("_is_fusion_disabled", False)):
-        patcher = mock.patch.object(_fuse, name, return_value=value)
-        patcher.start()
-        unittest.addModuleCleanup(patcher.stop)
+    # `fuse` does nothing when it is disabled by the switch read at
+    # decoration. Test recording regardless of the switch.
+    patcher = mock.patch.object(_fuse, "_is_fusion_disabled", return_value=False)
+    patcher.start()
+    unittest.addModuleCleanup(patcher.stop)
 
 
 _LOADERS = (
@@ -94,10 +92,9 @@ def _eager() -> Iterator[None]:
     """Run without fusion, for reference results.
 
     The loading functions of `spdl.io` are fused themselves, so a reference
-    that calls them must disable fusion to be eager. `fuse` does nothing
-    without the GIL, which is checked on every call.
+    that calls them must disable fusion to be eager.
     """
-    with mock.patch.object(_fuse, "_gil_enabled", return_value=False):
+    with mock.patch.object(_fuse, "_run_eagerly", return_value=True):
         yield
 
 
@@ -1945,25 +1942,21 @@ class FuseRuntimeSwitchTest(unittest.TestCase):
                 self.assertEqual(seen, ["_Symbol"])
 
 
-class FuseFreeThreadingTest(unittest.TestCase):
-    def test_noop_without_gil(self) -> None:
-        """Without the GIL, the function runs eagerly."""
-        data = _read(_image_samples(1))[0]
+class FuseThreadsTest(_FuseTestCase):
+    def test_many_threads(self) -> None:
+        """Many threads call the same fused functions at the same time (without
+        the GIL on free-threaded Python), and each call returns its result."""
+        images = _read(_image_samples(4))
 
         def load(src: bytes) -> spdl.io.CPUBuffer:
             packets = spdl.io.demux_image(src)
-            self.assertIsInstance(packets, spdl.io.ImagePackets)
             return spdl.io.convert_frames(spdl.io.decode_packets(packets))
 
-        for cache in (False, True):
-            with self.subTest(cache=cache):
-                fused = fuse(load, cache=cache)
-                with mock.patch.object(_fuse, "_gil_enabled", return_value=False):
-                    results = [fused(data) for _ in range(3)]
-                for result in results:
-                    self.assertIsInstance(result, spdl.io.CPUBuffer)
-                    np.testing.assert_array_equal(
-                        spdl.io.to_numpy(result),
-                        spdl.io.to_numpy(load(data)),
-                        strict=True,
-                    )
+        with _eager():
+            refs = [load(image) for image in images]
+        work = list(range(len(images))) * 50
+        for fn in (fuse(load), fuse(load, cache=True), spdl.io.load_image):
+            with self.subTest(fn=fn), ThreadPoolExecutor(16) as pool:
+                results = list(pool.map(lambda i, fn=fn: fn(images[i]), work))
+            for i, result in zip(work, results, strict=True):
+                self.assert_same(result, refs[i])
