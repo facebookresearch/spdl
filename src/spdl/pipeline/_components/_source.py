@@ -11,6 +11,7 @@ import sys
 import threading
 from collections.abc import AsyncGenerator, AsyncIterable, AsyncIterator, Iterable
 from contextlib import aclosing
+from queue import Empty, SimpleQueue
 from typing import cast, Generic, TypeVar
 
 from spdl.pipeline._common._thread_name import _set_os_thread_name
@@ -35,7 +36,10 @@ class _SyncSourceThread(Generic[T]):
         self._continuous = continuous
         self._loop = asyncio.get_running_loop()
         self._messages: asyncio.Queue[object] = asyncio.Queue()
-        self._acknowledged = threading.Event()
+        # Acknowledgements of the sent messages. A `SimpleQueue` because, on
+        # free-threaded Python, waiting on a lock spins (`sched_yield`) before it
+        # sleeps, and `SimpleQueue.get` does not.
+        self._acks: SimpleQueue[None] = SimpleQueue()
         self._stopped = threading.Event()
         self._source_call_lock = threading.Lock()
         self._thread_started = False
@@ -93,7 +97,8 @@ class _SyncSourceThread(Generic[T]):
                         raise
 
     def _send(self, message: object) -> bool:
-        self._acknowledged.clear()
+        while not self._acks.empty():
+            self._acks.get_nowait()
         if self._stopped.is_set():
             return False
         try:
@@ -101,24 +106,28 @@ class _SyncSourceThread(Generic[T]):
         except RuntimeError:
             self._stopped.set()
             return False
-        while not self._acknowledged.wait(_LOOP_STATE_POLL_INTERVAL):
-            if not self._loop.is_running():
-                self._stopped.set()
-                return False
+        while True:
+            try:
+                self._acks.get(timeout=_LOOP_STATE_POLL_INTERVAL)
+                break
+            except Empty:
+                if not self._loop.is_running():
+                    self._stopped.set()
+                    return False
         return not self._stopped.is_set()
 
     def _publish(self, message: object) -> None:
         if self._stopped.is_set():
-            self._acknowledged.set()
+            self._acks.put(None)
             return
         self._messages.put_nowait(message)
 
     def _acknowledge(self) -> None:
-        self._acknowledged.set()
+        self._acks.put(None)
 
     def _stop(self) -> None:
         self._stopped.set()
-        self._acknowledged.set()
+        self._acks.put(None)
         if self._thread_started and self._source_call_lock.acquire(blocking=False):
             self._source_call_lock.release()
             self._thread.join()
