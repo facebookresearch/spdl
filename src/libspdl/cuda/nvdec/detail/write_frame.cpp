@@ -15,25 +15,29 @@
 namespace spdl::cuda::detail {
 
 namespace {
-void write_p016_frame(
+void write_yuv420_rgb(
     CUstream stream,
+    bool high_depth,
     NvDecOutputFormat format,
     const void* src,
     size_t pitch,
     void* dst,
     size_t width,
     size_t height,
-    const spdl::core::YuvToRgb& yuv_to_rgb) {
-  const auto* s = static_cast<const uint8_t*>(src);
-  auto* d = static_cast<uint8_t*>(dst);
-  const int p = static_cast<int>(pitch), w = static_cast<int>(width),
-            h = static_cast<int>(height);
-  if (format == NvDecOutputFormat::NV12) {
-    p016_to_nv12(stream, s, p, d, w, h);
-    return;
-  }
-  p016_to_planar_rgb(
-      stream, s, p, d, w, h, format == NvDecOutputFormat::BGR, yuv_to_rgb);
+    const RgbConversion& c) {
+  yuv420_to_planar_rgb(
+      stream,
+      static_cast<const uint8_t*>(src),
+      static_cast<int>(pitch),
+      high_depth,
+      static_cast<uint8_t*>(dst),
+      static_cast<int>(width),
+      static_cast<int>(height),
+      format == NvDecOutputFormat::BGR,
+      c.yuv_to_rgb,
+      c.jpeg,
+      c.h_siting,
+      c.v_siting);
 }
 
 void write_yuv444_frame(
@@ -45,7 +49,7 @@ void write_yuv444_frame(
     void* dst,
     size_t width,
     size_t height,
-    const spdl::core::YuvToRgb& yuv_to_rgb) {
+    const RgbConversion& c) {
   const auto* s = static_cast<const uint8_t*>(src);
   auto* d = static_cast<uint8_t*>(dst);
   const int p = static_cast<int>(pitch), w = static_cast<int>(width),
@@ -63,7 +67,8 @@ void write_yuv444_frame(
       w,
       h,
       format == NvDecOutputFormat::BGR,
-      yuv_to_rgb);
+      c.yuv_to_rgb,
+      c.jpeg);
 }
 } // namespace
 
@@ -76,12 +81,8 @@ void write_frame(
     void* dst,
     size_t width,
     size_t height,
-    const spdl::core::YuvToRgb& yuv_to_rgb) {
-  if (surface == cudaVideoSurfaceFormat_P016) {
-    write_p016_frame(
-        stream, format, src, pitch, dst, width, height, yuv_to_rgb);
-    return;
-  }
+    const RgbConversion& conversion) {
+  const bool p016 = surface == cudaVideoSurfaceFormat_P016;
   if (surface == cudaVideoSurfaceFormat_YUV444 ||
       surface == cudaVideoSurfaceFormat_YUV444_16Bit) {
     write_yuv444_frame(
@@ -93,51 +94,46 @@ void write_frame(
         dst,
         width,
         height,
-        yuv_to_rgb);
+        conversion);
     return;
   }
-  switch (format) {
-    case NvDecOutputFormat::NV12: {
-      CUDA_MEMCPY2D cfg{
-          .srcXInBytes = 0,
-          .srcY = 0,
-          .srcMemoryType = CU_MEMORYTYPE_DEVICE,
-          .srcHost = nullptr,
-          .srcDevice = reinterpret_cast<CUdeviceptr>(src),
-          .srcArray = nullptr,
-          .srcPitch = pitch,
-
-          .dstXInBytes = 0,
-          .dstY = 0,
-          .dstMemoryType = CU_MEMORYTYPE_DEVICE,
-          .dstHost = nullptr,
-          .dstDevice = reinterpret_cast<CUdeviceptr>(dst),
-          .dstArray = nullptr,
-          .dstPitch = width,
-
-          .WidthInBytes = width,
-          .Height = height + height / 2,
-      };
-      TRACE_EVENT("nvdec", "cuMemcpy2DAsync");
-      CHECK_CU(cuMemcpy2DAsync(&cfg, stream), "Failed to copy a frame.");
-      break;
-    }
-    case NvDecOutputFormat::RGB:
-    case NvDecOutputFormat::BGR: {
-      auto fn = format == NvDecOutputFormat::RGB ? nv12_to_planar_rgb
-                                                 : nv12_to_planar_bgr;
-      fn(stream,
-         static_cast<const uint8_t*>(src),
-         static_cast<int>(pitch),
-         static_cast<uint8_t*>(dst),
-         static_cast<int>(width),
-         static_cast<int>(width),
-         static_cast<int>(height),
-         1,
-         yuv_to_rgb);
-      break;
-    }
+  if (format != NvDecOutputFormat::NV12) {
+    write_yuv420_rgb(
+        stream, p016, format, src, pitch, dst, width, height, conversion);
+    return;
   }
+  if (p016) {
+    p016_to_nv12(
+        stream,
+        static_cast<const uint8_t*>(src),
+        static_cast<int>(pitch),
+        static_cast<uint8_t*>(dst),
+        static_cast<int>(width),
+        static_cast<int>(height));
+    return;
+  }
+  CUDA_MEMCPY2D cfg{
+      .srcXInBytes = 0,
+      .srcY = 0,
+      .srcMemoryType = CU_MEMORYTYPE_DEVICE,
+      .srcHost = nullptr,
+      .srcDevice = reinterpret_cast<CUdeviceptr>(src),
+      .srcArray = nullptr,
+      .srcPitch = pitch,
+
+      .dstXInBytes = 0,
+      .dstY = 0,
+      .dstMemoryType = CU_MEMORYTYPE_DEVICE,
+      .dstHost = nullptr,
+      .dstDevice = reinterpret_cast<CUdeviceptr>(dst),
+      .dstArray = nullptr,
+      .dstPitch = width,
+
+      .WidthInBytes = width,
+      .Height = height + height / 2,
+  };
+  TRACE_EVENT("nvdec", "cuMemcpy2DAsync");
+  CHECK_CU(cuMemcpy2DAsync(&cfg, stream), "Failed to copy a frame.");
 }
 
 } // namespace spdl::cuda::detail

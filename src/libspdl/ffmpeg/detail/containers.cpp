@@ -160,7 +160,8 @@ Codec<media> ContainerAccess::make_codec(
         .matrix = codecpar->color_space,
         .range = codecpar->color_range == AVCOL_RANGE_UNSPECIFIED && yuvj
             ? AVCOL_RANGE_JPEG
-            : codecpar->color_range};
+            : codecpar->color_range,
+        .chroma_location = codecpar->chroma_location};
   }
   return codec;
 }

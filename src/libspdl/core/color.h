@@ -40,10 +40,12 @@ YuvToRgb get_yuv_to_rgb(ColorMatrix matrix, ColorRange range);
 
 /// The color tags of a stream, as H.273 codes (FFmpeg's `AVColorSpace`
 /// and `AVColorRange` use the same values). 2 (matrix) and 0 (range) mean
-/// unspecified.
+/// unspecified. `chroma_location` is FFmpeg's `AVChromaLocation` (H.273's
+/// `chroma_sample_loc_type` + 1); 0 means unspecified.
 struct ColorTags {
   int matrix = 2;
   int range = 0;
+  int chroma_location = 0;
 };
 
 /// Resolve `Auto` from the tags: the container's when it specifies them,
@@ -55,5 +57,21 @@ std::pair<ColorMatrix, ColorRange> resolve_color(
     ColorRange range,
     const ColorTags& container,
     const ColorTags& bitstream);
+
+/// Where the chroma samples of a subsampled direction are, for the bilinear
+/// chroma upsampling.
+enum class ChromaSiting {
+  /// Midway between the luma samples `2k` and `2k + 1` (JPEG, and the rows
+  /// of MPEG-2 and H.264).
+  Center,
+  /// At the luma sample `2k` (the columns of MPEG-2 and H.264).
+  Cosited,
+};
+
+/// The siting of the columns and of the rows of a chroma location
+/// (`ColorTags::chroma_location`), as the CPU conversion takes it:
+/// unspecified is center. The bottom locations, which the CPU converts with
+/// the filter graph, take the rows of their top counterparts.
+std::pair<ChromaSiting, ChromaSiting> get_chroma_siting(int chroma_location);
 
 } // namespace spdl::core

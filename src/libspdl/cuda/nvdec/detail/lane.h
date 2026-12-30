@@ -14,6 +14,7 @@
 #include "libspdl/cuda/nvdec/detail/job.h"
 #include "libspdl/cuda/nvdec/detail/stream.h"
 #include "libspdl/cuda/nvdec/detail/wrapper.h"
+#include "libspdl/cuda/nvdec/detail/write_frame.h"
 
 #include <cuda.h>
 #include <nvcuvid.h>
@@ -95,7 +96,7 @@ class Lane {
   std::optional<std::tuple<spdl::core::Rational, spdl::core::Rational>> window_;
   bool callbacks_disabled_ = false;
   // The RGB/BGR conversion of the job, resolved at its first frame.
-  std::optional<spdl::core::YuvToRgb> yuv_to_rgb_;
+  std::optional<RgbConversion> conversion_;
 
   // Pictures that no output frame needs are not decoded (see `plan_skip`).
   bool skip_ = false;
@@ -175,7 +176,7 @@ class Lane {
       std::shared_ptr<ReadyEvent> done,
       std::exception_ptr error);
   int handle_display_picture(CUVIDPARSERDISPINFO* info);
-  const spdl::core::YuvToRgb& get_yuv_to_rgb();
+  const RgbConversion& get_conversion();
 
   template <typename F>
   int invoke(F&& callback, int failure) noexcept {

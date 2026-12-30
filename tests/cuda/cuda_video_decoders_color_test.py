@@ -13,7 +13,7 @@ import spdl.io.utils
 import torch
 from parameterized import parameterized
 
-from ..fixture import FFMPEG_CLI, get_sample, SrcInfo
+from ..fixture import bilinear_rgb, FFMPEG_CLI, get_sample, load_ref_video, SrcInfo
 
 if not spdl.io.utils.built_with_nvcodec():
     raise unittest.SkipTest("SPDL is not compiled with NVCODEC support")
@@ -69,8 +69,8 @@ CLIPS: dict[str, tuple[str, str, tuple[str, str]]] = {
     ),
 }
 
-# The largest difference from FFmpeg's conversion (rounding). 10-bit video is
-# tested in cuda_video_decoders_10bit_test.py.
+# The largest difference of `nv12_to_rgb` from FFmpeg's conversion (rounding).
+# 10-bit video is tested in cuda_video_decoders_10bit_test.py.
 _TOLERANCE = 2
 
 
@@ -93,9 +93,36 @@ def _cpu_rgb(src: SrcInfo, matrix: str, range_: str) -> torch.Tensor:
     return torch.from_numpy(np.ascontiguousarray(array.transpose(0, 3, 1, 2)))
 
 
+# The luma weights of red and blue.
+_KR_KB = {
+    "bt601": (0.299, 0.114),
+    "bt709": (0.2126, 0.0722),
+    "bt2020": (0.2627, 0.0593),
+}
+
+
+def _bilinear_rgb(src: SrcInfo, matrix: str, range_: str) -> torch.Tensor:
+    """The decoded 4:2:0 samples with the chroma interpolated bilinearly (H.264
+    without a chroma location: the columns cosited, the rows centered),
+    converted with ``matrix`` and ``range_`` in floating point: planar
+    ``[N, 3, H, W]``. The decoding is within 1 of it."""
+    codec = spdl.io.Demuxer(src.path).video_codec
+    w, h = codec.width, codec.height
+    yuv = load_ref_video(src.path, (-1, w * h * 3 // 2), filter_desc=None)
+    kr, kb = _KR_KB[matrix]
+    frames = []
+    for f in yuv:
+        y = f[: w * h].reshape(h, w)
+        uv = f[w * h :].reshape(2, h // 2, w // 2)
+        rgb = bilinear_rgb([y, uv[0], uv[1]], 1, True, False, kr, kb, range_ == "pc", 8)
+        frames.append(rgb.transpose(2, 0, 1))
+    return torch.from_numpy(np.stack(frames))
+
+
 class TestColorConversion(unittest.TestCase):
     """The RGB output follows the stream's color tags (``"auto"``), or the
-    given matrix and range, and matches FFmpeg's conversion."""
+    given matrix and range, with bilinear chroma (as the CPU decoding by
+    default). ``nv12_to_rgb`` matches FFmpeg's conversion."""
 
     def _assert_close(
         self,
@@ -116,20 +143,20 @@ class TestColorConversion(unittest.TestCase):
         every RGB output path."""
         cmd, bsf, (matrix, range_) = CLIPS[name]
         src = get_sample(cmd)
-        ref = _cpu_rgb(src, matrix, range_)
+        ref = _bilinear_rgb(src, matrix, range_)
         cfg = spdl.io.cuda_config(device_index=0)
         with spdl.io.cuda_video_decoders(cfg) as decoders:
             packets = spdl.io.demux_video(src.path, bsf=bsf)
-            self._assert_close(decoders.decode(packets, pix_fmt="rgb"), ref)
+            self._assert_close(decoders.decode(packets, pix_fmt="rgb"), ref, 1)
             packets = spdl.io.demux_video(src.path, bsf=bsf)
             codec = spdl.io.Demuxer(src.path).video_codec
             chunks = list(decoders._streaming_decode(codec, [packets], pix_fmt="rgb"))
             stream = torch.cat([spdl.io.to_torch(c) for c in chunks])
-            self._assert_close(stream, ref)
+            self._assert_close(stream, ref, 1)
         buffer = spdl.io.decode_packets_nvdec(
             spdl.io.demux_video(src.path), device_config=cfg
         )
-        self._assert_close(buffer, ref)
+        self._assert_close(buffer, ref, 1)
 
     @parameterized.expand(
         [
@@ -144,7 +171,7 @@ class TestColorConversion(unittest.TestCase):
         """An explicit matrix or range overrides the stream's tags."""
         cmd, bsf, _ = CLIPS[name]
         src = get_sample(cmd)
-        ref = _cpu_rgb(src, ref_matrix, ref_range)
+        ref = _bilinear_rgb(src, ref_matrix, ref_range)
         cfg = spdl.io.cuda_config(device_index=0)
         with spdl.io.cuda_video_decoders(cfg) as decoders:
             buffer = decoders.decode(
@@ -153,7 +180,7 @@ class TestColorConversion(unittest.TestCase):
                 color_matrix=matrix,  # pyrefly: ignore[bad-argument-type]
                 color_range=range_,  # pyrefly: ignore[bad-argument-type]
             )
-        self._assert_close(buffer, ref)
+        self._assert_close(buffer, ref, 1)
 
     def test_nv12_to_rgb(self) -> None:
         """``nv12_to_rgb`` converts with the given matrix and range (BT.709
