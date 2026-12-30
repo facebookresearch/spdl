@@ -16,7 +16,7 @@ message(STATUS "########################################")
 
 # NOTE
 # When updating nanobind, also update the version in stubgen CI job
-# .github/workflows/_build_linux[_cuda].yml
+# .github/workflows/_build_linux.yml
 FetchContent_Declare(
   nanobind
   URL https://github.com/wjakob/nanobind/archive/refs/tags/v2.13.0.zip

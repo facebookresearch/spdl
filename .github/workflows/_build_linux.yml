@@ -6,6 +6,16 @@ name: " - Wheel (Linux)"
 on:
   workflow_call:
     inputs:
+      machine:
+        type: string
+        default: "8-core-ubuntu-22.04"
+      machine_gpu:
+        type: string
+        default: "4-core-ubuntu-gpu-t4"
+        description: 'The GPU runner. If empty, the jobs that need a GPU do not run.'
+      arch:
+        type: string
+        default: x86_64
       python-version:
         required: true
         type: string
@@ -13,12 +23,17 @@ on:
         description: 'Whether FT Python or not. Valid value is "ft" or not.'
         default: ''
         type: string
-      arch:
+      cuda-version:
         required: true
         type: string
-      machine:
-        required: true
+      use-nvdec:
+        default: "nvdec"
         type: string
+        description: 'Whether build NVDEC extension. Valid value is "nvdec" or not.'
+      use-rocm:
+        default: "rocm"
+        type: string
+        description: 'Whether build the ROCm extension (AMD GPU video decoding). Valid value is "rocm" or not.'
       ffmpeg-versions:
         description: 'List of FFmpeg version used for unit test in JSON string.'
         required: true
@@ -32,12 +47,26 @@ on:
         type: string
 
 env:
-  ARTIFACT: wheel-linux-py${{ inputs.python-version }}${{ inputs.free-threaded }}-${{ inputs.arch }}
+  ARTIFACT: wheel-linux-py${{ inputs.python-version }}${{ inputs.free-threaded }}-cuda${{ inputs.cuda-version }}-${{ inputs.arch }}
   STUB: stub-files-${{ inputs.arch }}-${{ inputs.python-version }}${{ inputs.free-threaded }}
+  SPDL_USE_TRACING: 1
+  SPDL_USE_CUDA: 1
+  SPDL_USE_NVCODEC: "${{ inputs.use-nvdec == 'nvdec' }}"
+  # GPU JPEG decoding with nvJPEG (`libspdl_nvjpeg`). nvJPEG is linked
+  # statically, so the wheels do not need an nvJPEG package.
+  SPDL_USE_NVJPEG: 1
+  SPDL_LINK_STATIC_NVJPEG: 1
+  # The AMD GPU decoder, built against the ROCm SDK of TheRock's Python
+  # packages. A build is for one ROCm major version (that of PyTorch's ROCm
+  # wheels).
+  SPDL_USE_ROCM: "${{ inputs.use-rocm == 'rocm' }}"
+  ROCM_INDEX_URL: "https://stable.repo.amd.com/rocm/whl-next/"
+  ROCM_VERSION: "10.2.0"
+  SPDL_ROCM_ARCHS: "gfx90a;gfx942;gfx950"
 
 jobs:
   build:
-    runs-on: ${{ inputs.machine }}
+    runs-on: "${{ inputs.machine }}"
     container: "quay.io/pypa/manylinux_2_28_${{ inputs.arch }}"
     steps:
       - uses: actions/checkout@v5
@@ -50,8 +79,6 @@ jobs:
           key: "cmake-build-dependencies-${{ hashFiles('src/third_party/**/CMakeLists.txt') }}"
 
       - name: Build
-        env:
-          SPDL_USE_TRACING: 1
         run: |
           set -ex
 
@@ -59,11 +86,43 @@ jobs:
           setup_build_python "${{ inputs.python-version }}" "${{ inputs.free-threaded }}"
           retry_with_backoff dnf --refresh install -qy cmake ninja-build
 
+          # Install CUDA
+          # `libnvjpeg` has `libnvjpeg_static.a`. It needs `libculibos.a`, which
+          # is in `cuda_culibos` from CUDA 13 (in `cuda_cudart` before).
+          cuda_dir="/opt/cuda"
+          cu_major="${{ inputs.cuda-version }}"
+          cu_major="${cu_major%%.*}"  # 13.0.3 -> 13
+          components=(--extra-component libnvjpeg)
+          if (( cu_major >= 13 )); then
+            components+=(--extra-component cuda_culibos)
+          fi
+          configure_cuda_toolkit "${cuda_dir}" "${{ inputs.cuda-version }}" "${components[@]}"
+          export PATH="${PATH}:${cuda_dir}/bin"
+          export CUDA_PATH="${cuda_dir}"
+          # Sanity check
+          set -e
+          nvcc --version
+
+          # Install the ROCm SDK (HIP and rocDecode's headers). Its venv only
+          # holds the SDK, whose wheels do not depend on the Python version; the
+          # package is built with the Python set up above.
+          if [ "${{ inputs.use-rocm }}" = "rocm" ]; then
+            rocm_venv="/opt/rocm-sdk"
+            /opt/python/cp312-cp312/bin/python -m venv "${rocm_venv}"
+            retry_with_backoff "${rocm_venv}/bin/python" -m pip install -q \
+                --index-url "${ROCM_INDEX_URL}" "rocm[devel]==${ROCM_VERSION}"
+            "${rocm_venv}/bin/rocm-sdk" init
+            ROCM_PATH="$("${rocm_venv}/bin/rocm-sdk" path --root)"
+            export ROCM_PATH
+            export CMAKE_PREFIX_PATH="${ROCM_PATH}${CMAKE_PREFIX_PATH:+:${CMAKE_PREFIX_PATH}}"
+            # The HIP compiler of the SDK, for the color conversion kernels.
+            export HIPCXX="${ROCM_PATH}/lib/llvm/bin/clang++"
+            "${HIPCXX}" --version
+          fi
+
           # Build package
           uv build --no-python-downloads --all-packages --wheel
-          # glibc 2.27, as the Linux x86_64 wheels (libwebp's encoder needs
-          # `expf` and `logf` of glibc 2.27).
-          ./packaging/repair_wheels.sh manylinux_2_27_${{ inputs.arch }} ./dist ~/package
+          ./packaging/repair_wheels.sh "manylinux_2_27_${{ inputs.arch }}" ./dist ~/package
 
       - uses: actions/upload-artifact@v6
         name: Upload build artifact
@@ -86,7 +145,7 @@ jobs:
           key: "cmake-build-dependencies-${{ hashFiles('src/third_party/**/CMakeLists.txt') }}"
 
   check-package-dependency:
-    if: "${{ inputs.run-test == 'true' }}"
+    if: ${{ inputs.run-test == 'true' }}
     needs: ["build"]
     runs-on: ${{ inputs.machine }}
     steps:
@@ -112,19 +171,100 @@ jobs:
           python -m venv /opt/venv && . /opt/venv/bin/activate
           # Install NumPy (the only dep) of SPDL manually, so that
           # if a dependency is introduced accidentally, check_deps will catch
-          python -m pip install numpy
-          install_wheel_artifacts "${HOME}/package" python -m pip install --no-dependencies
+          pip install numpy
+          install_wheel_artifacts "${HOME}/package" pip install --no-dependencies
           python .github/scripts/check_deps.py
 
-  unit-test:
-    if: "${{ inputs.run-test == 'true' }}"
+  test-gpu:
+    if: ${{ inputs.run-test == 'true' && inputs.machine_gpu != '' }}
     needs: ["build"]
-    name: "test (py ${{ inputs.python-version }}, ffmpeg ${{ matrix.ffmpeg-version }})"
+    name: "test-gpu (py ${{ inputs.python-version }}, ffmpeg ${{ matrix.ffmpeg-version }})"
     strategy:
       fail-fast: false
       matrix:
         ffmpeg-version: ${{ fromJSON( inputs.ffmpeg-versions ) }}
-    runs-on: ${{ inputs.machine }}
+    runs-on: "${{ inputs.machine_gpu }}"
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: "${{ env.ARTIFACT }}"
+          path: ~/package
+
+      - uses: conda-incubator/setup-miniconda@be893c923ea9cf1cf7cd510fbdde27c7e18cbdcb # v4.0
+        with:
+          python-version: ${{ inputs.python-version }}
+          channels: conda-forge
+          conda-remove-defaults: "true"
+          auto-activate: true
+          activate-environment: "test_env"
+
+      - name: Setup
+        run: |
+          source .github/scripts/helper.sh
+          set -ex
+
+          prepare_conda_test_python "${{ inputs.free-threaded }}" -q -c conda-forge -n test_env
+
+          # Install FFmpeg
+          # Finish Conda transactions before pip installs or SPDL imports: a later
+          # solve can change the Python patch release (FFmpeg 7.1 needs ICU 75, which
+          # excludes the libsqlite that Python 3.15.1+ requires).
+          # Note: Somehow FFmepg 5.1 does not install libiconv so specifying it here
+          conda install -q "ffmpeg==${{ matrix.ffmpeg-version }}" libiconv
+
+          # Install SPDL
+          install_wheel_artifacts "${HOME}/package" conda run -n test_env python -m pip install
+          spdl --help
+
+          # Install PyTorch and others
+          conda run -n test_env python -m pip install pytest pytest-xdist pytest-timeout pytest-rerunfailures==16.7 parameterized
+
+          cu_ver="${{ inputs.cuda-version }}"
+          cu_ver="${cu_ver//[.]/}"  # Remove dots  12.4.1 -> 1241
+          cu_ver="${cu_ver:0:3}"  # Retain three chars 1241 -> 124
+          conda run -n test_env python -m pip install numpy torch --index-url "https://download.pytorch.org/whl/cu${cu_ver}"
+
+          # nvJPEG is linked statically in the wheel, so no nvJPEG package is
+          # installed. `check_gpu.py` checks that nvJPEG decoding works without it.
+
+          # Sort out library paths
+          # 1. For some reason, the FFmpeg dynamic libraries are not found.
+          # 2. CUDA runtime PyPI package is installed as part of PyTorch installation.
+          # However, it is installed in site-packages dir, which is not in PATH by default.
+          #    (PyTorch has a special way to load it, but we don't do that)
+          cudart_dir="$(python .github/scripts/get_cudart_dir.py)"
+          echo "LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:${CONDA_PREFIX}/lib:${cudart_dir}" >> $GITHUB_ENV
+
+      - name: Unit test
+        # Backstop so a hung test fails the job in minutes instead of stalling
+        # until the global Actions limit. The per-test --timeout below fires first.
+        timeout-minutes: 40
+        run: |
+          source .github/scripts/helper.sh
+          set -ex
+
+          nvidia-smi
+
+          python .github/scripts/check_gpu.py "${{inputs.use-nvdec}}" "${{inputs.use-rocm}}" nvjpeg nvjpeg-static
+          run_python_tests 0 tests/cuda/
+          run_python_tests "${{ inputs.test-concurrency }}" tests/io/
+
+  test-cpu:
+    if: "${{ inputs.run-test == 'true' }}"
+    needs: ["build"]
+    name: "test-cpu (py ${{ inputs.python-version }}, ffmpeg ${{ matrix.ffmpeg-version }})"
+    strategy:
+      fail-fast: false
+      matrix:
+        ffmpeg-version: ${{ fromJSON( inputs.ffmpeg-versions ) }}
+    runs-on:  ${{ inputs.machine }}
     defaults:
       run:
         shell: bash -el {0}
@@ -154,14 +294,17 @@ jobs:
           prepare_conda_test_python "${{ inputs.free-threaded }}" -q -c conda-forge -n test_env
 
           # Install Conda dependencies and FFmpeg in one transaction, before pip
-          # installs or SPDL imports, so the Python patch release cannot change later.
+          # installs or SPDL imports: a later solve can change the Python patch
+          # release (FFmpeg 7.1 needs ICU 75, which excludes the libsqlite that
+          # Python 3.15.1+ requires).
           # Note: Somehow FFmepg 5.1 does not install libiconv so specifying it here
-          # Note: Matplotlib comes from PyPI, matching the other test jobs. The Python 3.15
-          # matplotlib-base build needs ICU >= 78.3, which older FFmpeg builds cannot share.
+          # Note: Somehow NumPy got downgraded to 1.24 when using FFmpeg 7.1, so adding constraint here.
+          # Note: Matplotlib comes from PyPI. The Python 3.15 matplotlib-base build needs
+          # ICU >= 78.3 (libraqm -> libharfbuzz); FFmpeg 4.4.2-7.1 need libxml2 < 2.14 (ICU <= 75).
           # numba is optional: conda-forge has no free-threaded numba for some Python
           # versions, and no test needs it. Try with numba first, so that it is in the
           # same transaction where it is available.
-          packages=(pytest pytest-xdist pytest-timeout parameterized "ffmpeg==${{ matrix.ffmpeg-version }}" libiconv)
+          packages=(pytest pytest-xdist pytest-timeout parameterized "ffmpeg==${{ matrix.ffmpeg-version }}" libiconv 'numpy>=2')
           conda install -q numba "${packages[@]}" || conda install -q "${packages[@]}"
 
           # Install SPDL
@@ -183,16 +326,16 @@ jobs:
           source .github/scripts/helper.sh
           set -ex
 
-          python -c 'import spdl.io.utils;assert not spdl.io.utils.built_with_cuda()'
           run_python_tests "${{ inputs.test-concurrency }}" \
-              tests/io/ \
-              tests/dataloader/ \
-              tests/pipeline/ \
-              tests/autoresearch/
+              tests/io \
+              tests/dataloader \
+              tests/pipeline \
+              tests/autoresearch
 
   stub-check:
+    if: ${{ inputs.machine_gpu != '' }}
     needs: ["build"]
-    runs-on: ${{ inputs.machine }}
+    runs-on: "${{ inputs.machine_gpu }}"
     defaults:
       run:
         shell: bash -el {0}
@@ -228,15 +371,33 @@ jobs:
           # Install deps
           conda run -n test_env python -m pip install numpy nanobind==2.13.0 typing_extensions
 
+          # Install CUDA
+          cuda_dir="/opt/cuda"  # not a good practice outside of one-off testing. don't copy this
+          # nvJPEG, so that the nvJPEG extension imports and its stub is
+          # generated.
+          configure_cuda_toolkit "${cuda_dir}" "${{ inputs.cuda-version }}" \
+              --extra-component libnvjpeg
+          cudart_dir="${cuda_dir}/lib"
+
+          # Install the HIP runtime (TheRock's rocm-sdk-core), which _spdl_rocm
+          # links, so that its stub can be generated.
+          hip_dir=""
+          if [ "${{ inputs.use-rocm }}" = "rocm" ]; then
+            conda run -n test_env python -m pip install -q \
+                --index-url "${ROCM_INDEX_URL}" "rocm==${ROCM_VERSION}"
+            hip_dir="$(conda run -n test_env python -c 'import importlib.util, os; print(os.path.join(next(iter(importlib.util.find_spec("_rocm_sdk_core").submodule_search_locations)), "lib"))')"
+          fi
+
           # Install FFmpeg
           conda install -q ffmpeg==8
           # For some reason, the dynamic libraries are not found.
-          echo "LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:${CONDA_PREFIX}/lib" >> $GITHUB_ENV
+          echo "LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:${CONDA_PREFIX}/lib:${cudart_dir}:${hip_dir}" >> $GITHUB_ENV
 
       - name: Generate stubs
         run: |
           set -ex
-          python src/spdl/io/lib/stubgen.py --output-dir src/spdl/io/lib
+
+          conda run -n test_env python src/spdl/io/lib/stubgen.py --output-dir src/spdl/io/lib
           git diff --exit-code
 
       - uses: actions/upload-artifact@v6

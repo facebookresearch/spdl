@@ -14,12 +14,15 @@ based on the specified CUDA version and platform.
 """
 
 import argparse
+import http.client
 import json
 import logging
 import platform
 import shutil
 import sys
 import tarfile
+import tempfile
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -33,6 +36,8 @@ DEFAULT_BASE_URL: Final[str] = (
     "https://developer.download.nvidia.com/compute/cuda/redist"
 )
 DEFAULT_CUDA_VERSION: Final[str] = "13.0.3"
+# Attempts per download. The waits between them are 2, 4, 8 and 16 seconds.
+DOWNLOAD_ATTEMPTS: Final[int] = 5
 # The components to build CUDA code, by CUDA major version.
 # CUDA 12 has the crt headers and NVVM in `cuda_nvcc`.
 DEFAULT_COMPONENTS: Final[dict[int, list[str]]] = {
@@ -74,17 +79,10 @@ def detect_platform() -> str:
 def fetch_redistrib_metadata(base_url: str, cuda_version: str) -> dict[str, Any]:
     """Fetch the redistrib metadata JSON for the specified CUDA version."""
     metadata_url = f"{base_url}/redistrib_{cuda_version}.json"
-    logger.info("Fetching metadata from %s", metadata_url)
-
-    try:
-        with urllib.request.urlopen(metadata_url, timeout=300) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(
-            f"Failed to fetch metadata from {metadata_url}: HTTP {e.code} {e.reason}"
-        ) from e
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"Failed to connect to {metadata_url}: {e.reason}") from e
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "redistrib.json"
+        download_file(metadata_url, path)
+        return json.loads(path.read_text(encoding="utf-8"))
 
 
 def get_component_path(
@@ -111,29 +109,64 @@ def get_component_path(
     return component[platform_name]["relative_path"]
 
 
-def download_file(url: str, destination: Path) -> None:
-    """Download a file from a URL to a local path."""
-    logger.info("Downloading %s...", url)
+def _download_once(url: str, destination: Path) -> None:
+    with urllib.request.urlopen(url, timeout=300) as response:
+        with open(destination, "wb") as f:
+            while True:
+                chunk = response.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk)
+        # `read` returns no error when the server closes the connection early.
+        expected = response.headers.get("Content-Length")
+        if expected is not None and destination.stat().st_size != int(expected):
+            raise http.client.IncompleteRead(b"", int(expected))
 
-    try:
-        with urllib.request.urlopen(url, timeout=300) as response:
-            with open(destination, "wb") as f:
-                while True:
-                    chunk = response.read(8192)
-                    if not chunk:
-                        break
-                    f.write(chunk)
-    except urllib.error.HTTPError as e:
-        raise RuntimeError(
-            f"Failed to download from {url}: HTTP {e.code} {e.reason}"
-        ) from e
-    except urllib.error.URLError as e:
-        raise RuntimeError(f"Failed to connect to {url}: {e.reason}") from e
+
+def download_file(url: str, destination: Path) -> None:
+    """Download a file from a URL to a local path.
+
+    Retry transient network errors (connection reset, timeout, incomplete
+    read, HTTP 5xx) with exponential backoff. Fail immediately on other HTTP
+    errors (for example 404). The data goes to a temporary file, which is
+    renamed to the destination only when the download is complete.
+    """
+    part = destination.with_name(destination.name + ".part")
+    for attempt in range(1, DOWNLOAD_ATTEMPTS + 1):
+        logger.info("Downloading (attempt %d/%d): %s", attempt, DOWNLOAD_ATTEMPTS, url)
+        try:
+            _download_once(url, part)
+            part.replace(destination)
+            return
+        except urllib.error.HTTPError as e:
+            part.unlink(missing_ok=True)
+            if e.code < 500:
+                raise RuntimeError(
+                    f"Failed to download (HTTP {e.code} {e.reason}): {url}"
+                ) from e
+            error: Exception = e
+        except (OSError, http.client.HTTPException) as e:
+            # OSError includes URLError, ConnectionResetError and timeouts.
+            part.unlink(missing_ok=True)
+            error = e
+        if attempt == DOWNLOAD_ATTEMPTS:
+            raise RuntimeError(
+                f"Failed to download after {attempt} attempts ({error!r}): {url}"
+            ) from error
+        delay = 2**attempt
+        logger.warning(
+            "Download failed (%r). Retrying in %d seconds (attempt %d of %d).",
+            error,
+            delay,
+            attempt + 1,
+            DOWNLOAD_ATTEMPTS,
+        )
+        time.sleep(delay)
 
 
 def extract_archive(archive_path: Path, extract_to: Path) -> None:
     """Extract an archive (zip or tar.xz) to a directory."""
-    logger.info("Extracting %s to %s...", archive_path, extract_to)
+    logger.info("Extracting %s to %s", archive_path, extract_to)
     kwargs = {}
 
     if archive_path.suffix == ".zip":
@@ -148,7 +181,7 @@ def extract_archive(archive_path: Path, extract_to: Path) -> None:
 
 def copy_directory_contents(src: Path, dst: Path) -> None:
     """Copy all contents from src directory to dst directory."""
-    logger.info("Copying contents from %s to %s...", src, dst)
+    logger.info("Copying contents from %s to %s", src, dst)
     for item in src.iterdir():
         dst_item = dst / item.name
         if item.is_dir():
