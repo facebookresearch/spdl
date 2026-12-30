@@ -30,6 +30,7 @@ __all__ = [
     "SrcInfo",
     "load_ref_video",
     "load_ref_image",
+    "jpeg_bilinear_rgb",
     "FFMPEG_CLI",
 ]
 
@@ -73,6 +74,55 @@ def bt601_nearest_chroma_rgb(
     yuv = np.stack([y, spread(planes[1]), spread(planes[2])], axis=-1)
     rgb = np.floor(yuv @ matrix.T + 0.5)
     return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def jpeg_bilinear_rgb(
+    planes: list[NDArray[np.uint8]],
+    log2_chroma_h: int,
+) -> NDArray[np.uint8]:
+    """The RGB24 of the reference JPEG decoder from 8-bit Y, U and V planes
+    (4:2:0 with ``log2_chroma_h=1``, 4:2:2 with ``0``), written from its
+    definition. The chroma is upsampled with its triangle filter and its
+    rounding: in a row, the samples ``2k`` and ``2k + 1`` are
+    ``(3 * c[k] + c[k - 1] + 1) >> 2`` and ``(3 * c[k] + c[k + 1] + 2) >> 2``;
+    with 4:2:0, the rows are first summed as ``3 * near + far``, and the columns
+    give ``(... + 8) >> 4`` and ``(... + 7) >> 4``. The samples beyond the edges
+    repeat the edge samples, and chroma planes at most 2 samples wide are
+    replicated. Then the samples are converted with its fixed-point BT.601
+    tables (16 fractional bits). SPDL's default conversion of JPEG images gives
+    exactly this."""
+    y = planes[0].astype(np.int64)
+    h, w = y.shape
+
+    def upsample(c: NDArray[np.uint8]) -> NDArray[np.int64]:
+        c = c.astype(np.int64)
+        if c.shape[1] <= 2:
+            return c.repeat(1 << log2_chroma_h, axis=0).repeat(2, axis=1)[:h, :w]
+        rows, shift, bias = c, 2, (1, 2)
+        if log2_chroma_h:
+            above = np.vstack([c[:1], c[:-1]])
+            below = np.vstack([c[1:], c[-1:]])
+            rows = np.empty((2 * c.shape[0], c.shape[1]), dtype=np.int64)
+            rows[0::2] = 3 * c + above
+            rows[1::2] = 3 * c + below
+            shift, bias = 4, (8, 7)
+        left = np.hstack([rows[:, :1], rows[:, :-1]])
+        right = np.hstack([rows[:, 1:], rows[:, -1:]])
+        out = np.empty((rows.shape[0], 2 * rows.shape[1]), dtype=np.int64)
+        out[:, 0::2] = (3 * rows + left + bias[0]) >> shift
+        out[:, 1::2] = (3 * rows + right + bias[1]) >> shift
+        return out[:h, :w]
+
+    def fix(v: float) -> int:
+        return int(v * (1 << 16) + 0.5)
+
+    cb = upsample(planes[1]) - 128
+    cr = upsample(planes[2]) - 128
+    half = 1 << 15
+    r = y + ((fix(1.40200) * cr + half) >> 16)
+    g = y + ((-fix(0.34414) * cb - fix(0.71414) * cr + half) >> 16)
+    b = y + ((fix(1.77200) * cb + half) >> 16)
+    return np.clip(np.stack([r, g, b], axis=-1), 0, 255).astype(np.uint8)
 
 
 def assert_rgb_close(hyp: NDArray, ref: NDArray, atol: int = RGB_ATOL_8BIT) -> None:

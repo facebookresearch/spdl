@@ -390,6 +390,14 @@ def load_image(
        (``metadata`` is ``None``). To decode with FFmpeg, set the environment
        variable ``SPDL_USE_LIBWEBP=0`` before the first WebP image is loaded.
 
+    .. versionchanged:: 0.11.0
+       The RGB24 output of 8-bit JPEG images (4:2:0 and 4:2:2) interpolates
+       the chroma (``chroma_upsampling="bilinear"`` of
+       :py:func:`~spdl.io.decode_config`), as the reference JPEG decoder does
+       by default. The values are different from version 0.10.0, most near
+       color edges. To get the values of version 0.10.0, give
+       ``decode_config=spdl.io.decode_config(chroma_upsampling="nearest")``.
+
     Args:
         src, demux_config: See :py:func:`~spdl.io.demux_video`.
         decode_config, filter_desc: See :py:func:`~spdl.io.decode_packets`.
@@ -585,6 +593,14 @@ def load_image_batch(
        with an odd width or height (4:2:0), or an odd width (4:2:2), also
        use the kernel. The kernel uses the nearest chroma sample, so near
        sharp color edges, the values of these images can differ more.
+
+    .. versionchanged:: 0.11.0
+       The RGB24 output of 8-bit JPEG images (4:2:0 and 4:2:2) interpolates
+       the chroma (``chroma_upsampling="bilinear"`` of
+       :py:func:`~spdl.io.decode_config`), as the reference JPEG decoder does
+       by default. The values are different from version 0.10.0, most near
+       color edges. To get the values of version 0.10.0, give
+       ``decode_config=spdl.io.decode_config(chroma_upsampling="nearest")``.
 
     Args:
         srcs: List of source identifiers.

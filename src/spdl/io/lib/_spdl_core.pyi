@@ -81,7 +81,7 @@ class DecodeConfig:
     See the factory function :py:func:`~spdl.io.decode_config`.
     """
 
-    def __init__(self, decoder: str | None = None, decoder_options: Mapping[str, str] | None = None) -> None: ...
+    def __init__(self, decoder: str | None = None, decoder_options: Mapping[str, str] | None = None, chroma_upsampling: str = 'bilinear') -> None: ...
 
 class AudioEncodeConfig:
     """

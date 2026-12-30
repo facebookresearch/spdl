@@ -39,6 +39,8 @@ class DecoderImpl {
   // use (see `convert_to_rgb24`).
   bool lazy_filter_graph_;
   std::optional<FilterGraphImpl> filter_graph_;
+  // The chroma upsampling of the direct conversions to RGB24.
+  ChromaUpsamplingMode chroma_;
 
   // Used only for video streaming decoding.
   size_t buffer_size_ = 0;

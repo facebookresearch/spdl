@@ -82,14 +82,16 @@ bool is_rgb24_conversion(const std::string& filter_desc) {
 
 namespace {
 // The properties of a frame that its conversion depends on: the pixel
-// format, the color tags, and whether the width and the height are odd.
-using Kind = std::tuple<int, int, int, int>;
+// format, the color tags, the chroma location, and whether the width and the
+// height are odd.
+using Kind = std::tuple<int, int, int, int, int>;
 
 Kind get_kind(const AVFrame* f) {
   return {
       f->format,
       f->colorspace,
       f->color_range,
+      f->chroma_location,
       (f->width & 1) | ((f->height & 1) << 1)};
 }
 
@@ -99,6 +101,8 @@ struct Kernel {
   int bits;
   bool full_range;
   ChromaUpsampling chroma;
+  ChromaSiting h_siting;
+  ChromaSiting v_siting;
   YuvToRgbCoefficients coefficients;
 };
 
@@ -144,7 +148,8 @@ std::optional<Layout> get_layout(int format, bool ten_bit) {
 // Whether a dimension that the chroma subsampling halves is odd. With such
 // 10-bit frames, the filter graph's `swscale` scales the chroma to the luma
 // size, which the bicubic chroma rows of the kernel do not do. (8-bit frames
-// of any size take the nearest chroma sample.)
+// of any size take the nearest chroma sample, and bilinear chroma takes any
+// size.)
 bool has_odd_chroma_size(YuvSubsampling subsampling, const AVFrame* frame) {
   switch (subsampling) {
     case YuvSubsampling::S420:
@@ -175,30 +180,67 @@ std::optional<ColorMatrix> get_matrix(AVColorSpace colorspace) {
   }
 }
 
-// The kernel of a frame, if it can be converted directly. The filter graph's
-// `swscale` interpolates the chroma rows of 10-bit 4:2:0 frames, so the kernel
-// does too. (With 8-bit frames, it replicates them.)
-std::optional<Kernel> make_kernel(const AVFrame* frame, bool ten_bit) {
+// The siting of the columns and of the rows of a chroma location, as the
+// filter graph's `scale` filter takes it (unspecified: center). The bottom
+// locations are not supported.
+std::optional<std::pair<ChromaSiting, ChromaSiting>> get_siting(
+    AVChromaLocation location) {
+  constexpr auto center = ChromaSiting::Center;
+  constexpr auto cosited = ChromaSiting::Cosited;
+  switch (location) {
+    case AVCHROMA_LOC_UNSPECIFIED:
+    case AVCHROMA_LOC_CENTER:
+      return std::pair{center, center};
+    case AVCHROMA_LOC_LEFT:
+      return std::pair{cosited, center};
+    case AVCHROMA_LOC_TOPLEFT:
+      return std::pair{cosited, cosited};
+    case AVCHROMA_LOC_TOP:
+      return std::pair{center, cosited};
+    default:
+      return std::nullopt;
+  }
+}
+
+// The kernel of a frame, if it can be converted directly. With
+// `ChromaUpsamplingMode::Nearest`, the filter graph's `swscale` interpolates
+// the chroma rows of 10-bit 4:2:0 frames, so the kernel does too (with 8-bit
+// frames, it replicates them).
+std::optional<Kernel>
+make_kernel(const AVFrame* frame, bool ten_bit, ChromaUpsamplingMode mode) {
   const auto layout = get_layout(frame->format, ten_bit);
   const auto matrix = get_matrix(static_cast<AVColorSpace>(frame->colorspace));
   if (!layout || !matrix) {
     return std::nullopt;
   }
   const auto [subsampling, bits, j_format] = *layout;
-  if (bits > 8 && has_odd_chroma_size(subsampling, frame)) {
+  const bool bilinear = mode == ChromaUpsamplingMode::Bilinear;
+  const auto siting =
+      get_siting(static_cast<AVChromaLocation>(frame->chroma_location));
+  if (bilinear && !siting) {
+    return std::nullopt;
+  }
+  if (!bilinear && bits > 8 && has_odd_chroma_size(subsampling, frame)) {
     return std::nullopt;
   }
   const bool full = j_format || frame->color_range == AVCOL_RANGE_JPEG;
+  const bool jpeg =
+      bilinear && bits == 8 && full && *matrix == ColorMatrix::BT601;
   return Kernel{
       .subsampling = subsampling,
       .bits = bits,
       .full_range = full,
-      .chroma =
-          bits > 8 ? ChromaUpsampling::Bicubic : ChromaUpsampling::Replicate,
-      .coefficients = make_yuv_to_rgb_coefficients(
-          get_yuv_to_rgb(
-              *matrix, full ? ColorRange::Full : ColorRange::Limited),
-          bits)};
+      .chroma = bilinear ? ChromaUpsampling::Bilinear
+          : bits > 8     ? ChromaUpsampling::Bicubic
+                         : ChromaUpsampling::Replicate,
+      .h_siting = siting ? siting->first : ChromaSiting::Center,
+      .v_siting = siting ? siting->second : ChromaSiting::Center,
+      .coefficients = jpeg
+          ? make_jpeg_yuv_to_rgb_coefficients()
+          : make_yuv_to_rgb_coefficients(
+                get_yuv_to_rgb(
+                    *matrix, full ? ColorRange::Full : ColorRange::Limited),
+                bits)};
 }
 
 YuvPlanes get_planes(const Kernel* k, const AVFrame* in) {
@@ -209,7 +251,9 @@ YuvPlanes get_planes(const Kernel* k, const AVFrame* in) {
       .height = in->height,
       .subsampling = k->subsampling,
       .bits = k->bits,
-      .chroma = k->chroma};
+      .chroma = k->chroma,
+      .h_siting = k->h_siting,
+      .v_siting = k->v_siting};
 }
 
 void convert(
@@ -320,12 +364,16 @@ RowConverter get_row_converter(const AVFrame* frame) {
 }
 } // namespace
 
-bool can_convert_to_rgb24(const AVFrame* frame) {
+bool can_convert_to_rgb24(const AVFrame* frame, ChromaUpsamplingMode chroma) {
   return get_row_converter(frame) ||
-      make_kernel(frame, is_10bit_conversion_enabled()).has_value();
+      make_kernel(frame, is_10bit_conversion_enabled(), chroma).has_value();
 }
 
-void convert_to_rgb24(const AVFrame* frame, uint8_t* dst, ptrdiff_t linesize) {
+void convert_to_rgb24(
+    const AVFrame* frame,
+    uint8_t* dst,
+    ptrdiff_t linesize,
+    ChromaUpsamplingMode chroma) {
   if (const auto convert_row = get_row_converter(frame)) {
     for (int y = 0; y < frame->height; ++y) {
       convert_row(
@@ -336,7 +384,7 @@ void convert_to_rgb24(const AVFrame* frame, uint8_t* dst, ptrdiff_t linesize) {
     }
     return;
   }
-  const auto kernel = make_kernel(frame, is_10bit_conversion_enabled());
+  const auto kernel = make_kernel(frame, is_10bit_conversion_enabled(), chroma);
   if (!kernel) {
     SPDL_FAIL_INTERNAL("The frame cannot be converted to RGB24 directly.");
   }
@@ -350,8 +398,8 @@ void convert_to_rgb24(const AVFrame* frame, uint8_t* dst, ptrdiff_t linesize) {
       frame->height);
 }
 
-AVFramePtr convert_to_rgb24(const AVFrame* frame) {
-  if (!can_convert_to_rgb24(frame)) {
+AVFramePtr convert_to_rgb24(const AVFrame* frame, ChromaUpsamplingMode chroma) {
+  if (!can_convert_to_rgb24(frame, chroma)) {
     return nullptr;
   }
   AVFramePtr out{CHECK_AVALLOCATE(av_frame_alloc())};
@@ -365,7 +413,7 @@ AVFramePtr convert_to_rgb24(const AVFrame* frame) {
       "Failed to copy the frame properties.")
   out->colorspace = AVCOL_SPC_RGB;
   out->color_range = AVCOL_RANGE_JPEG;
-  convert_to_rgb24(frame, out->data[0], out->linesize[0]);
+  convert_to_rgb24(frame, out->data[0], out->linesize[0], chroma);
   return out;
 }
 
@@ -512,6 +560,7 @@ struct DirectConverter::Impl {
   FilterGraphImpl graph;
   bool never_direct;
   bool ten_bit;
+  ChromaUpsamplingMode chroma;
   // The kinds of frames converted directly, and those that take the filter
   // graph.
   std::map<Kind, Kernel> direct;
@@ -550,7 +599,8 @@ struct DirectConverter::Impl {
     if (filtered.contains(kind)) {
       return nullptr;
     }
-    auto kernel = never_direct ? std::nullopt : make_kernel(frame, ten_bit);
+    auto kernel =
+        never_direct ? std::nullopt : make_kernel(frame, ten_bit, chroma);
     if (!kernel) {
       filtered.insert(kind);
       return nullptr;
@@ -566,6 +616,7 @@ DirectConverter::~DirectConverter() = default;
 
 std::unique_ptr<DirectConverter> DirectConverter::create(
     const std::string& filter_desc,
+    ChromaUpsamplingMode chroma,
     bool async,
     bool never_direct,
     std::optional<bool> ten_bit,
@@ -579,6 +630,7 @@ std::unique_ptr<DirectConverter> DirectConverter::create(
           .graph = FilterGraphImpl{filter_desc},
           .never_direct = never_direct,
           .ten_bit = ten_bit.value_or(is_10bit_conversion_enabled()),
+          .chroma = chroma,
           .direct = {},
           .filtered = {},
           .num_direct = 0,

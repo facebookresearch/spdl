@@ -86,12 +86,25 @@ struct DemuxConfig {
   int buffer_size = SPDL_DEFAULT_BUFFER_SIZE;
 };
 
+/// How CPU decoding upsamples the chroma of 4:2:0 and 4:2:2 frames when it
+/// converts them to RGB24 with SPDL's kernel.
+enum class ChromaUpsamplingMode {
+  /// Bilinear interpolation (linear in each subsampled direction) between the
+  /// chroma sample positions, as the frame's chroma location gives them
+  /// (JPEG images: as the reference JPEG decoder does by default).
+  Bilinear,
+  /// The nearest chroma sample. Faster.
+  Nearest,
+};
+
 /// Configuration for decoding operations.
 struct DecodeConfig {
   /// Optional decoder name to force a specific decoder.
   std::optional<std::string> decoder = std::nullopt;
   /// Optional decoder-specific options.
   std::optional<OptionDict> decoder_options = std::nullopt;
+  /// The chroma upsampling of the conversion to RGB24.
+  ChromaUpsamplingMode chroma_upsampling = ChromaUpsamplingMode::Bilinear;
 };
 
 /// Element class for buffer data types.

@@ -23,6 +23,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -32,6 +33,18 @@ namespace nb = nanobind;
 
 namespace spdl::core::ext {
 namespace {
+ChromaUpsamplingMode to_chroma_upsampling(const std::string& name) {
+  if (name == "bilinear") {
+    return ChromaUpsamplingMode::Bilinear;
+  }
+  if (name == "nearest") {
+    return ChromaUpsamplingMode::Nearest;
+  }
+  throw std::invalid_argument(
+      "`chroma_upsampling` must be \"bilinear\" or \"nearest\". Found: \"" +
+      name + "\".");
+}
+
 const FramesMetadata& raw(nb::handle self) {
   return nb::cast<const FramesMetadata&>(self);
 }
@@ -268,11 +281,19 @@ void register_types(nb::module_& m) {
       "DecodeConfig",
       "Decode configuration.\n\nSee the factory function :py:func:`~spdl.io.decode_config`.")
       .def(
-          nb::init<
-              const std::optional<std::string>&,
-              const std::optional<OptionDict>&>(),
+          "__init__",
+          [](DecodeConfig* self,
+             const std::optional<std::string>& decoder,
+             const std::optional<OptionDict>& decoder_options,
+             const std::string& chroma_upsampling) {
+            new (self) DecodeConfig{
+                .decoder = decoder,
+                .decoder_options = decoder_options,
+                .chroma_upsampling = to_chroma_upsampling(chroma_upsampling)};
+          },
           nb::arg("decoder") = nb::none(),
-          nb::arg("decoder_options") = nb::none());
+          nb::arg("decoder_options") = nb::none(),
+          nb::arg("chroma_upsampling") = "bilinear");
 
   nb::class_<AudioEncodeConfig>(
       m,

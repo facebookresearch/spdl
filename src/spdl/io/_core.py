@@ -776,6 +776,14 @@ def decode_packets(
        use the kernel. The kernel uses the nearest chroma sample, so near
        sharp color edges, the values of these images can differ more.
 
+    .. versionchanged:: 0.11.0
+       The RGB24 output of 8-bit JPEG images (4:2:0 and 4:2:2) interpolates
+       the chroma (``chroma_upsampling="bilinear"`` of
+       :py:func:`~spdl.io.decode_config`), as the reference JPEG decoder does
+       by default. The values are different from version 0.10.0, most near
+       color edges. To get the values of version 0.10.0, give
+       ``decode_config=spdl.io.decode_config(chroma_upsampling="nearest")``.
+
     Args:
         packets (AudioPackets, VideoPackets or ImagePackets): Packets object.
 
