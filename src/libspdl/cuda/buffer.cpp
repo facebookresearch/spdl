@@ -53,9 +53,7 @@ void CUDABuffer::synchronize() const {
     ready_event->synchronize();
     return;
   }
-  CHECK_CU(
-      cuStreamSynchronize(reinterpret_cast<CUstream>(get_cuda_stream())),
-      "Failed to synchronize the stream of the buffer.");
+  wait_for_stream(device_index, reinterpret_cast<CUstream>(get_cuda_stream()));
 }
 
 ////////////////////////////////////////////////////////////////////////////////

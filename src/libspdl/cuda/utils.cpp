@@ -9,6 +9,7 @@
 #include <libspdl/cuda/utils.h>
 
 #include "libspdl/core/detail/logging.h"
+#include "libspdl/cuda/detail/event.h"
 #include "libspdl/cuda/detail/utils.h"
 
 // Make sure CUDA_API_PER_THREAD_DEFAULT_STREAM is defined by compiler
@@ -36,9 +37,7 @@ void init_cuda() {
 }
 
 void synchronize_stream(const CUDAConfig& cfg) {
-  CHECK_CU(
-      cuStreamSynchronize(reinterpret_cast<CUstream>(cfg.stream)),
-      "Failed to synchronize the stream.");
+  wait_for_stream(cfg.device_index, reinterpret_cast<CUstream>(cfg.stream));
 }
 
 } // namespace spdl::cuda

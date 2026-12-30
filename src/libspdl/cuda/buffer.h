@@ -76,7 +76,8 @@ struct CUDABuffer {
   /// @param stream CUDA stream handle of the consumer.
   void wait_ready(uintptr_t stream) const;
 
-  /// Block the calling thread until the buffer is ready.
+  /// Block the calling thread until the buffer is ready. The thread sleeps
+  /// while it waits.
   void synchronize() const;
 };
 
