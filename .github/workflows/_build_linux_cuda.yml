@@ -182,9 +182,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # FFmpeg 6.1.0/6.1.1 builds need gnutls 3.7.8+ -> p11-kit 0.24 -> libffi 3.4,
-        # which cannot coexist with Python 3.15 (libffi 3.7), so test FFmpeg 6 as 6.1.2.
-        ffmpeg-version: ["4.4.2", "5.1", "6.1.2", "7.1", "8.0", "9.0"]
+        ffmpeg-version: ${{ fromJSON( inputs.ffmpeg-versions ) }}
     runs-on: "${{ inputs.machine_gpu }}"
     defaults:
       run:
@@ -265,9 +263,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # FFmpeg 6.1.0/6.1.1 builds need gnutls 3.7.8+ -> p11-kit 0.24 -> libffi 3.4,
-        # which cannot coexist with Python 3.15 (libffi 3.7), so test FFmpeg 6 as 6.1.2.
-        ffmpeg-version: ["4.4.2", "5.1", "6.1.2", "7.1", "8.0", "9.0"]
+        ffmpeg-version: ${{ fromJSON( inputs.ffmpeg-versions ) }}
     runs-on:  ${{ inputs.machine }}
     defaults:
       run:
