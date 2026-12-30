@@ -33,7 +33,8 @@ std::unique_ptr<detail::DirectConverter> make_converter(
     const std::optional<DecodeConfig>& cfg,
     const std::optional<std::string>& filter_desc) {
   return filter_desc
-      ? detail::DirectConverter::create(*filter_desc, is_multithreaded(cfg))
+      ? detail::DirectConverter::create(
+            *filter_desc, ChromaUpsamplingMode::Nearest, is_multithreaded(cfg))
       : nullptr;
 }
 

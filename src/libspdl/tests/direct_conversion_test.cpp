@@ -40,6 +40,8 @@ namespace {
 
 constexpr int kWidth = 64;
 constexpr int kHeight = 48;
+constexpr auto kNearest = ChromaUpsamplingMode::Nearest;
+constexpr auto kBilinear = ChromaUpsamplingMode::Bilinear;
 
 std::string get_filter_desc(const std::string& body) {
   return "buffer=video_size=64x48:pix_fmt=" +
@@ -166,7 +168,7 @@ TEST(DirectConverterTest, RgbFollowsTheTags) {
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
   for (const bool async : {false, true}) {
     SCOPED_TRACE(async ? "async" : "sync");
-    auto converter = DirectConverter::create(desc, async);
+    auto converter = DirectConverter::create(desc, kNearest, async);
     ASSERT_NE(converter, nullptr);
     const auto out = convert(*converter, frames);
     EXPECT_EQ(converter->num_direct(), frames.size());
@@ -181,7 +183,7 @@ TEST(DirectConverterTest, OtherMatricesTakeTheFilterGraph) {
   auto frames = make_frames();
   frames[1]->colorspace = AVCOL_SPC_FCC;
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
-  auto converter = DirectConverter::create(desc);
+  auto converter = DirectConverter::create(desc, kNearest);
   ASSERT_NE(converter, nullptr);
   const auto out = convert(*converter, frames);
   EXPECT_EQ(converter->num_direct(), frames.size() - 1);
@@ -203,7 +205,7 @@ TEST(DirectConverterTest, AsyncGrowingBuffer) {
     frames.push_back(make_frame(i, AVCOL_SPC_BT709, AVCOL_RANGE_MPEG));
   }
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
-  auto converter = DirectConverter::create(desc, /*async=*/true);
+  auto converter = DirectConverter::create(desc, kNearest, /*async=*/true);
   ASSERT_NE(converter, nullptr);
   VideoBufferWriter writer{2};
   for (const auto& frame : frames) {
@@ -212,15 +214,15 @@ TEST(DirectConverterTest, AsyncGrowingBuffer) {
   converter->flush(writer);
   EXPECT_EQ(
       get_bytes(writer.finish(Rational{1, 25})),
-      convert(*DirectConverter::create(desc), frames));
+      convert(*DirectConverter::create(desc, kNearest), frames));
 }
 
 TEST(DirectConverterTest, NeverDirect) {
   // With `never_direct`, the output is the filter graph's.
   const auto frames = make_frames();
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
-  auto converter =
-      DirectConverter::create(desc, /*async=*/false, /*never_direct=*/true);
+  auto converter = DirectConverter::create(
+      desc, kNearest, /*async=*/false, /*never_direct=*/true);
   ASSERT_NE(converter, nullptr);
   EXPECT_EQ(convert(*converter, frames), filter(desc, frames));
   EXPECT_EQ(converter->num_direct(), 0);
@@ -258,7 +260,8 @@ TEST(DirectConverterTest, EightBitIsUnchanged) {
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
   const auto expected = kernel_8bit(frames);
   for (const bool ten_bit : {false, true}) {
-    auto converter = DirectConverter::create(desc, false, false, ten_bit);
+    auto converter =
+        DirectConverter::create(desc, kNearest, false, false, ten_bit);
     ASSERT_NE(converter, nullptr);
     EXPECT_EQ(convert(*converter, frames), expected);
     EXPECT_EQ(converter->num_direct(), frames.size());
@@ -372,7 +375,11 @@ TEST(DirectConverterTest, TenBitFramesTakeTheKernel) {
         kernel_10bit(frames, subsampling, ChromaUpsampling::Bicubic);
     for (const bool async : {false, true}) {
       auto converter = DirectConverter::create(
-          get_10bit_filter_desc(format, kWidth, kHeight), async, false, true);
+          get_10bit_filter_desc(format, kWidth, kHeight),
+          kNearest,
+          async,
+          false,
+          true);
       ASSERT_NE(converter, nullptr);
       EXPECT_EQ(convert(*converter, frames), expected);
       EXPECT_EQ(converter->num_direct(), frames.size());
@@ -389,7 +396,8 @@ TEST(DirectConverterTest, TenBitIsCloseToTheFilterGraph) {
     SCOPED_TRACE(av_get_pix_fmt_name(format));
     const auto frames = make_10bit_frames(format);
     const auto desc = get_10bit_filter_desc(format, kWidth, kHeight);
-    auto converter = DirectConverter::create(desc, false, false, true);
+    auto converter =
+        DirectConverter::create(desc, kNearest, false, false, true);
     ASSERT_NE(converter, nullptr);
     const auto expected = filter(desc, frames);
     EXPECT_LE(max_diff(convert(*converter, frames), expected), 13);
@@ -419,7 +427,8 @@ TEST(DirectConverterTest, TenBitOddChromaSizesTakeTheFilterGraph) {
         "x" + std::to_string(height));
     const auto frames = make_10bit_frames(format, width, height);
     const auto desc = get_10bit_filter_desc(format, width, height);
-    auto converter = DirectConverter::create(desc, false, false, true);
+    auto converter =
+        DirectConverter::create(desc, kNearest, false, false, true);
     ASSERT_NE(converter, nullptr);
     const auto out = convert(*converter, frames);
     EXPECT_EQ(converter->num_direct(), direct ? frames.size() : 0);
@@ -435,7 +444,8 @@ TEST(DirectConverterTest, TenBitOff) {
     SCOPED_TRACE(av_get_pix_fmt_name(format));
     const auto frames = make_10bit_frames(format);
     const auto desc = get_10bit_filter_desc(format, kWidth, kHeight);
-    auto converter = DirectConverter::create(desc, true, false, false);
+    auto converter =
+        DirectConverter::create(desc, kNearest, true, false, false);
     ASSERT_NE(converter, nullptr);
     EXPECT_EQ(convert(*converter, frames), filter(desc, frames));
     EXPECT_EQ(converter->num_direct(), 0);
@@ -455,12 +465,12 @@ TEST(DirectConverterTest, AsyncAddsThreads) {
         make_10bit_frame(AV_PIX_FMT_YUV420P10LE, kW, kH, Chroma::Rows, i));
   }
   const auto desc = get_10bit_filter_desc(AV_PIX_FMT_YUV420P10LE, kW, kH);
-  const auto expected =
-      convert(*DirectConverter::create(desc, false, false, true), frames);
+  const auto expected = convert(
+      *DirectConverter::create(desc, kNearest, false, false, true), frames);
   for (const int max_threads : {1, 4}) {
     SCOPED_TRACE(max_threads);
     auto converter =
-        DirectConverter::create(desc, true, false, true, max_threads);
+        DirectConverter::create(desc, kNearest, true, false, true, max_threads);
     ASSERT_NE(converter, nullptr);
     EXPECT_EQ(convert(*converter, frames), expected);
     EXPECT_LE(converter->num_threads(), max_threads);
@@ -558,18 +568,19 @@ TEST(ConvertToRgb24Test, JpegFormatsAreCloseToTheFilterGraph) {
           std::string(av_get_pix_fmt_name(format)) + " " +
           std::to_string(width) + "x" + std::to_string(height));
       const auto frame = make_jpeg_frame(format, range, width, height);
-      const auto out = convert_to_rgb24(frame.get());
+      const auto out = convert_to_rgb24(frame.get(), kNearest);
       const bool odd = (format != AV_PIX_FMT_YUVJ444P &&
                         format != AV_PIX_FMT_YUV444P && (width & 1)) ||
           ((format == AV_PIX_FMT_YUVJ420P || format == AV_PIX_FMT_YUV420P) &&
            (height & 1));
-      EXPECT_TRUE(can_convert_to_rgb24(frame.get()));
+      EXPECT_TRUE(can_convert_to_rgb24(frame.get(), kNearest));
       ASSERT_NE(out, nullptr);
       EXPECT_EQ(out->format, AV_PIX_FMT_RGB24);
       EXPECT_EQ(out->pts, frame->pts);
       const auto hyp = get_rgb24_bytes(out.get());
       std::vector<uint8_t> packed(hyp.size());
-      convert_to_rgb24(frame.get(), packed.data(), ptrdiff_t{3} * width);
+      convert_to_rgb24(
+          frame.get(), packed.data(), ptrdiff_t{3} * width, kNearest);
       EXPECT_EQ(packed, hyp);
       if (odd) {
         continue;
@@ -648,13 +659,14 @@ TEST(ConvertToRgb24Test, OddSizesTakeTheKernel) {
     SCOPED_TRACE(std::to_string(width) + "x" + std::to_string(height));
     const auto frame =
         make_jpeg_frame(AV_PIX_FMT_YUVJ420P, AVCOL_RANGE_JPEG, width, height);
-    EXPECT_TRUE(can_convert_to_rgb24(frame.get()));
-    const auto out = convert_to_rgb24(frame.get());
+    EXPECT_TRUE(can_convert_to_rgb24(frame.get(), kNearest));
+    const auto out = convert_to_rgb24(frame.get(), kNearest);
     ASSERT_NE(out, nullptr);
     const auto hyp = get_rgb24_bytes(out.get());
     EXPECT_EQ(hyp, nearest_chroma_reference(frame.get(), c));
     std::vector<uint8_t> packed(hyp.size());
-    convert_to_rgb24(frame.get(), packed.data(), ptrdiff_t{3} * width);
+    convert_to_rgb24(
+        frame.get(), packed.data(), ptrdiff_t{3} * width, kNearest);
     EXPECT_EQ(packed, hyp);
 
     const int even_width = width & ~1;
@@ -665,7 +677,7 @@ TEST(ConvertToRgb24Test, OddSizesTakeTheKernel) {
     AVFramePtr even{av_frame_clone(frame.get())};
     even->width = even_width;
     even->height = even_height;
-    const auto even_out = convert_to_rgb24(even.get());
+    const auto even_out = convert_to_rgb24(even.get(), kNearest);
     ASSERT_NE(even_out, nullptr);
     EXPECT_EQ(
         crop_rgb24(hyp, width, even_width, even_height),
@@ -692,7 +704,142 @@ TEST(DirectConverterTest, OddSizeVideoTakesTheKernel) {
     const auto desc = get_rgb24_filter_desc(
         AV_PIX_FMT_YUV420P, width, height, AVCOL_RANGE_MPEG);
     for (const bool async : {false, true}) {
-      auto converter = DirectConverter::create(desc, async);
+      auto converter = DirectConverter::create(desc, kNearest, async);
+      ASSERT_NE(converter, nullptr);
+      EXPECT_EQ(convert(*converter, frames), expected);
+      EXPECT_EQ(converter->num_direct(), frames.size());
+    }
+  }
+}
+
+// The conversion of an 8-bit or 10-bit frame by the kernel with bilinear
+// chroma at the given siting, and the given coefficients.
+std::vector<uint8_t> bilinear_kernel(
+    const AVFrame* f,
+    YuvSubsampling subsampling,
+    int bits,
+    ChromaSiting h,
+    ChromaSiting v,
+    const YuvToRgbCoefficients& c) {
+  std::vector<uint8_t> rgb(static_cast<size_t>(3 * f->width * f->height));
+  const YuvPlanes planes{
+      .data = {f->data[0], f->data[1], f->data[2]},
+      .linesize = {f->linesize[0], f->linesize[1], f->linesize[2]},
+      .width = f->width,
+      .height = f->height,
+      .subsampling = subsampling,
+      .bits = bits,
+      .chroma = ChromaUpsampling::Bilinear,
+      .h_siting = h,
+      .v_siting = v};
+  yuv_to_rgb(planes, c, RgbOrder::RGB, rgb.data(), 3 * f->width, 0, f->height);
+  return rgb;
+}
+
+TEST(ConvertToRgb24Test, BilinearJpegTakesTheJpegArithmetic) {
+  // JPEG frames (8-bit full-range BT.601, center-sited) of even and odd sizes
+  // are converted with bilinear chroma and the arithmetic of the reference JPEG
+  // decoder.
+  const auto c = make_jpeg_yuv_to_rgb_coefficients();
+  for (const auto& [format, subsampling] :
+       {std::pair{AV_PIX_FMT_YUVJ420P, YuvSubsampling::S420},
+        std::pair{AV_PIX_FMT_YUVJ422P, YuvSubsampling::S422}}) {
+    for (const auto& [width, height] : kOddSizes) {
+      SCOPED_TRACE(
+          std::string(av_get_pix_fmt_name(format)) + " " +
+          std::to_string(width) + "x" + std::to_string(height));
+      auto frame = make_jpeg_frame(format, AVCOL_RANGE_JPEG, width, height);
+      frame->chroma_location = AVCHROMA_LOC_CENTER;
+      EXPECT_TRUE(can_convert_to_rgb24(frame.get(), kBilinear));
+      const auto out = convert_to_rgb24(frame.get(), kBilinear);
+      ASSERT_NE(out, nullptr);
+      const auto expected = bilinear_kernel(
+          frame.get(),
+          subsampling,
+          8,
+          ChromaSiting::Center,
+          ChromaSiting::Center,
+          c);
+      EXPECT_EQ(get_rgb24_bytes(out.get()), expected);
+      std::vector<uint8_t> packed(expected.size());
+      convert_to_rgb24(
+          frame.get(), packed.data(), ptrdiff_t{3} * width, kBilinear);
+      EXPECT_EQ(packed, expected);
+    }
+  }
+}
+
+TEST(DirectConverterTest, BilinearFollowsTheChromaLocation) {
+  // Limited-range 4:2:0 frames: the chroma is interpolated at the frame's
+  // chroma location (unspecified: center), with the coefficients of the tags.
+  // Frames whose chroma is at the bottom take the filter graph.
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT709, ColorRange::Limited), 8);
+  constexpr auto center = ChromaSiting::Center;
+  constexpr auto cosited = ChromaSiting::Cosited;
+  const std::tuple<AVChromaLocation, ChromaSiting, ChromaSiting> cases[] = {
+      {AVCHROMA_LOC_UNSPECIFIED, center, center},
+      {AVCHROMA_LOC_CENTER, center, center},
+      {AVCHROMA_LOC_LEFT, cosited, center},
+      {AVCHROMA_LOC_TOPLEFT, cosited, cosited},
+      {AVCHROMA_LOC_TOP, center, cosited}};
+  const auto desc = get_filter_desc("format=pix_fmts=rgb24");
+  for (const auto& [location, h, v] : cases) {
+    SCOPED_TRACE(av_chroma_location_name(location));
+    std::vector<AVFramePtr> frames;
+    std::vector<uint8_t> expected;
+    for (int i = 0; i < 2; ++i) {
+      frames.push_back(make_frame(i, AVCOL_SPC_BT709, AVCOL_RANGE_MPEG));
+      frames.back()->chroma_location = location;
+      const auto ref = bilinear_kernel(
+          frames.back().get(), YuvSubsampling::S420, 8, h, v, c);
+      expected.insert(expected.end(), ref.begin(), ref.end());
+    }
+    for (const bool async : {false, true}) {
+      auto converter = DirectConverter::create(desc, kBilinear, async);
+      ASSERT_NE(converter, nullptr);
+      EXPECT_EQ(convert(*converter, frames), expected);
+      EXPECT_EQ(converter->num_direct(), frames.size());
+    }
+  }
+  for (const auto location : {AVCHROMA_LOC_BOTTOMLEFT, AVCHROMA_LOC_BOTTOM}) {
+    std::vector<AVFramePtr> frames;
+    frames.push_back(make_frame(0, AVCOL_SPC_BT709, AVCOL_RANGE_MPEG));
+    frames.back()->chroma_location = location;
+    auto converter = DirectConverter::create(desc, kBilinear);
+    ASSERT_NE(converter, nullptr);
+    EXPECT_EQ(convert(*converter, frames), filter(desc, frames));
+    EXPECT_EQ(converter->num_direct(), 0);
+  }
+}
+
+TEST(DirectConverterTest, BilinearTenBitTakesTheKernel) {
+  // 10-bit frames, of odd chroma sizes too, are converted with bilinear chroma.
+  const auto c = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT2020, ColorRange::Limited), 10);
+  for (const auto& [format, subsampling] : k10BitFormats) {
+    for (const auto& [width, height] : {std::pair{64, 48}, std::pair{65, 49}}) {
+      SCOPED_TRACE(
+          std::string(av_get_pix_fmt_name(format)) + " " +
+          std::to_string(width) + "x" + std::to_string(height));
+      const auto frames = make_10bit_frames(format, width, height);
+      std::vector<uint8_t> expected;
+      for (const auto& f : frames) {
+        const auto ref = bilinear_kernel(
+            f.get(),
+            subsampling,
+            10,
+            ChromaSiting::Center,
+            ChromaSiting::Center,
+            c);
+        expected.insert(expected.end(), ref.begin(), ref.end());
+      }
+      auto converter = DirectConverter::create(
+          get_10bit_filter_desc(format, width, height),
+          kBilinear,
+          false,
+          false,
+          true);
       ASSERT_NE(converter, nullptr);
       EXPECT_EQ(convert(*converter, frames), expected);
       EXPECT_EQ(converter->num_direct(), frames.size());
@@ -705,13 +852,13 @@ TEST(ConvertToRgb24Test, OtherFramesAreNotConverted) {
   // formats and matrices.
   auto frame = make_jpeg_frame(AV_PIX_FMT_YUVJ420P, AVCOL_RANGE_JPEG, 64, 48);
   frame->colorspace = AVCOL_SPC_FCC;
-  EXPECT_EQ(convert_to_rgb24(frame.get()), nullptr);
+  EXPECT_EQ(convert_to_rgb24(frame.get(), kNearest), nullptr);
   AVFramePtr rgb{av_frame_alloc()};
   rgb->format = AV_PIX_FMT_RGB24;
   rgb->width = 64;
   rgb->height = 48;
   ASSERT_EQ(av_frame_get_buffer(rgb.get(), 0), 0);
-  EXPECT_EQ(convert_to_rgb24(rgb.get()), nullptr);
+  EXPECT_EQ(convert_to_rgb24(rgb.get(), kNearest), nullptr);
 }
 
 // A frame of a pixel format of the PNG decoder with random pixels, and with
@@ -774,7 +921,7 @@ TEST(ConvertToRgb24Test, PngFormatsAreConverted) {
           std::string(av_get_pix_fmt_name(format)) + " " +
           av_color_range_name(range));
       const auto frame = make_png_frame(format, range, 64, 48);
-      EXPECT_TRUE(can_convert_to_rgb24(frame.get()));
+      EXPECT_TRUE(can_convert_to_rgb24(frame.get(), kNearest));
     }
   }
 }
@@ -792,13 +939,14 @@ TEST(ConvertToRgb24Test, PngFormatsAreSameAsTheFilterGraph) {
             av_color_range_name(range) + " " + std::to_string(width) + "x" +
             std::to_string(height));
         auto frame = make_png_frame(format, range, width, height);
-        const auto out = convert_to_rgb24(frame.get());
+        const auto out = convert_to_rgb24(frame.get(), kNearest);
         ASSERT_NE(out, nullptr);
         EXPECT_EQ(out->format, AV_PIX_FMT_RGB24);
         EXPECT_EQ(out->pts, frame->pts);
         const auto hyp = get_rgb24_bytes(out.get());
         std::vector<uint8_t> packed(hyp.size());
-        convert_to_rgb24(frame.get(), packed.data(), ptrdiff_t{3} * width);
+        convert_to_rgb24(
+            frame.get(), packed.data(), ptrdiff_t{3} * width, kNearest);
         EXPECT_EQ(packed, hyp);
         EXPECT_EQ(hyp, filter_png_frame(std::move(frame)));
       }
@@ -816,7 +964,7 @@ TEST(ConvertToRgb24Test, Gray16EveryValueIsSameAsTheFilterGraph) {
           static_cast<uint8_t>(x);
     }
   }
-  const auto out = convert_to_rgb24(frame.get());
+  const auto out = convert_to_rgb24(frame.get(), kNearest);
   ASSERT_NE(out, nullptr);
   EXPECT_EQ(get_rgb24_bytes(out.get()), filter_png_frame(std::move(frame)));
 }
@@ -837,8 +985,8 @@ TEST(ConvertToRgb24Test, OtherPngFramesAreNotConverted) {
         std::string(av_get_pix_fmt_name(format)) + " " +
         av_color_range_name(range));
     const auto frame = make_png_frame(format, range, 64, 48);
-    EXPECT_FALSE(can_convert_to_rgb24(frame.get()));
-    EXPECT_EQ(convert_to_rgb24(frame.get()), nullptr);
+    EXPECT_FALSE(can_convert_to_rgb24(frame.get(), kNearest));
+    EXPECT_EQ(convert_to_rgb24(frame.get(), kNearest), nullptr);
   }
 }
 
@@ -854,7 +1002,8 @@ TEST(DirectConverterTest, OnlyFormatConversions) {
         "format=pix_fmts=rgb24:color_spaces=bt709",
         "format=pix_fmts=notaformat"}) {
     SCOPED_TRACE(body);
-    EXPECT_EQ(DirectConverter::create(get_filter_desc(body)), nullptr);
+    EXPECT_EQ(
+        DirectConverter::create(get_filter_desc(body), kNearest), nullptr);
   }
 }
 
@@ -882,13 +1031,14 @@ TEST(DirectConverterTest, WritesIntoTheStorage) {
   const auto frames = make_frames();
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
   const size_t frame_bytes = 3 * kWidth * kHeight;
-  const auto expected = convert(*DirectConverter::create(desc), frames);
+  const auto expected =
+      convert(*DirectConverter::create(desc, kNearest), frames);
   for (const size_t extra : {size_t{0}, frame_bytes + 1}) {
     for (const bool async : {false, true}) {
       SCOPED_TRACE(std::to_string(extra) + (async ? " async" : " sync"));
       auto storage =
           std::make_shared<CPUStorage>(frames.size() * frame_bytes + extra);
-      auto converter = DirectConverter::create(desc, async);
+      auto converter = DirectConverter::create(desc, kNearest, async);
       // A capacity smaller than the frames: the storage sets the capacity.
       VideoBufferWriter writer{2, storage};
       for (const auto& frame : frames) {
@@ -913,7 +1063,8 @@ TEST(DirectConverterTest, StorageTooSmall) {
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
   const size_t frame_bytes = 3 * kWidth * kHeight;
   const size_t needed = frames.size() * frame_bytes;
-  const auto expected = convert(*DirectConverter::create(desc), frames);
+  const auto expected =
+      convert(*DirectConverter::create(desc, kNearest), frames);
   for (const size_t fit : {frames.size() - 1, size_t{0}}) {
     SCOPED_TRACE(fit);
     const size_t size = fit ? fit * frame_bytes + frame_bytes / 2 : 100;
@@ -923,7 +1074,7 @@ TEST(DirectConverterTest, StorageTooSmall) {
     std::fill(data, data + size + 64, uint8_t{0xA5});
     storage->size = size;
     for (const bool async : {false, true}) {
-      auto converter = DirectConverter::create(desc, async);
+      auto converter = DirectConverter::create(desc, kNearest, async);
       VideoBufferWriter writer{frames.size(), storage};
       for (const auto& frame : frames) {
         converter->write(frame.get(), writer);
@@ -950,9 +1101,10 @@ TEST(DirectConverterTest, GrowingStorage) {
   const auto frames = make_frames();
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
   const size_t frame_bytes = 3 * kWidth * kHeight;
-  const auto expected = convert(*DirectConverter::create(desc), frames);
+  const auto expected =
+      convert(*DirectConverter::create(desc, kNearest), frames);
   auto storage = std::make_shared<CPUStorage>(4 * frame_bytes);
-  auto converter = DirectConverter::create(desc);
+  auto converter = DirectConverter::create(desc, kNearest);
   VideoBufferWriter writer{1, storage, /*grow=*/true};
   for (size_t k = 0; k < 5; ++k) {
     converter->write(frames[k].get(), writer);
@@ -981,14 +1133,16 @@ TEST(DirectConverterTest, SlotWriterStorage) {
   const auto desc = get_filter_desc("format=pix_fmts=rgb24");
   const size_t needed = frames.size() * 3 * kWidth * kHeight;
   auto storage = std::make_shared<CPUStorage>(needed);
-  auto converter = DirectConverter::create(desc);
+  auto converter = DirectConverter::create(desc, kNearest);
   VideoSlotWriter writer{frames.size(), storage};
   for (size_t k = 0; k < frames.size(); ++k) {
     converter->write(frames[k].get(), writer, k);
   }
   const auto buf = writer.finish(Rational{1, 25});
   EXPECT_EQ(buf->data(), storage->data());
-  EXPECT_EQ(get_bytes(buf), convert(*DirectConverter::create(desc), frames));
+  EXPECT_EQ(
+      get_bytes(buf),
+      convert(*DirectConverter::create(desc, kNearest), frames));
 
   VideoSlotWriter small{
       frames.size(), std::make_shared<CPUStorage>(needed - 1)};

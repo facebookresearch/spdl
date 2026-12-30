@@ -23,13 +23,20 @@ from ..fixture import (
     FFMPEG_CLI,
     get_sample,
     get_samples,
+    jpeg_bilinear_rgb,
     load_ref_data,
     load_ref_image,
 )
 
+# The chroma upsampling of the filter graph's swscale, which the reference
+# images of the FFmpeg CLI take, and of the versions before 0.10.0.
+_NEAREST = spdl.io.decode_config(chroma_upsampling="nearest")
 
-def _load_image(src, filter_desc="format=pix_fmts=rgb24"):
-    return spdl.io.to_numpy(spdl.io.load_image(src, filter_desc=filter_desc))
+
+def _load_image(src, filter_desc="format=pix_fmts=rgb24", decode_config=None):
+    return spdl.io.to_numpy(
+        spdl.io.load_image(src, filter_desc=filter_desc, decode_config=decode_config)
+    )
 
 
 def _rows_of_width(planes: NDArray[np.uint8], width: int) -> NDArray[np.uint8]:
@@ -120,7 +127,7 @@ class TestDecodeImage(unittest.TestCase):
         sample = get_sample(cmd)
 
         shape = (240, 320, 3)
-        hyp = _load_image(sample.path)
+        hyp = _load_image(sample.path, decode_config=_NEAREST)
         ref = load_ref_image(sample.path, shape)
         assert_rgb_close(hyp, ref)
 
@@ -147,14 +154,15 @@ class TestDecodeImage(unittest.TestCase):
         sample = get_sample(cmd)
 
         shape = (240, 320, 3)
-        hyp = _load_image(sample.path)
+        hyp = _load_image(sample.path, decode_config=_NEAREST)
         ref = load_ref_image(sample.path, shape)
         assert_rgb_close(hyp, ref)
 
     def test_decode_image_odd_size_as_rgb24(self) -> None:
-        """JPEG images whose chroma width or height is odd are converted to
-        rgb24 with SPDL's kernel: each pixel takes the nearest chroma sample,
-        the last column and row included."""
+        """With ``chroma_upsampling="nearest"``, JPEG images whose chroma
+        width or height is odd are converted to rgb24 with SPDL's kernel: each
+        pixel takes the nearest chroma sample, the last column and row
+        included."""
         for pix_fmt, size, log2_chroma_h in [
             ("yuvj420p", "33x17", 1),
             ("yuvj420p", "32x17", 1),
@@ -175,9 +183,51 @@ class TestDecodeImage(unittest.TestCase):
                 ]
                 planes = [p[..., 0] for p in planes]
                 ref = bt601_nearest_chroma_rgb(planes, 1, log2_chroma_h, True)
-                hyp = _load_image(sample.path)
+                hyp = _load_image(sample.path, decode_config=_NEAREST)
                 self.assertEqual(hyp.shape, (h, w, 3))
                 assert_rgb_close(hyp, ref, atol=1)
+
+    @parameterized.expand(
+        [
+            ("yuvj420p", "320x240"),
+            ("yuvj420p", "33x17"),
+            ("yuvj420p", "32x17"),
+            ("yuvj420p", "33x16"),
+            ("yuvj420p", "5x5"),
+            ("yuvj420p", "4x4"),
+            ("yuvj420p", "1x1"),
+            ("yuvj422p", "320x240"),
+            ("yuvj422p", "33x16"),
+            ("yuvj422p", "3x3"),
+        ]
+    )
+    def test_decode_image_bilinear_as_rgb24(self, pix_fmt: str, size: str) -> None:
+        """By default, JPEG images are converted to rgb24 as the reference
+        JPEG decoder converts the decoded samples: the same bytes, for every
+        decoding function, for even, odd and tiny sizes."""
+        cmd = (
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size={size} "
+            f"-frames:v 1 -pix_fmt {pix_fmt} sample.jpeg"
+        )
+        sample = get_sample(cmd)
+        planes = [
+            _load_image(sample.path, filter_desc=f"extractplanes={c}")[..., 0]
+            for c in "yuv"
+        ]
+        ref = jpeg_bilinear_rgb(planes, 1 if pix_fmt == "yuvj420p" else 0)
+        bilinear = spdl.io.decode_config(chroma_upsampling="bilinear")
+        frames = spdl.io.decode_packets(spdl.io.demux_image(sample.path))
+        hyps = {
+            "load_image": _load_image(sample.path),
+            "load_image(bilinear)": _load_image(sample.path, decode_config=bilinear),
+            "convert_frames": spdl.io.to_numpy(spdl.io.convert_frames(frames)),
+            "load_image_batch": spdl.io.to_numpy(
+                spdl.io.load_image_batch([sample.path], width=None, height=None)
+            )[0],
+        }
+        for name, hyp in hyps.items():
+            with self.subTest(name):
+                np.testing.assert_array_equal(hyp, ref, strict=True)
 
     @parameterized.expand(
         [
@@ -225,7 +275,7 @@ class TestDecodeImage(unittest.TestCase):
                     f"-frames:v 1 -pix_fmt {pix_fmt} sample.jpeg"
                 )
                 sample = get_sample(cmd)
-                hyp: Any = spdl.io.load_image(sample.path)
+                hyp: Any = spdl.io.load_image(sample.path, decode_config=_NEAREST)
                 # The `null` filter keeps the filter graph.
                 ref: Any = spdl.io.load_image(
                     sample.path, filter_desc="format=pix_fmts=rgb24,null"
@@ -251,7 +301,7 @@ class TestDecodeImage(unittest.TestCase):
 
         height, width = 64, 32
         shape = (height, 3*width, 3)
-        hyp = _load_image(sample.path)
+        hyp = _load_image(sample.path, decode_config=_NEAREST)
         ref = load_ref_image(sample.path, shape)
         assert_rgb_close(hyp, ref)
 

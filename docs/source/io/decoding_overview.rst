@@ -405,6 +405,15 @@ every implementation against a scalar reference, and every value is within 1 of 
 floating-point conversion. Compared with the filter graph, an 8-bit value can differ by up to 3,
 because ``swscale`` rounds less precisely.
 
+JPEG images (8-bit 4:2:0 and 4:2:2, full range) are converted with the same kernel. By default
+(``chroma_upsampling="bilinear"`` of :py:func:`~spdl.io.decode_config`), the kernel interpolates
+their chroma linearly between the chroma samples, with the rounding and the color arithmetic of the
+reference JPEG decoder (libjpeg). For the same decoded samples, the output is the same as the
+default output of the reference decoder. FFmpeg's inverse DCT is different from the reference
+decoder's, so the decoded samples, and then the RGB values, can still differ by a small amount.
+With ``chroma_upsampling="nearest"``, each pixel takes the chroma of its block, as below. It is
+faster, and good for computer-rendered frames.
+
 For 8-bit 4:2:0 frames, the kernel uses the chroma of a 2x2 block for each of its pixels, as the
 8-bit path of ``swscale`` does. For 10-bit 4:2:0 frames, the kernel interpolates the chroma rows,
 as the filter graph of FFmpeg 5 and later does for them. Each chroma row is midway between its two

@@ -204,7 +204,8 @@ DecoderImpl<media>::DecoderImpl(
       filter_desc_(filter_desc),
       lazy_filter_graph_(
           is_lazy_filter_graph<media>(filter_desc, codec_ctx_->pkt_timebase)),
-      filter_graph_(make_filter_graph(filter_desc, lazy_filter_graph_)) {}
+      filter_graph_(make_filter_graph(filter_desc, lazy_filter_graph_)),
+      chroma_(cfg ? cfg->chroma_upsampling : ChromaUpsamplingMode::Bilinear) {}
 
 template <MediaType media>
 DecoderImpl<media>::~DecoderImpl() {
@@ -283,6 +284,7 @@ void decode_image(
     const std::optional<std::string>& filter_desc,
     std::optional<FilterGraphImpl>& filter,
     bool direct,
+    ChromaUpsamplingMode chroma,
     Convert&& convert,
     Sink&& sink) {
   auto done = [] { return true; };
@@ -298,7 +300,7 @@ void decode_image(
   std::optional<FilterGraphImpl> no_filter;
   bool filtered = false;
   for (auto&& frame : decode_packets(codec_ctx, packets, no_filter, true)) {
-    if (can_convert_to_rgb24(frame.get())) {
+    if (can_convert_to_rgb24(frame.get(), chroma)) {
       convert(frame.get());
       if (done()) {
         return;
@@ -350,8 +352,9 @@ ImageFramesPtr DecoderImpl<MediaType::Image>::decode_packets(
       filter_desc_,
       filter_graph_,
       filter_desc_ && is_rgb24_conversion(*filter_desc_),
+      chroma_,
       [&](const AVFrame* frame) {
-        ret->push_back(convert_to_rgb24(frame).release());
+        ret->push_back(convert_to_rgb24(frame, chroma_).release());
       },
       [&](AVFramePtr frame) { ret->push_back(frame.release()); });
   if (mjpeg_) {
@@ -469,6 +472,7 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
         filter_desc_,
         filter_graph_,
         filter_desc_ && is_rgb24_conversion(*filter_desc_),
+        chroma_,
         [&](const AVFrame* frame) {
           check();
           int align = 1;
@@ -480,7 +484,7 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
               frame->metadata,
               align);
           if (dst) {
-            convert_to_rgb24(frame, dst, ptrdiff_t{3} * frame->width);
+            convert_to_rgb24(frame, dst, ptrdiff_t{3} * frame->width, chroma_);
           }
         },
         [&](AVFramePtr frame) {
@@ -503,10 +507,11 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     VideoBufferWriter writer{capacity, std::move(storage)};
     // With decoder threads, the conversions run on a thread of their own, so
     // that converting a frame does not delay feeding the decoder.
-    if (auto converter = filter_desc_
-            ? DirectConverter::create(
-                  *filter_desc_, codec_ctx_->thread_count != 1)
-            : nullptr) {
+    if (auto converter = filter_desc_ ? DirectConverter::create(
+                                            *filter_desc_,
+                                            ChromaUpsamplingMode::Nearest,
+                                            codec_ctx_->thread_count != 1)
+                                      : nullptr) {
       decode_window(
           std::move(packets),
           num_frames,

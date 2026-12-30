@@ -15,7 +15,7 @@ __all__ = [
 ]
 
 from collections.abc import Callable, Mapping
-from typing import TYPE_CHECKING
+from typing import Literal, TYPE_CHECKING
 
 from .lib import _libspdl, _libspdl_cuda
 
@@ -75,6 +75,7 @@ def demux_config(
 def decode_config(
     decoder: str | None = None,
     decoder_options: Mapping[str, str] | None = None,
+    chroma_upsampling: Literal["bilinear", "nearest"] = "bilinear",
 ) -> "DecodeConfig":
     """Customize decoding behavior.
 
@@ -85,8 +86,27 @@ def decode_config(
         decoder_options (dict[str, str]):
             *Optional* Provide decoder options
 
+        chroma_upsampling (str):
+            *Optional* How decoding spreads the color (chroma) samples of
+            4:2:0 and 4:2:2 images to the pixels, when SPDL's own kernel
+            converts them to RGB (the default RGB24 output; see
+            :ref:`rgb-conversion`).
+
+            - ``"bilinear"`` (default): Each pixel takes a linear
+              interpolation of the nearest chroma samples. Use it for
+              natural images. For JPEG images, the interpolation and the
+              color conversion are the same as the default ones of the
+              reference JPEG decoder (libjpeg).
+            - ``"nearest"``: Each pixel takes the chroma sample of its 2x2
+              (4:2:0) or 2x1 (4:2:2) block. It is faster, and it is good
+              for computer-rendered frames. It gives the values of version
+              0.10.0.
+
     Returns:
         Config object.
+
+    .. versionadded:: 0.11.0
+       The ``chroma_upsampling`` argument.
 
     .. admonition:: Example: Specifying the decoder for H264
 
@@ -107,7 +127,11 @@ def decode_config(
        ...     spdl.io.demux_video(src),
        ...     decode_config=cfg)
     """
-    return _libspdl.DecodeConfig(decoder=decoder, decoder_options=decoder_options)
+    return _libspdl.DecodeConfig(
+        decoder=decoder,
+        decoder_options=decoder_options,
+        chroma_upsampling=chroma_upsampling,
+    )
 
 
 def cuda_config(
