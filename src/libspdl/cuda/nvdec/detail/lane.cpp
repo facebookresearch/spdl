@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 namespace spdl::cuda::detail {
 
@@ -353,7 +354,7 @@ void Lane::decode(DecodeJob& job) {
   window_index_ = 0;
   next_index_ = 0;
   decode_only_pts_.clear();
-  yuv_to_rgb_ = std::nullopt;
+  conversion_ = std::nullopt;
   callback_error_ = nullptr;
   job.alloc_event->wait_on(stream_);
   plan_skip(job);
@@ -555,7 +556,7 @@ void Lane::decode_chunk(DecodeJob& job, StreamChunk& chunk) {
   window_index_ = 0;
   next_index_ = 0;
   decode_only_pts_ = std::exchange(stream.decode_only_pts, {});
-  yuv_to_rgb_ = std::nullopt;
+  conversion_ = std::nullopt;
   callback_error_ = nullptr;
   staged_.clear();
   // The frames held back from earlier chunks: at most the decoder's decode
@@ -937,8 +938,8 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
         dst,
         width,
         height,
-        job_->format == NvDecOutputFormat::NV12 ? spdl::core::YuvToRgb{}
-                                                : get_yuv_to_rgb());
+        job_->format == NvDecOutputFormat::NV12 ? RgbConversion{}
+                                                : get_conversion());
     for (size_t i = 1; i <= repeats; ++i) {
       CHECK_CU(
           cuMemcpyDtoDAsync(
@@ -963,9 +964,11 @@ int Lane::handle_display_picture(CUVIDPARSERDISPINFO* info) {
 
 // The container's tags come first; the parser reports the bitstream's (VUI).
 // Without a VUI, it reports matrix 2 (unspecified), or 0 for codecs without
-// one, and limited range.
-const spdl::core::YuvToRgb& Lane::get_yuv_to_rgb() {
-  if (!yuv_to_rgb_) {
+// one, and limited range. The chroma location is the container's (the parser
+// does not report it). The chroma is bilinear, as the CPU's default
+// (`ChromaUpsamplingMode::Bilinear`).
+const RgbConversion& Lane::get_conversion() {
+  if (!conversion_) {
     spdl::core::ColorTags bitstream{};
     if (parser_->format) {
       const auto& signal = parser_->format->video_signal_description;
@@ -978,9 +981,16 @@ const spdl::core::YuvToRgb& Lane::get_yuv_to_rgb() {
         job_->color_range,
         job_->container_color,
         bitstream);
-    yuv_to_rgb_ = spdl::core::get_yuv_to_rgb(matrix, range);
+    const auto [h_siting, v_siting] =
+        spdl::core::get_chroma_siting(job_->container_color.chroma_location);
+    conversion_ = RgbConversion{
+        .yuv_to_rgb = spdl::core::get_yuv_to_rgb(matrix, range),
+        .jpeg = matrix == spdl::core::ColorMatrix::BT601 &&
+            range == spdl::core::ColorRange::Full,
+        .h_siting = h_siting,
+        .v_siting = v_siting};
   }
-  return *yuv_to_rgb_;
+  return *conversion_;
 }
 
 } // namespace spdl::cuda::detail

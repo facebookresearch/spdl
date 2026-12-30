@@ -45,44 +45,7 @@ enum class ChromaUpsampling {
 
 /// Where the chroma samples of a subsampled direction are, for
 /// `ChromaUpsampling::Bilinear`.
-enum class ChromaSiting {
-  /// Midway between the luma samples `2k` and `2k + 1` (JPEG, and the rows
-  /// of MPEG-2 and H.264).
-  Center,
-  /// At the luma sample `2k` (the columns of MPEG-2 and H.264).
-  Cosited,
-};
-
-/// The fractional bits of `kChromaTaps`, the weights of the bicubic chroma
-/// rows of the CUDA conversion of 10-bit 4:2:0 frames.
-inline constexpr int kChromaTapBits = 12;
-
-/// The weights of the bicubic chroma rows, with `kChromaTapBits` fractional
-/// bits (they sum to 4096).
-///
-/// The chroma row `k` is midway between the luma rows `2k` and `2k + 1`
-/// (the "center" siting that FFmpeg's `scale` filter uses by default), so
-/// the luma row `2k + p` (`p` is 0 or 1) is at the chroma row position
-/// `k - 1/4 + p/2`. It takes the chroma rows `k - 2 + p` to `k + 1 + p`,
-/// with the weights `kChromaTaps[p][0]` to `kChromaTaps[p][3]`. The rows
-/// beyond the edges repeat the edge rows. The weights are the bicubic kernel
-/// with B = 0 and C = 0.6 (the default of FFmpeg's `swscale`) at the
-/// distances 1.75, 0.75, 0.25 and 1.25 (`p = 0`; mirrored for `p = 1`),
-/// each rounded with the rounding error of the weights before it.
-inline constexpr int16_t kChromaTaps[2][4] = {
-    {-115, 985, 3572, -346},
-    {-346, 3572, 985, -115}};
-
-/// The fractional bits of the terms of the bicubic chroma rows.
-///
-/// A 10-bit chroma sample `s` and its weight `w` give the term
-/// `floor(s * w / 2^(kChromaTapBits - kChromaTermBits))`, and the
-/// interpolated sample is
-/// `clamp((t0 + t1 + t2 + t3 + 2^(kChromaTermBits - 1)) >> kChromaTermBits,
-/// 0, 1023)`. (A term is the high 16 bits of the product of `s << 5` and
-/// `w << 3`, as x86 `pmulhw` gives.) The interpolated chroma then takes
-/// the conversion of `YuvToRgbCoefficients`.
-inline constexpr int kChromaTermBits = 4;
+using ChromaSiting = ::spdl::core::ChromaSiting;
 
 /// Planar YUV samples. With 8 bits, a sample is a byte; with 10 bits, a
 /// little-endian 16-bit word (FFmpeg's `yuv4xxp10le`).

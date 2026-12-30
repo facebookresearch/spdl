@@ -21,10 +21,19 @@ namespace spdl::cuda::detail {
 /// Enqueues the copy or conversion (NV12) or the color conversion (RGB/BGR)
 /// of one decoded frame of `width` x `height` pixels at `src` (with `pitch`
 /// bytes per row) into `dst`, on `stream`. The frame is an NVDEC output
-/// surface of `surface` format: NV12, P016 (10-bit 4:2:0, see
-/// `p016_to_planar_rgb`), or YUV444 (8 or 16 bits, see
+/// surface of `surface` format: NV12 or P016 (8-bit or 10-bit 4:2:0, see
+/// `yuv420_to_planar_rgb`), or YUV444 (8 or 16 bits, see
 /// `yuv444_to_planar_rgb`). The destination layout is `[height*1.5, width]` for
-/// NV12 and `[3, height, width]` for RGB/BGR, which uses `yuv_to_rgb`.
+/// NV12 and `[3, height, width]` for RGB/BGR, which uses `conversion`.
+struct RgbConversion {
+  spdl::core::YuvToRgb yuv_to_rgb{};
+  /// The arithmetic of the reference JPEG decoder (8-bit full-range BT.601).
+  bool jpeg = false;
+  /// The siting of the chroma (the stream's chroma location).
+  spdl::core::ChromaSiting h_siting = spdl::core::ChromaSiting::Center;
+  spdl::core::ChromaSiting v_siting = spdl::core::ChromaSiting::Center;
+};
+
 void write_frame(
     CUstream stream,
     cudaVideoSurfaceFormat surface,
@@ -34,6 +43,6 @@ void write_frame(
     void* dst,
     size_t width,
     size_t height,
-    const spdl::core::YuvToRgb& yuv_to_rgb);
+    const RgbConversion& conversion);
 
 } // namespace spdl::cuda::detail

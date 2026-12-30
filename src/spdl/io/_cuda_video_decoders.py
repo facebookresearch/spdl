@@ -311,9 +311,12 @@ class CudaVideoDecoders:
                 - ``"rgb"``, ``"bgr"``: planar ``uint8``
                   ``[num_frames, 3, height, width]``, converted directly from
                   the decoder output with ``color_matrix`` and
-                  ``color_range``. 10-bit 4:2:0 streams are converted from
-                  their 10-bit samples, with the chroma interpolated as in
-                  SPDL's CPU decoding, so the output is the same as the CPU's.
+                  ``color_range``, as SPDL's CPU decoding converts them by
+                  default (``chroma_upsampling="bilinear"`` of
+                  :py:func:`decode_config`: the chroma interpolated at the
+                  stream's chroma location), so the output is the same as
+                  the CPU's. 10-bit 4:2:0 streams are converted from their
+                  10-bit samples.
 
                 4:4:4 streams keep the full chroma in RGB and BGR. In NV12,
                 each chroma sample is the mean of a 2x2 block.
@@ -373,6 +376,14 @@ class CudaVideoDecoders:
         no host synchronization is needed. If that stream is the per-thread
         default stream (the default of :py:func:`cuda_config`), it is the one of
         the thread that receives the result.
+
+        .. versionchanged:: 0.11.0
+           RGB and BGR interpolate the chroma of 4:2:0 streams bilinearly at
+           the stream's chroma location, as the CPU decoding does by default
+           (8-bit streams took the nearest chroma sample, and 10-bit streams
+           interpolated only the chroma rows). The conversion of 8-bit
+           streams uses the fixed-point arithmetic of the CPU decoding (it
+           used floating point), so the output is the same as the CPU's.
         """
         options = _options(
             pix_fmt,

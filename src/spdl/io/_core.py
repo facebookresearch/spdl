@@ -994,6 +994,13 @@ def decode_packets_nvdec(
        10-bit 4:2:0 videos are converted from their 10-bit samples, with the
        chroma interpolated as in SPDL's CPU decoding. They were converted
        from 8-bit samples, with each chroma sample copied to its 2x2 pixels.
+
+    .. versionchanged:: 0.11.0
+       The RGB conversion interpolates the chroma of 4:2:0 videos bilinearly
+       at the video's chroma location, with the fixed-point arithmetic of the
+       CPU decoding, so the output is the same as the default output of the
+       CPU decoding (8-bit videos took the nearest chroma sample in floating
+       point, and 10-bit videos interpolated only the chroma rows).
     """
     log_api_usage_once("spdl.io.decode_packets_nvdec")
     packets = _fuse._unwrap_materialized(packets)

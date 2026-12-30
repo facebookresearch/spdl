@@ -995,49 +995,6 @@ RowsFn select(
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-// The bicubic chroma rows of the CUDA conversion (`kChromaTaps`)
-////////////////////////////////////////////////////////////////////////////////
-// The bicubic kernel of Mitchell and Netravali, with B = 0 and C = 0.6, at
-// the distance `d`.
-constexpr double bicubic(double d) {
-  constexpr double C = 0.6;
-  d = d < 0 ? -d : d;
-  if (d < 1) {
-    return (2 - C) * d * d * d - (3 - C) * d * d + 1;
-  }
-  if (d < 2) {
-    return C * (-d * d * d + 5 * d * d - 8 * d + 4);
-  }
-  return 0;
-}
-
-// Whether `kChromaTaps` follow their definition: the luma row `2k + p` is at
-// the chroma row position `k - 1/4 + p/2`, and the weight of the chroma row
-// `k - 2 + p + t` is `bicubic` of their distance, rounded with the rounding
-// error of the weights before it.
-constexpr bool check_chroma_taps() {
-  for (int p = 0; p < 2; ++p) {
-    double error = 0;
-    int sum = 0;
-    for (int t = 0; t < 4; ++t) {
-      const double distance = -0.25 + 0.5 * p - (t - 2 + p);
-      const double w = bicubic(distance) * (1 << kChromaTapBits) + error;
-      const int q = static_cast<int>(w < 0 ? w - 0.5 : w + 0.5);
-      if (q != kChromaTaps[p][t]) {
-        return false;
-      }
-      error = w - q;
-      sum += q;
-    }
-    if (sum != 1 << kChromaTapBits) {
-      return false;
-    }
-  }
-  return true;
-}
-static_assert(check_chroma_taps());
-
-////////////////////////////////////////////////////////////////////////////////
 // Bilinear chroma (`ChromaUpsampling::Bilinear`)
 ////////////////////////////////////////////////////////////////////////////////
 // The weights of one direction of `ChromaUpsampling::Bilinear`: the sample `2k`

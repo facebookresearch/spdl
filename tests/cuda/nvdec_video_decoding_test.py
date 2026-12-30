@@ -287,9 +287,12 @@ class TestNvdecH264(unittest.TestCase):
             timestamp=(0, 1.0),
         )
 
+        # The decoder crops the samples before the conversion, so the chroma
+        # interpolation of the pixels at the edges takes the edge samples.
         for i in range(3):
             torch.testing.assert_close(
-                rgb[:, i], rgba0[:, i, top : top + h, left : left + w]
+                rgb[:, i, 1:-1, 1:-1],
+                rgba0[:, i, top + 1 : top + h - 1, left + 1 : left + w - 1],
             )
 
     def test_nvdec_decode_crop_resize(self) -> None:
@@ -343,9 +346,11 @@ class TestColorConversion(unittest.TestCase):
         self.assertEqual(array.shape, (25, 3, height, 3 * width))
 
         # The video is untagged, so it is converted back with the matrix that
-        # encoded it (BT.601), and the colors come back within rounding.
+        # encoded it (BT.601), and the colors come back within rounding. The
+        # chroma interpolation mixes the colors next to their edges.
         for i, color in enumerate(((255, 0, 0), (0, 255, 0), (0, 0, 255))):
-            region = array[:, :, :, i * width : (i + 1) * width].cpu().to(torch.int16)
+            region = array[:, :, :, i * width + 2 : (i + 1) * width - 2]
+            region = region.cpu().to(torch.int16)
             expected = torch.tensor(color, dtype=torch.int16).view(1, 3, 1, 1)
             self.assertLessEqual(int((region - expected).abs().max()), 3)
 
@@ -740,29 +745,21 @@ class TestDecodePacketsNvdecOutput(unittest.TestCase):
     """Tests for the RGB/BGR output of decode_packets_nvdec."""
 
     @parameterized.expand([("rgb",), ("bgr",)])
-    def test_matches_nv12_conversion(self, pix_fmt: str) -> None:
-        """RGB/BGR output equals the NV12 output converted with nv12_to_rgb/bgr."""
+    def test_matches_cpu_decoding(self, pix_fmt: str) -> None:
+        """RGB/BGR output equals the default CPU decoding to RGB24."""
         h264 = _get_h264_sample()
         cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
-        packets = spdl.io.demux_video(h264.path)
-        annexb = spdl.io.apply_bsf(packets.clone(), "h264_mp4toannexb")
-        assert annexb is not None and annexb.codec is not None
-        decoder = spdl.io.nvdec_decoder(cuda_config, annexb.codec, use_cache=False)
-        nv12 = decoder.decode_packets(annexb)
-        convert = spdl.io.nv12_to_rgb if pix_fmt == "rgb" else spdl.io.nv12_to_bgr
-        ref = spdl.io.to_torch(convert(nv12, device_config=cuda_config, sync=True))
-
         hyp = spdl.io.to_torch(
             spdl.io.decode_packets_nvdec(
-                packets,
+                spdl.io.demux_video(h264.path),
                 device_config=cuda_config,
                 pix_fmt=pix_fmt,
-                color_matrix="bt709",
-                color_range="limited",
             )
-        )
-        torch.cuda.synchronize()
-
+        ).cpu()
+        ref = torch.from_numpy(spdl.io.to_numpy(spdl.io.load_video(h264.path)))
+        ref = ref.permute(0, 3, 1, 2)
+        if pix_fmt == "bgr":
+            ref = ref.flip(1)
         torch.testing.assert_close(hyp, ref, rtol=0, atol=0)
 
     @unittest.skipUnless(torch.cuda.is_available(), "CUDA is not available")
@@ -926,22 +923,17 @@ def _cpu_rgb(
     crop_right: int = 0,
     crop_bottom: int = 0,
 ) -> torch.Tensor:
-    """FFmpeg's CPU decoding to NV12 (exact for 8-bit H.264, HEVC and VP9),
-    cropped and converted with `nv12_to_rgb` or `nv12_to_bgr`."""
-    frames = spdl.io.decode_packets(packets, filter_desc="format=nv12")
-    nv12 = spdl.io.to_torch(spdl.io.convert_frames(frames))
-    nv12 = nv12.reshape(nv12.shape[0], -1, nv12.shape[-1])
-    h, w = nv12.shape[1] * 2 // 3, nv12.shape[2]
-    y = nv12[:, crop_top : h - crop_bottom, crop_left : w - crop_right]
-    uv = nv12[
-        :, h + crop_top // 2 : h + (h - crop_bottom) // 2, crop_left : w - crop_right
-    ]
-    cuda_config = spdl.io.cuda_config(device_index=DEFAULT_CUDA)
-    nv12 = spdl.io.transfer_buffer(
-        torch.cat([y, uv], dim=1).contiguous().numpy(), device_config=cuda_config
+    """The CPU decoding to RGB24 with SPDL's default conversion, planar,
+    cropped. (The decoder drops the frames outside of the time window; the
+    default filter of packets with a time window also trims them, which takes
+    the filter graph.)"""
+    frames = spdl.io.decode_packets(
+        packets, filter_desc=spdl.io.get_video_filter_desc()
     )
-    convert = spdl.io.nv12_to_rgb if pix_fmt == "rgb" else spdl.io.nv12_to_bgr
-    return spdl.io.to_torch(convert(nv12, device_config=cuda_config, sync=True)).cpu()
+    rgb = spdl.io.to_torch(spdl.io.convert_frames(frames)).permute(0, 3, 1, 2)
+    h, w = rgb.shape[2], rgb.shape[3]
+    rgb = rgb[:, :, crop_top : h - crop_bottom, crop_left : w - crop_right]
+    return (rgb.flip(1) if pix_fmt == "bgr" else rgb).contiguous()
 
 
 class TestDecodePacketsNvdecReference(unittest.TestCase):
@@ -963,12 +955,15 @@ class TestDecodePacketsNvdecReference(unittest.TestCase):
             crop_top=crop.get("crop_top", 0),
             crop_right=crop.get("crop_right", 0),
             crop_bottom=crop.get("crop_bottom", 0),
-            # The conversion of `nv12_to_rgb` (see `_cpu_rgb`).
-            color_matrix="bt709",
-            color_range="limited",
         )
         ref = _cpu_rgb(spdl.io.demux_video(src, timestamp=window), pix_fmt, **crop)
-        torch.testing.assert_close(spdl.io.to_torch(hyp).cpu(), ref, rtol=0, atol=0)
+        out = spdl.io.to_torch(hyp).cpu()
+        if crop:
+            # The decoder crops the samples before the conversion, so the
+            # chroma interpolation of the pixels at the edges takes the edge
+            # samples.
+            out, ref = out[..., 1:-1, 1:-1], ref[..., 1:-1, 1:-1]
+        torch.testing.assert_close(out, ref, rtol=0, atol=0)
         meta = hyp.metadata
         assert meta is not None
         self.assertEqual(len(meta.timestamps), ref.shape[0])
