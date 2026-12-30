@@ -577,7 +577,9 @@ CPUBufferPtr decode_frames_at_to_buffer(
     const bool async = num_workers == 1 && get_num_threads(cfg) > 1;
     for (auto& converter : converters) {
       converter = detail::DirectConverter::create(
-          *filter_desc, ChromaUpsamplingMode::Nearest, async);
+          *filter_desc,
+          cfg ? cfg->chroma_upsampling : ChromaUpsamplingMode::Bilinear,
+          async);
     }
   }
   for_each_group(

@@ -31,6 +31,7 @@ __all__ = [
     "load_ref_video",
     "load_ref_image",
     "jpeg_bilinear_rgb",
+    "bilinear_rgb",
     "FFMPEG_CLI",
 ]
 
@@ -123,6 +124,82 @@ def jpeg_bilinear_rgb(
     g = y + ((-fix(0.34414) * cb - fix(0.71414) * cr + half) >> 16)
     b = y + ((fix(1.77200) * cb + half) >> 16)
     return np.clip(np.stack([r, g, b], axis=-1), 0, 255).astype(np.uint8)
+
+
+def bilinear_rgb(
+    planes: list[NDArray[np.integer]],
+    log2_chroma_h: int,
+    h_cosited: bool,
+    v_cosited: bool,
+    kr: float,
+    kb: float,
+    full_range: bool,
+    bits: int,
+) -> NDArray[np.uint8]:
+    """The RGB24 of Y, U and V planes of ``bits`` bits (4:2:0 with
+    ``log2_chroma_h=1``, 4:2:2 with ``0``; the chroma planes are half as
+    wide), with the chroma upsampled as ``chroma_upsampling="bilinear"``
+    defines it, then converted in floating point and rounded half up.
+
+    In each subsampled direction, a center-sited chroma sample ``c[k]`` is
+    midway between the pixels ``2k`` and ``2k + 1``, which take
+    ``(c[k - 1] + 3 * c[k]) / 4`` and ``(3 * c[k] + c[k + 1]) / 4``; a cosited
+    sample is at the pixel ``2k``, and the pixels take ``c[k]`` and
+    ``(c[k] + c[k + 1]) / 2``. The samples beyond the edges repeat the edge
+    samples. The sums are rounded as the reference JPEG decoder rounds them:
+    ``(sum + 1) >> 2`` and ``(sum + 2) >> 2`` for one direction, ``(sum + 8)
+    >> 4`` and ``(sum + 7) >> 4`` (even and odd columns) for two. SPDL's
+    kernel is within 1 of it.
+    """
+    y = planes[0].astype(np.float64)
+    h, w = y.shape
+
+    def weights(cosited: bool) -> tuple[tuple[int, int], tuple[int, int]]:
+        # The weights of (c[k - 1], c[k]) for 2k, and of (c[k], c[k + 1]) for 2k + 1.
+        return ((0, 4), (2, 2)) if cosited else ((1, 3), (3, 1))
+
+    def spread(c: NDArray[np.int64], axis: int, cosited: bool) -> NDArray[np.int64]:
+        (e0, e1), (o0, o1) = weights(cosited)
+        prev = np.concatenate(
+            [np.take(c, [0], axis), np.take(c, range(c.shape[axis] - 1), axis)], axis
+        )
+        nxt = np.concatenate(
+            [np.take(c, range(1, c.shape[axis]), axis), np.take(c, [-1], axis)], axis
+        )
+        even, odd = e0 * prev + e1 * c, o0 * c + o1 * nxt
+        out = np.stack([even, odd], axis=axis + 1)
+        shape = list(c.shape)
+        shape[axis] *= 2
+        return out.reshape(shape)
+
+    def upsample(c: NDArray[np.integer]) -> NDArray[np.float64]:
+        c = c.astype(np.int64)
+        if c.shape[1] <= 2:
+            return c.repeat(1 << log2_chroma_h, axis=0).repeat(2, axis=1)[:h, :w]
+        if log2_chroma_h:
+            c = spread(c, 0, v_cosited)
+            c = spread(c, 1, h_cosited)
+            c[:, 0::2] = (c[:, 0::2] + 8) >> 4
+            c[:, 1::2] = (c[:, 1::2] + 7) >> 4
+        else:
+            c = spread(c, 1, h_cosited)
+            c[:, 0::2] = (c[:, 0::2] + 1) >> 2
+            c[:, 1::2] = (c[:, 1::2] + 2) >> 2
+        return c[:h, :w].astype(np.float64)
+
+    scale = 1 << (bits - 8)
+    kg = 1 - kr - kb
+    y_scale, c_scale, y_offset = (
+        (1.0, 1.0, 0.0) if full_range else (255 / 219, 255 / 224, 16.0)
+    )
+    yy = (y / scale - y_offset) * y_scale
+    u = (upsample(planes[1]) / scale - 128) * c_scale
+    v = (upsample(planes[2]) / scale - 128) * c_scale
+    r = yy + 2 * (1 - kr) * v
+    g = yy - 2 * kb * (1 - kb) / kg * u - 2 * kr * (1 - kr) / kg * v
+    b = yy + 2 * (1 - kb) * u
+    rgb = np.floor(np.stack([r, g, b], axis=-1) + 0.5)
+    return np.clip(rgb, 0, 255).astype(np.uint8)
 
 
 def assert_rgb_close(hyp: NDArray, ref: NDArray, atol: int = RGB_ATOL_8BIT) -> None:

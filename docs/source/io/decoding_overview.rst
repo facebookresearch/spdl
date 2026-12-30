@@ -392,44 +392,40 @@ Conversion to RGB
 -----------------
 
 When the filter graph only converts the pixel format to RGB24 (the default of
-:py:func:`~spdl.io.get_video_filter_desc`), and the frames are decoded into one buffer
-(:py:func:`~spdl.io.load_video`, a fused ``convert_frames(decode_packets(...))`` or
-``convert_frames(sample_decode_video(...))``, and streaming), SPDL converts 8-bit and 10-bit
-planar YUV frames (4:2:0, 4:2:2 and 4:4:4, limited or full range, BT.601, BT.709 or BT.2020) to RGB
-with its own kernel, straight into the buffer. Other formats, other filters and other paths use the
-filter graph (FFmpeg's ``swscale``). 10-bit frames with an odd width (4:2:0 and 4:2:2) or an odd
-height (4:2:0) also use the filter graph, because ``swscale`` scales their chroma.
+:py:func:`~spdl.io.get_video_filter_desc`), SPDL converts 8-bit and 10-bit planar YUV frames
+(4:2:0, 4:2:2 and 4:4:4, limited or full range, BT.601, BT.709 or BT.2020) to RGB with its own
+kernel, for images and video, in every decoding function (:py:func:`~spdl.io.decode_packets`,
+:py:func:`~spdl.io.load_image`, :py:func:`~spdl.io.load_video`,
+:py:func:`~spdl.io.sample_decode_video`, streaming and fused decoding). When the frames are decoded
+into one buffer, the kernel writes straight into the buffer. Other formats and other filters use the
+filter graph (FFmpeg's ``swscale``).
 
 The kernel has several implementations. They give the same bytes, which the tests check for
 every implementation against a scalar reference, and every value is within 1 of the exact
-floating-point conversion. Compared with the filter graph, an 8-bit value can differ by up to 3,
-because ``swscale`` rounds less precisely.
+floating-point conversion.
 
-JPEG images (8-bit 4:2:0 and 4:2:2, full range) are converted with the same kernel. By default
-(``chroma_upsampling="bilinear"`` of :py:func:`~spdl.io.decode_config`), the kernel interpolates
-their chroma linearly between the chroma samples, with the rounding and the color arithmetic of the
-reference JPEG decoder (libjpeg). For the same decoded samples, the output is the same as the
-default output of the reference decoder. FFmpeg's inverse DCT is different from the reference
-decoder's, so the decoded samples, and then the RGB values, can still differ by a small amount.
-With ``chroma_upsampling="nearest"``, each pixel takes the chroma of its block, as below. It is
-faster, and good for computer-rendered frames.
+``chroma_upsampling`` of :py:func:`~spdl.io.decode_config` selects how the kernel spreads the
+chroma samples of 4:2:0 and 4:2:2 frames to the pixels:
 
-For 8-bit 4:2:0 frames, the kernel uses the chroma of a 2x2 block for each of its pixels, as the
-8-bit path of ``swscale`` does. For 10-bit 4:2:0 frames, the kernel interpolates the chroma rows,
-as the filter graph of FFmpeg 5 and later does for them. Each chroma row is midway between its two
-rows of pixels, and each row of pixels takes the 4 nearest chroma rows, with the weights of the
-bicubic filter of ``swscale`` (B = 0, C = 0.6). In a row, two pixels side by side use the same
-chroma.
+- ``"bilinear"`` (default): Each pixel takes a linear interpolation of the nearest chroma samples,
+  in each subsampled direction. The interpolation follows the chroma location of the frame. A
+  chroma sample is midway between two pixels (JPEG; the rows of H.264 and HEVC 4:2:0, and frames
+  without a chroma location), or at the even pixel (the columns of H.264 and HEVC). Frames whose
+  chroma is at the bottom of its block use the filter graph. The rounding is the same as that of
+  the reference JPEG decoder (libjpeg). For JPEG images (8-bit, full range, BT.601), the color
+  conversion is also the same as that of the reference decoder, so for the same decoded samples,
+  the output is the same as the default output of the reference decoder. FFmpeg's inverse DCT is
+  different from the reference decoder's, so the decoded samples, and then the RGB values, can
+  still differ by a small amount.
+- ``"nearest"``: Each pixel takes the chroma of its 2x2 (4:2:0) or 2x1 (4:2:2) block, as the
+  8-bit path of ``swscale`` does. It is faster, and good for computer-rendered frames. Compared
+  with the filter graph, an 8-bit value can differ by up to 3, because ``swscale`` rounds less
+  precisely.
 
-Compared with the filter graph of FFmpeg 5 and later, a 10-bit value can differ by up to 13, and by
-about 1 on average. The cause is in the filter graph: it rounds the 10-bit samples to 8 bits before
-it applies the color matrix. The kernel keeps the 10 bits until the end, so its values are closer
-to the exact conversion. To convert 10-bit frames with the filter graph instead, set the environment
+With the filter graph, ``swscale`` interpolates the chroma rows of 10-bit 4:2:0 frames, and rounds
+the 10-bit samples to 8 bits before it applies the color matrix. The kernel keeps the 10 bits
+until the end. To convert 10-bit frames with the filter graph instead, set the environment
 variable ``SPDL_YUV_TO_RGB_10BIT=0`` before the first decoding in the process.
-
-The scale filter of FFmpeg 4 uses the bilinear filter of ``swscale``, not the bicubic one. With
-FFmpeg 4, a 10-bit 4:2:0 value of the kernel can differ from the filter graph's by more than 100
-at the edges of colors.
 
 When the decoder uses more than one thread, the kernel converts the frames on worker threads, while
 the decoder works on the next frames. A decoding starts with one worker thread. When 8 frames wait
@@ -456,8 +452,10 @@ The fastest implementation that the CPU supports is chosen at run time:
 
 On Windows, MSVC builds include the AVX2, AVX-512 and NEON implementations too. MSVC does not
 vectorize the portable C++ implementation, so there it is about 4 ns per pixel. The numbers are
-for one core, 8-bit 4:2:0, and vary with the CPU. The interpolation of the chroma rows of 10-bit
-4:2:0 frames makes the conversion up to two times slower.
+for one core, 8-bit 4:2:0 with ``chroma_upsampling="nearest"``, and vary with the CPU. The bilinear
+chroma makes the conversion 2 to 3 times slower (AVX-512: about 0.4 ns per pixel for video, and
+0.6 ns per pixel for JPEG images, whose color arithmetic is more precise). For a JPEG image, this
+is 5 % to 11 % of the decoding time.
 
 .. _decoding-selected-frames:
 

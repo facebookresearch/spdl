@@ -34,7 +34,9 @@ std::unique_ptr<detail::DirectConverter> make_converter(
     const std::optional<std::string>& filter_desc) {
   return filter_desc
       ? detail::DirectConverter::create(
-            *filter_desc, ChromaUpsamplingMode::Nearest, is_multithreaded(cfg))
+            *filter_desc,
+            cfg ? cfg->chroma_upsampling : ChromaUpsamplingMode::Bilinear,
+            is_multithreaded(cfg))
       : nullptr;
 }
 

@@ -103,11 +103,14 @@ Generator<AVFramePtr> _decode_packet(
 
 #undef TS
 
+// With `direct`, the frames that `convert_to_rgb24` converts are converted
+// with it instead of the filter graph.
 Generator<AVFramePtr> decode_packets(
     AVCodecContextPtr& codec_ctx,
     const std::vector<AVPacket*>& packets,
     std::optional<FilterGraphImpl>& filter,
-    bool flush) {
+    bool flush,
+    std::optional<ChromaUpsamplingMode> direct = std::nullopt) {
   for (auto* packet : _stream_packet(packets, flush)) {
     if (!filter) {
       for (auto&& frame : _decode_packet(codec_ctx, packet, false)) {
@@ -115,6 +118,10 @@ Generator<AVFramePtr> decode_packets(
       }
     } else {
       for (auto&& frame : _decode_packet(codec_ctx, packet, !packet)) {
+        if (frame && direct && can_convert_to_rgb24(frame.get(), *direct)) {
+          co_yield convert_to_rgb24(frame.get(), *direct);
+          continue;
+        }
         for (auto&& filtered : filter->filter(frame.get())) {
           co_yield std::move(filtered);
         }
@@ -205,7 +212,12 @@ DecoderImpl<media>::DecoderImpl(
       lazy_filter_graph_(
           is_lazy_filter_graph<media>(filter_desc, codec_ctx_->pkt_timebase)),
       filter_graph_(make_filter_graph(filter_desc, lazy_filter_graph_)),
-      chroma_(cfg ? cfg->chroma_upsampling : ChromaUpsamplingMode::Bilinear) {}
+      chroma_(cfg ? cfg->chroma_upsampling : ChromaUpsamplingMode::Bilinear),
+      direct_(
+          media == MediaType::Video && filter_desc &&
+                  is_rgb24_conversion(*filter_desc)
+              ? std::optional{chroma_}
+              : std::nullopt) {}
 
 template <MediaType media>
 DecoderImpl<media>::~DecoderImpl() {
@@ -245,11 +257,16 @@ FramesPtr<media> decode_all(
     const Packets<media>& packets,
     std::optional<FilterGraphImpl>& filter,
     Rational time_base,
-    int num_frames) {
+    int num_frames,
+    std::optional<ChromaUpsamplingMode> direct) {
   auto ret = std::make_unique<Frames<media>>(packets.id, time_base);
   int num_yielded = 0;
   for (auto&& frame : detail::decode_packets(
-           codec_ctx, detail::get_packets(packets.pkts), filter, true)) {
+           codec_ctx,
+           detail::get_packets(packets.pkts),
+           filter,
+           true,
+           direct)) {
     ret->push_back(frame.release());
     num_yielded += 1;
     if (num_frames > 0 && num_yielded >= num_frames) {
@@ -265,7 +282,12 @@ FramesPtr<media> DecoderImpl<media>::decode_packets(
     PacketsPtr<media> packets,
     int num_frames) {
   return decode_all(
-      codec_ctx_, *packets, filter_graph_, get_output_time_base(), num_frames);
+      codec_ctx_,
+      *packets,
+      filter_graph_,
+      get_output_time_base(),
+      num_frames,
+      direct_);
 }
 
 namespace {
@@ -388,7 +410,8 @@ void DecoderImpl<media>::decode_window(
            codec_ctx_,
            detail::get_packets(packets->pkts),
            raw ? no_filter : filter_graph_,
-           true)) {
+           true,
+           raw ? std::nullopt : direct_)) {
     // For video, we manualy apply timestamps.
     if (packets->timestamp && frame &&
         !is_within_window(to_rational(frame->pts, tb), s, e)) {
@@ -507,11 +530,10 @@ CPUBufferPtr DecoderImpl<media>::decode_packets_to_buffer(
     VideoBufferWriter writer{capacity, std::move(storage)};
     // With decoder threads, the conversions run on a thread of their own, so
     // that converting a frame does not delay feeding the decoder.
-    if (auto converter = filter_desc_ ? DirectConverter::create(
-                                            *filter_desc_,
-                                            ChromaUpsamplingMode::Nearest,
-                                            codec_ctx_->thread_count != 1)
-                                      : nullptr) {
+    if (auto converter = filter_desc_
+            ? DirectConverter::create(
+                  *filter_desc_, chroma_, codec_ctx_->thread_count != 1)
+            : nullptr) {
       decode_window(
           std::move(packets),
           num_frames,
@@ -673,6 +695,10 @@ void DecoderImpl<media>::decode_selected(
       sink(std::move(frame));
       return;
     }
+    if (frame && direct_ && can_convert_to_rgb24(frame.get(), *direct_)) {
+      sink(convert_to_rgb24(frame.get(), *direct_));
+      return;
+    }
     for (auto&& filtered : filter_graph_->filter(frame.get())) {
       sink(std::move(filtered));
     }
@@ -766,7 +792,7 @@ Generator<FramesPtr<media>> DecoderImpl<media>::flush()
 {
   std::vector<AVPacket*> dummy{};
   auto decoding =
-      detail::decode_packets(codec_ctx_, dummy, filter_graph_, true);
+      detail::decode_packets(codec_ctx_, dummy, filter_graph_, true, direct_);
 
   if constexpr (media == MediaType::Video) {
     for (auto&& frames : yield_video_frames(
@@ -796,7 +822,11 @@ Generator<FramesPtr<media>> DecoderImpl<media>::streaming_decode_packets(
 {
   auto tb = get_output_time_base();
   auto decoding = detail::decode_packets(
-      codec_ctx_, detail::get_packets(packets->pkts), filter_graph_, false);
+      codec_ctx_,
+      detail::get_packets(packets->pkts),
+      filter_graph_,
+      false,
+      direct_);
 
   if constexpr (media == MediaType::Video) {
     for (auto&& frames : yield_video_frames(
