@@ -18,7 +18,7 @@ It does the following:
 2. Activate the thread-local CUDA stream.
 3. Move the data to page-locked memory (pin-memory).
 4. Instruct asynchronous data transfer to the GPU (``cudaMemcpyAsync()``).
-5. Synchronize the stream to ensure that the transfer is completed.
+5. Wait for a CUDA event recorded on the stream, to ensure that the transfer is completed.
 
 The function is intended to be executed in a background thread, so the above steps
 allow continuous streaming of data to the GPU.

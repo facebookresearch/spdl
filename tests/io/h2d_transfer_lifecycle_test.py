@@ -32,14 +32,34 @@ class _Stream:
             raise error
 
 
+class _Event:
+    def __init__(self, blocking: bool) -> None:
+        self.blocking = blocking
+        self.stream: _Stream | None = None
+
+    def record(self, stream: _Stream) -> None:
+        self.stream = stream
+
+    def synchronize(self) -> None:
+        # The helper waits only through events, so injected failures surface here.
+        assert self.stream is not None
+        self.stream.synchronize()
+
+
 class _Cuda:
     def __init__(self) -> None:
         self.events: list[str] = []
         self.transfer_stream = _Stream(self.events)
         self.current_device: object = "cuda:0"
+        self.created_events: list[_Event] = []
 
     def Stream(self, device: object) -> _Stream:
         return self.transfer_stream
+
+    def Event(self, *, blocking: bool = False) -> _Event:
+        event = _Event(blocking)
+        self.created_events.append(event)
+        return event
 
     def stream(self, stream: object):
         return nullcontext()
@@ -110,6 +130,18 @@ class H2DTransferLifecycleTest(unittest.TestCase):
         self.assertEqual(result.recorded_on, ("default", "cuda:1"))
         self.assertEqual(self.cuda.events, ["enqueue", "synchronize", "record_default"])
         self.assertEqual(self.transfer._batch_cache, [])
+
+    def test_waits_use_blocking_events_on_transfer_stream(self) -> None:
+        """Every host wait sleeps on a blocking event recorded on the transfer stream."""
+        first, later = _Tensor(self.cuda), _Tensor(self.cuda)
+        self.transfer(first)
+        later.fail_pin = True
+        with self.assertRaisesRegex(ValueError, "traversal root"):
+            self.transfer([_Tensor(self.cuda), later])
+        self.assertEqual(len(self.cuda.created_events), 2)
+        for event in self.cuda.created_events:
+            self.assertTrue(event.blocking)
+            self.assertIs(event.stream, self.cuda.transfer_stream)
 
     def test_later_leaf_failure_drains_before_preserving_primary_error(self) -> None:
         """Earlier copies complete before a later recursive leaf exception unwinds."""

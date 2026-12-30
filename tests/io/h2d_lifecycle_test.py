@@ -30,14 +30,34 @@ class _Stream:
             raise error
 
 
+class _Event:
+    def __init__(self, blocking: bool) -> None:
+        self.blocking = blocking
+        self.stream: _Stream | None = None
+
+    def record(self, stream: _Stream) -> None:
+        self.stream = stream
+
+    def synchronize(self) -> None:
+        # The helper waits only through events, so injected failures surface here.
+        assert self.stream is not None
+        self.stream.synchronize()
+
+
 class _Cuda:
     def __init__(self) -> None:
         self.events: list[str] = []
         self.transfer_stream = _Stream(self.events)
         self.current_device: object = "cuda:0"
+        self.created_events: list[_Event] = []
 
     def Stream(self, device: object) -> _Stream:
         return self.transfer_stream
+
+    def Event(self, *, blocking: bool = False) -> _Event:
+        event = _Event(blocking)
+        self.created_events.append(event)
+        return event
 
     def stream(self, stream: object):
         return nullcontext()
@@ -158,6 +178,11 @@ class H2DLifecycleTest(unittest.TestCase):
         self.assertIsNone(pool._segs)
         pool.unlink()
         self.assertEqual(self.cuda.events.count("enqueue"), 1)
+        # One failed wait, five failed drains, then a drain and a wait that succeed.
+        self.assertEqual(len(self.cuda.created_events), 8)
+        for event in self.cuda.created_events:
+            self.assertTrue(event.blocking)
+            self.assertIs(event.stream, self.cuda.transfer_stream)
 
     def test_failed_sync_keeps_external_storage_until_proven_retry(self) -> None:
         """Unknown DMA completion retains shared storage independently of dropped inputs."""
