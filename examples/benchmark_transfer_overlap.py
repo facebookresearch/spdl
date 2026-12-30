@@ -31,23 +31,42 @@ Use ``--samples-output`` to retain paired per-trial measurements.
 Measured steady-state result
 ----------------------------
 
-One run used a 64 MiB uint8 payload on an NVIDIA A100 MIG 3g.20gb with
-CUDA 13.3. After three warmup blocks, 20 paired randomized blocks produced the
-following SPDL medians. The foreground workload was a 2048-square ``torch.mm``.
+These results were measured with SPDL 0.10.0 on one NVIDIA H100 GPU (full
+GPU, CUDA 13.0 runtime), with Python 3.14 and the free-threaded Python 3.14t
+(the two Python builds used the same packages). Earlier versions of this
+page showed results from a partition of a different GPU (A100 MIG 3g.20gb);
+the transfer on the H100 is about 2.3 to 3.5 times as fast, so the absolute numbers
+and the speedups differ from those results.
+The payload was 64 MiB of uint8. After three warmup blocks, 20 paired
+randomized blocks produced the following SPDL medians. The foreground workload
+was a 2048-square ``torch.mm``.
 
-::
+Python 3.14::
 
     Tensors  Compute   Transfer  Serialized  Concurrent  Paired speedup (95% CI)
-          1  7.611 ms  5.700 ms   13.325 ms     7.754 ms  1.716x [1.706, 1.725]
-         32  7.568 ms  5.854 ms   13.404 ms     7.749 ms  1.730x [1.726, 1.737]
-        256  7.565 ms  6.617 ms   14.241 ms     7.760 ms  1.835x [1.823, 1.842]
+          1  8.405 ms  1.635 ms    9.995 ms    8.599 ms  1.164x [1.149, 1.187]
+         32  8.415 ms  1.731 ms   10.182 ms    8.535 ms  1.185x [1.175, 1.196]
+        256  8.241 ms  2.856 ms   11.158 ms    8.382 ms  1.324x [1.300, 1.343]
+
+Python 3.14t (free-threaded)::
+
+    Tensors  Compute   Transfer  Serialized  Concurrent  Paired speedup (95% CI)
+          1  8.062 ms  1.639 ms    9.780 ms    8.133 ms  1.193x [1.184, 1.214]
+         32  8.123 ms  1.740 ms   10.019 ms    8.340 ms  1.200x [1.182, 1.219]
+        256  7.894 ms  2.916 ms   10.866 ms    8.022 ms  1.358x [1.338, 1.362]
+
+The transfer is short compared with the compute, so the speedup is limited:
+the concurrent makespan is within about 0.2 ms of the compute alone, so almost
+all of the transfer is hidden. The speedup increases with the number of
+tensors because the transfer takes longer.
 
 These are steady-state results: validation and warmup prime the pinned-memory
-and allocator caches before timing. Direct PyTorch transfer medians were
-5.628, 5.807, and 6.599 ms for the same three cases, respectively. The SPDL
-wrapper therefore remained within 1.3% of the underlying transfer primitive
-while preserving nested-batch handling and stream reuse. These measurements do
-not characterize first-call or allocator-cache growth latency.
+and allocator caches before timing. Direct PyTorch transfer medians on Python
+3.14 were 1.610, 1.807, and 2.837 ms for the same three cases, respectively.
+The SPDL wrapper therefore remained within 8% of the underlying transfer
+primitive on both Python builds while preserving nested-batch handling and
+stream reuse. These measurements do not characterize first-call or
+allocator-cache growth latency.
 """
 
 import argparse
