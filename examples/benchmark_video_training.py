@@ -66,9 +66,12 @@ and each batch carries an event the training step waits for.
 
 **Results**
 
-One host with 8 NVIDIA H100 GPUs, Kinetics-400 clips (H.264, up to 720p) on
-local disk, 600 measured steps after 100 warmup steps per run, arms
-alternating within a job, mean ± standard deviation over runs. ``% of
+These results were measured with SPDL 0.10.0 on one host with 8 NVIDIA H100
+GPUs, with Python 3.14 and the free-threaded Python 3.14t (the two Python
+builds used the same packages; ``sys._is_gil_enabled()`` was ``False`` on
+Python 3.14t for both models). Kinetics-400 clips (H.264, up to 720p) on local
+disk, 600 measured steps after 100 warmup steps per run, arms alternating
+within a job, mean and standard deviation (SD) over 2 runs. ``% of
 model-only`` is the throughput as a fraction of the ``synthetic`` arm's. A
 model that is the bottleneck cannot show a gain from any loader.
 
@@ -76,29 +79,60 @@ VideoMAE ViT-B/16:
 
 .. code-block:: text
 
-   arm                              samples/s    % of model-only   CPU %
-   no loader (model only)          1,398 ± 4               100%          3.6
-   cpu (64 decode threads/rank)      338 ± 2                24%         77.2
-   nvdec (7 threads/rank)            359 ± 0                26%          6.5
-   nvdec (28 threads/rank)           444 ± 1                32%         12.3
-   cuda_video_decoders (32 threads)  553 ± 6                40%         20.7
+   arm                                Python   samples/s   SD   % of model-only   CPU %
+   ------------------------------------------------------------------------------------
+   no loader (model only)             3.14         1,519    4               100%     3.6
+   no loader (model only)             3.14t        1,523    6               100%     3.6
+   cpu (64 decode threads/rank)       3.14           323    0                21%    75.9
+   cpu (64 decode threads/rank)       3.14t          341    1                22%    77.2
+   nvdec (7 threads/rank)             3.14           470    1                31%    10.3
+   nvdec (7 threads/rank)             3.14t          471    1                31%    10.5
+   nvdec (28 threads/rank)            3.14           669    2                44%    26.2
+   nvdec (28 threads/rank)            3.14t          652    6                43%    29.2
+   cuda_video_decoders (32 threads)   3.14           701    1                46%    21.1
+   cuda_video_decoders (32 threads)   3.14t          689    2                45%    20.7
 
 ``CPU %`` is the CPU time of the trainer and loader processes as a percentage
 of the host's CPUs. With VideoMAE's input, data loading is the bottleneck. The
-NVDEC arm with enough threads is 31% faster than the CPU arm, at a sixth of its
-CPU. With R3D-18 (a light model, 0.5 s windows), the CPU arm reaches 1,629
-samples/s (47% of model-only) and the NVDEC arm 1,807 with 14 threads per rank.
-
-With ``cuda_video_decoders`` (32 decoding threads per rank), training reaches
-553 samples/s, 40% of model-only and 25% more than the NVDEC arm, at a quarter
+NVDEC arm with enough threads (28 per rank) is about twice as fast as the CPU
+arm, at about a third of its CPU. With ``cuda_video_decoders`` (32 decoding
+threads per rank), training reaches 701 samples/s on Python 3.14, 46% of
+model-only and 5% more than the NVDEC arm with 28 threads, at about a quarter
 of the CPU arm's CPU. It is limited by the NVDEC engines and by the decoders'
-interference with the training step in the same process (see below). With
-R3D-18, ``cuda_video_decoders`` reaches 2,244 samples/s, 64% of model-only and 38%
-more than the CPU arm.
+interference with the training step in the same process (see below). The two
+Python builds give about the same results with VideoMAE (within 6%).
+
+R3D-18 (a light model, 0.5 s windows):
+
+.. code-block:: text
+
+   arm                                Python   samples/s   SD   % of model-only   CPU %
+   ------------------------------------------------------------------------------------
+   no loader (model only)             3.14         3,601    1               100%     3.6
+   no loader (model only)             3.14t        3,611    2               100%     3.6
+   cpu (default threads)              3.14         1,409   13                39%    46.1
+   cpu (default threads)              3.14t        1,687    9                47%    56.7
+   nvdec (14 threads/rank)            3.14         1,671   17                46%     9.3
+   nvdec (14 threads/rank)            3.14t        1,805   13                50%     9.5
+   cuda_video_decoders (32 threads)   3.14         2,075    6                58%    10.9
+   cuda_video_decoders (32 threads)   3.14t        2,491    1                69%    11.2
+
+With R3D-18, ``cuda_video_decoders`` reaches 2,075 samples/s on Python 3.14,
+58% of model-only and 47% more than the CPU arm. On Python 3.14t, the CPU arm
+and ``cuda_video_decoders`` are about 20% faster than on Python 3.14 (1,687 and
+2,491 samples/s), and ``cuda_video_decoders`` reaches 69% of model-only.
+
+The following figure shows the VideoMAE results on both Python builds.
 
 .. image:: ../../_static/data/example_benchmark_video_training_h100.png
 
 **Where to run** ``cuda_video_decoders``
+
+.. note::
+
+   The results in this section, the AMD MI300X section and the hybrid
+   decoding section below were measured with SPDL 0.10.0 pre-release builds,
+   not with the release.
 
 With ``cuda_video_decoders`` in the trainer process, a training step on the H100
 host takes about 175 ms even when its batch is ready, against 91 ms for the
