@@ -80,7 +80,19 @@ class TeardownToken {
 };
 
 constexpr uintptr_t kPerThreadDefaultStream = 0x2;
-constexpr int kLanesPerEngine = 2;
+// Without `num_lanes`: up to `kMaxLanesPerEngine` clips decode at once per
+// engine, and `kMinLanesPerEngine` always can. Beyond those, a clip starts
+// only while the load of the running clips stays within
+// `kLoadPerEngine` 1080p pictures per engine (see `get_picture_load`).
+//
+// One session leaves its engine idle between pictures, longer for small
+// pictures, which decode fast: small pictures need about 6 sessions per
+// engine to keep it busy, 1080p about 3. Each session holds a decoder, so
+// sizing the concurrency by picture size adds decoders only where they add
+// throughput.
+constexpr int kMinLanesPerEngine = 2;
+constexpr int kMaxLanesPerEngine = 6;
+constexpr int kLoadPerEngine = 3;
 
 void check_frame_indices(const std::vector<int64_t>& indices) {
   for (const auto i : indices) {
@@ -239,6 +251,7 @@ std::vector<DecodeJobPtr> split_clip(DecodeJobPtr clip, size_t max_parts) {
     part->color_range = clip->color_range;
     part->container_color = clip->container_color;
     part->alloc_event = clip->alloc_event;
+    part->load = clip->load;
     part->split = split;
     part->first_slot = slot;
     slot += frames;
@@ -511,10 +524,15 @@ class CudaVideoDecodersImpl
     destroyer_ = std::make_unique<Destroyer>(device_->context());
     pool_ = std::make_unique<DecoderPool>(
         *destroyer_, options_.size_buckets, options_.max_memory_bytes);
-    // A lane also spends time on the host per clip (parsing, waiting for
-    // frames, setup), so one lane does not keep an engine busy on short clips.
     const int num_lanes =
-        options_.num_lanes.value_or(kLanesPerEngine * engines_);
+        options_.num_lanes.value_or(kMaxLanesPerEngine * engines_);
+    if (!options_.num_lanes) {
+      queue_.set_admission(
+          Admission{
+              .min_running = static_cast<size_t>(kMinLanesPerEngine * engines_),
+              .max_load =
+                  kLoadPerEngine * engines_ * get_picture_load(1920, 1088)});
+    }
     for (int i = 0; i < num_lanes; ++i) {
       lanes_.push_back(
           std::make_unique<Lane>(
@@ -575,6 +593,8 @@ class CudaVideoDecodersImpl
       max_frames = options.frame_indices.size();
     }
     const auto format = options.format;
+    const auto load = get_picture_load(
+        packets->codec->get_width(), packets->codec->get_height());
     auto job = std::make_shared<DecodeJob>(
         std::move(packets),
         format,
@@ -583,6 +603,7 @@ class CudaVideoDecodersImpl
         height,
         max_frames,
         std::move(queue));
+    job->load = load;
     job->frame_indices = std::move(options.frame_indices);
     // Frames selected out of order (e.g. overlapping clips) are decoded in
     // order and written to their output positions.
@@ -645,6 +666,7 @@ class CudaVideoDecodersImpl
             impl->give_back(std::move(decoder));
           }
         });
+    stream->load = get_picture_load(codec.get_width(), codec.get_height());
     std::lock_guard<std::mutex> lock{start_mutex_};
     if (shut_down_) {
       throw std::runtime_error("The decoders have been shut down.");
@@ -684,6 +706,7 @@ class CudaVideoDecodersImpl
     job->color_matrix = stream->color_matrix;
     job->color_range = stream->color_range;
     job->container_color = stream->container_color;
+    job->load = stream->load;
     job->chunk = std::make_shared<StreamChunk>(stream, std::move(queue), flush);
     job->chunk->rejected = rejected;
     auto future = job->chunk->future;

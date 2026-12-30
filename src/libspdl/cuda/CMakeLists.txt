@@ -37,6 +37,7 @@ if (SPDL_USE_NVCODEC)
     nvdec/batcher.cpp
     nvdec/caps.cpp
     nvdec/decoders.cpp
+    nvdec/detail/admission.cpp
     nvdec/detail/codec.cpp
     nvdec/detail/create_info.cpp
     nvdec/detail/decoder_pool.cpp

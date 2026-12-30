@@ -201,12 +201,14 @@ class CudaVideoDecoders:
       queue, after allocating its output buffer on the calling thread.
       :py:meth:`decode` then waits for the clip with the GIL released.
     - **Thread pool**: a fixed pool of ``L`` worker threads, called lanes
-      (``num_lanes``, by default ``2 x E``). Each lane takes the next clip from
+      (``num_lanes``, by default ``6 x E``). Each lane takes the next clip from
       the queue and decodes it: it parses the bitstream (with one parser per
       codec, kept across clips), leases a decoder, submits the pictures and
-      copies the frames into the output. So ``L`` clips are decoded
-      concurrently, however many threads call the decoding methods. The lanes
-      never take the GIL.
+      copies the frames into the output. So up to ``L`` clips are decoded
+      concurrently, however many threads call the decoding methods. By
+      default, how many of them run at once depends on the picture size (see
+      ``num_lanes`` of :py:func:`cuda_video_decoders`). The lanes never take
+      the GIL.
     - **Decoder pool**: the NVDEC decoders, shared by all lanes. A decoder can
       decode any stream of its codec, chroma format and bit depth up to the
       size it was created for, and reconfiguring it for another size takes
@@ -225,19 +227,19 @@ class CudaVideoDecoders:
       :py:meth:`shutdown`.
     - **NVDEC engines**: the ``E`` hardware decode engines of the GPU, shared
       with other processes. Lanes are not bound to engines: the driver
-      spreads the pictures of all decoders over all engines. A lane also
-      spends time on the host for each clip (parsing, waiting for decoded
-      frames, setup), hence two lanes per engine by default.
+      spreads the pictures of all decoders over all engines. One decoder
+      leaves its engine idle between pictures, longer for small pictures,
+      which decode fast, hence several lanes per engine by default.
 
     The device side is initialized when the object is entered as a context
     manager, or at the first decoding call otherwise.
 
     .. admonition:: Threads used
 
-       ``num_lanes`` worker threads (by default, twice the number of NVDEC
-       engines of the device) and one thread that destroys evicted decoders.
-       A busy worker uses about 0.1 CPU core, mostly for bitstream parsing.
-       The worker threads never take the GIL.
+       ``num_lanes`` worker threads (by default, six times the number of
+       NVDEC engines of the device) and one thread that destroys evicted
+       decoders. A busy worker uses about 0.1 CPU core, mostly for bitstream
+       parsing. The worker threads never take the GIL.
 
     .. admonition:: Compared with :py:class:`NvDecDecoder`
 
@@ -879,15 +881,31 @@ def cuda_video_decoders(
             decoders. The least recently used idle decoders beyond it are
             destroyed in the background. ``None`` means no cap.
         num_lanes: Number of clips decoded concurrently, each on a worker
-            thread. A clip never uses more than one engine, and a worker also
-            spends time on the host per clip, so the default is twice the
-            number of NVDEC engines of the device. Fewer lanes use less GPU
-            memory; more help when clips are very short.
+            thread with its own decoder. One decoder leaves its engine idle
+            between pictures, longer for small pictures, which decode fast.
+            So by default (``None``), the number of clips decoded at once
+            depends on their size: up to 6 per NVDEC engine for pictures up to
+            about 1366x768, 3 per engine for 1080p, and always at least 2 per
+            engine (the earlier default). There are 6 worker threads per
+            engine, and a clip starts only when the total size of the
+            pictures being decoded allows it. So the extra decoders, and
+            their GPU memory, are created only where they add throughput, and
+            only when enough clips are in flight. An explicit value decodes
+            exactly that many clips at once, whatever their size. Fewer lanes
+            use less GPU memory (one decoder each).
+
+            The outputs of the clips in flight usually take more memory than
+            the decoders, so bound the clips in flight on the caller side.
 
     Returns:
         The decoders.
 
     .. versionadded:: 0.10.0
+
+    .. versionchanged:: 0.11.0
+
+       By default, the number of clips decoded at once depends on the picture
+       size, up to 6 per engine. It was 2 per engine for all sizes.
     """
     log_api_usage_once("spdl.io.cuda_video_decoders")
     native = _libspdl_cuda._CudaVideoDecoders(  # type: ignore[attr-defined]

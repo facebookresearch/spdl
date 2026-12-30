@@ -160,6 +160,8 @@ class StreamState {
   const std::shared_ptr<const CUDAConfig> config;
   // Returns the decoder to the pool when the stream is destroyed open.
   const std::function<void(PooledDecoder)> give_back;
+  // The engine load of a chunk (see `DecodeJob::load`).
+  int64_t load = 0;
 
   // Used by the lane processing a chunk only.
   ParserContext ctx;
