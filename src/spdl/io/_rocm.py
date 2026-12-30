@@ -294,7 +294,12 @@ class RocmVideoDecoders:
                 - ``"rgb"``, ``"bgr"``: planar ``uint8``
                   ``[num_frames, 3, height, width]``, converted on the GPU
                   from the decoder output with ``color_matrix`` and
-                  ``color_range``; the conversion of :py:class:`CudaVideoDecoders`.
+                  ``color_range``, as SPDL's CPU decoding converts them by
+                  default (``chroma_upsampling="bilinear"`` of
+                  :py:func:`decode_config`: the chroma interpolated at the
+                  stream's chroma location), so the output is the same as
+                  the CPU's. 10-bit streams are converted from their 10-bit
+                  samples.
             color_matrix: The matrix of the RGB/BGR conversion: ``"auto"``
                 (follow the stream's tags; BT.601 when untagged), ``"bt601"``,
                 ``"bt709"`` or ``"bt2020"``. See

@@ -21,6 +21,7 @@ from spdl.io.utils import get_ffmpeg_versions
 
 from ..fixture import (
     assert_rgb_close,
+    bilinear_rgb,
     bt601_nearest_chroma_rgb,
     FFMPEG_CLI,
     get_sample,
@@ -180,16 +181,40 @@ class TestDecodeToBuffer(unittest.TestCase):
         ref = _reference(path, spdl.io.get_video_filter_desc())
         self.assert_same(spdl.io.load_video(path), ref, RGB_ATOL_10BIT)
 
+    def test_bilinear_video(self) -> None:
+        """By default, 8-bit video frames are within 1 of the bilinear chroma
+        of the decoded planes at the stream's chroma location (H.264 without
+        one: the columns cosited, the rows centered), converted with the
+        stream's matrix and range in floating point. Decoding the frames and
+        converting them gives the same bytes."""
+        path = _sample("8bit")
+        hyp = spdl.io.to_numpy(spdl.io.load_video(path))
+        frames = spdl.io.decode_packets(spdl.io.demux_video(path))
+        np.testing.assert_array_equal(
+            spdl.io.to_numpy(spdl.io.convert_frames(frames)), hyp, strict=True
+        )
+        planes = [
+            spdl.io.to_numpy(spdl.io.load_video(path, filter_desc=f"extractplanes={c}"))
+            for c in "yuv"
+        ]
+        for i in range(hyp.shape[0]):
+            ref = bilinear_rgb(
+                [p[i, ..., 0] for p in planes], 1, True, False, 0.2126, 0.0722, False, 8
+            )
+            assert_rgb_close(hyp[i], ref, atol=1)
+
     def test_odd_size_video(self) -> None:
-        """The frames of an 8-bit 4:2:0 video with an odd width and height are
-        converted with SPDL's kernel: each pixel takes the nearest chroma
-        sample, the last column and row included."""
+        """With ``chroma_upsampling="nearest"``, the frames of an 8-bit 4:2:0
+        video with an odd width and height are converted with SPDL's kernel:
+        each pixel takes the nearest chroma sample, the last column and row
+        included."""
         cmd = (
             f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i testsrc=size=33x17:rate=25 "
             "-frames:v 4 -pix_fmt yuv420p -c:v ffv1 sample.nut"
         )
         sample = get_sample(cmd)
-        hyp = spdl.io.to_numpy(spdl.io.load_video(sample.path))
+        nearest = spdl.io.decode_config(chroma_upsampling="nearest")
+        hyp = spdl.io.to_numpy(spdl.io.load_video(sample.path, decode_config=nearest))
         self.assertEqual(hyp.shape, (4, 17, 33, 3))
         planes = [
             spdl.io.to_numpy(

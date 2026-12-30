@@ -96,46 +96,21 @@ union RGB24 {
 };
 
 ////////////////////////////////////////////////////////////////////////////////
-// P016 (10-bit 4:2:0)
+// NV12 and P016 (8-bit and 10-bit 4:2:0)
 ////////////////////////////////////////////////////////////////////////////////
-// The weights of `core::detail::kChromaTaps`, passed to the kernel by value.
-struct ChromaTaps {
-  int w[2][4];
-};
-
-constexpr ChromaTaps make_chroma_taps() {
-  ChromaTaps ret{};
-  for (int p = 0; p < 2; ++p) {
-    for (int t = 0; t < 4; ++t) {
-      ret.w[p][t] = core::detail::kChromaTaps[p][t];
-    }
-  }
-  return ret;
-}
-
-constexpr ChromaTaps kChromaTaps = make_chroma_taps();
-
-constexpr int kMax10 = 1023;
-
 // The 10-bit sample `i` of a P016 row (the value is in the 10 most
 // significant bits).
 __device__ inline int p016_sample(const uint8_t* row, size_t i) {
   return reinterpret_cast<const uint16_t*>(row)[i] >> 6;
 }
 
-// The chroma sample `i` (U or V) of the interleaved chroma rows `r`,
-// interpolated with the weights `w`, with the arithmetic of
-// `core::detail::kChromaTermBits`.
-__device__ inline int
-interpolate(const uint8_t* const* r, const int* w, int i) {
-  using core::detail::kChromaTapBits;
-  using core::detail::kChromaTermBits;
-  int sum = 1 << (kChromaTermBits - 1);
-  for (int t = 0; t < 4; ++t) {
-    sum += (p016_sample(r[t], i) * w[t]) >> (kChromaTapBits - kChromaTermBits);
-  }
-  sum >>= kChromaTermBits;
-  return sum < 0 ? 0 : (sum > kMax10 ? kMax10 : sum);
+// The sample `i` of a row of an NV12 (8 bits) or P016 (10 bits) surface.
+__device__ inline int surface_sample(const uint8_t* row, size_t i, uint8_t) {
+  return row[i];
+}
+
+__device__ inline int surface_sample(const uint8_t* row, size_t i, uint16_t) {
+  return p016_sample(row, i);
 }
 
 // The fixed-point conversion of `core::detail::YuvToRgbCoefficients`, for
@@ -150,6 +125,18 @@ __device__ inline uint8_t fixed_sat(int v) {
   return static_cast<uint8_t>(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
+// The chroma terms of the reference JPEG decoder (see
+// `core::detail::YuvToRgbCoefficients::jpeg`), with 5 fractional bits.
+__device__ inline int jpeg_red(int v) {
+  return ((91881 * v + 32768) >> 16) * 32;
+}
+__device__ inline int jpeg_green(int u, int v) {
+  return ((-22554 * u - 46802 * v + 32768) >> 16) * 32;
+}
+__device__ inline int jpeg_blue(int u) {
+  return ((116130 * u + 32768) >> 16) * 32;
+}
+
 template <class COLOR24, int Bits>
 __device__ inline COLOR24 fixed_yuv_to_rgb_pixel(
     int y,
@@ -160,9 +147,16 @@ __device__ inline COLOR24 fixed_yuv_to_rgb_pixel(
   constexpr int kScale = 1 << (Bits == 8 ? 7 : 5);
   constexpr int kRound = 1 << 4;
   const int yy = fixed_mul((y - c.y_offset) * kScale, c.cy);
+  COLOR24 rgb{};
+  if (c.jpeg) {
+    const int uu = u - c.c_offset, vv = v - c.c_offset;
+    rgb.c.r = fixed_sat(yy + jpeg_red(vv) + kRound);
+    rgb.c.g = fixed_sat(yy + jpeg_green(uu, vv) + kRound);
+    rgb.c.b = fixed_sat(yy + jpeg_blue(uu) + kRound);
+    return rgb;
+  }
   const int us = (u - c.c_offset) * kScale;
   const int vs = (v - c.c_offset) * kScale;
-  COLOR24 rgb{};
   rgb.c.r = fixed_sat(yy + fixed_mul(vs, c.crv) + kRound);
   rgb.c.g =
       fixed_sat(yy + fixed_mul(us, c.cgu) + fixed_mul(vs, c.cgv) + kRound);
@@ -170,43 +164,91 @@ __device__ inline COLOR24 fixed_yuv_to_rgb_pixel(
   return rgb;
 }
 
-// One thread per 2x2 block. The chroma rows `k - 2` to `k + 2` (the rows
-// beyond the edges repeat the edge rows) give the chroma of the luma rows
-// `2k` and `2k + 1`; horizontally, a chroma sample applies to its two pixels.
-template <class COLOR24>
-__global__ static void p016_to_planar_rgb24(
+// The siting of the chroma of `yuv420_to_planar_rgb24`, passed by value.
+struct Siting {
+  bool h_cosited;
+  bool v_cosited;
+};
+
+// The chroma sample (`p` 0: U, 1: V) of the pixel `(x, y)` of a 4:2:0 frame
+// of `width` x `height` pixels, with the interleaved chroma rows at `chroma`:
+// the bilinear interpolation of `core::detail::ChromaUpsampling` (replicated
+// when the chroma is at most 2 samples wide). As in the CPU conversion, the
+// chroma of an odd width or height has `(width + 1) / 2` samples per row and
+// `(height + 1) / 2` rows.
+template <typename T>
+__device__ inline int bilinear_chroma(
+    const uint8_t* chroma,
+    int pitch,
+    int width,
+    int height,
+    Siting siting,
+    int x,
+    int y,
+    int p) {
+  const int n = (width + 1) / 2, last_row = (height + 1) / 2 - 1;
+  const int k = y >> 1, kx = x >> 1;
+  const auto at = [&](int cx, int r) {
+    cx = min(max(cx, 0), n - 1);
+    return surface_sample(
+        chroma + static_cast<size_t>(r) * pitch, 2 * cx + p, T{});
+  };
+  if (n <= 2) {
+    return at(kx, k);
+  }
+  // The rows and their weights (they sum to 4).
+  int r1 = k, w0 = 4, w1 = 0;
+  if (!siting.v_cosited) {
+    r1 = (y & 1) ? min(k + 1, last_row) : max(k - 1, 0);
+    w0 = 3, w1 = 1;
+  } else if (y & 1) {
+    r1 = min(k + 1, last_row);
+    w0 = 2, w1 = 2;
+  }
+  const auto rows = [&](int cx) { return w0 * at(cx, k) + w1 * at(cx, r1); };
+  int sum = 0;
+  if (!siting.h_cosited) {
+    sum = (x & 1) ? 3 * rows(kx) + rows(kx + 1) : rows(kx - 1) + 3 * rows(kx);
+  } else {
+    sum = (x & 1) ? 2 * rows(kx) + 2 * rows(kx + 1) : 4 * rows(kx);
+  }
+  return (sum + ((x & 1) ? 7 : 8)) >> 4;
+}
+
+// One thread per pixel of an NV12 (`T` = `uint8_t`) or P016 (`uint16_t`)
+// surface: `height` rows of luma, then `(height + 1) / 2` rows of
+// interleaved chroma, `src_pitch` bytes apart.
+template <typename T, class COLOR24>
+__global__ static void yuv420_to_planar_rgb24(
     const uint8_t* src,
     int src_pitch,
     uint8_t* dst,
     int width,
     int height,
-    ChromaTaps taps,
+    Siting siting,
     core::detail::YuvToRgbCoefficients coefficients) {
-  const int x = (threadIdx.x + blockIdx.x * blockDim.x) * 2;
-  const int y = (threadIdx.y + blockIdx.y * blockDim.y) * 2;
-  if (x + 1 >= width || y + 1 >= height) {
+  const auto ux = threadIdx.x + blockIdx.x * blockDim.x;
+  const auto uy = threadIdx.y + blockIdx.y * blockDim.y;
+  if (ux >= static_cast<unsigned int>(width) ||
+      uy >= static_cast<unsigned int>(height)) {
     return;
   }
-  const int k = y / 2, ch = height / 2;
+  // Within the frame, so they fit `int`.
+  const auto x = static_cast<int>(ux), y = static_cast<int>(uy);
   const uint8_t* chroma = src + static_cast<size_t>(height) * src_pitch;
-  const uint8_t* rows[5];
-  for (int t = 0; t < 5; ++t) {
-    const int r = min(max(k - 2 + t, 0), ch - 1);
-    rows[t] = chroma + static_cast<size_t>(r) * src_pitch;
-  }
+  const int u =
+      bilinear_chroma<T>(chroma, src_pitch, width, height, siting, x, y, 0);
+  const int v =
+      bilinear_chroma<T>(chroma, src_pitch, width, height, siting, x, y, 1);
+  const int luma =
+      surface_sample(src + static_cast<size_t>(y) * src_pitch, x, T{});
+  constexpr int kBits = sizeof(T) == 1 ? 8 : 10;
+  const auto rgb =
+      fixed_yuv_to_rgb_pixel<COLOR24, kBits>(luma, u, v, coefficients);
   const size_t plane = static_cast<size_t>(width) * height;
-  for (int dy = 0; dy < 2; ++dy) {
-    const int u = interpolate(rows + dy, taps.w[dy], x);
-    const int v = interpolate(rows + dy, taps.w[dy], x + 1);
-    const uint8_t* luma = src + static_cast<size_t>(y + dy) * src_pitch;
-    uint8_t* out = dst + static_cast<size_t>(y + dy) * width + x;
-    for (int dx = 0; dx < 2; ++dx) {
-      const auto rgb = fixed_yuv_to_rgb_pixel<COLOR24, 10>(
-          p016_sample(luma, x + dx), u, v, coefficients);
-      for (int i = 0; i < 3; ++i) {
-        out[i * plane + dx] = rgb.v[i];
-      }
-    }
+  uint8_t* out = dst + static_cast<size_t>(y) * width + x;
+  for (int i = 0; i < 3; ++i) {
+    out[i * plane] = rgb.v[i];
   }
 }
 
@@ -362,28 +404,42 @@ void nv12_to_planar_bgr(
       "Failed to launch kernel nv12_to_planar_bgr<BGR24>");
 }
 
-void p016_to_planar_rgb(
+void yuv420_to_planar_rgb(
     CUstream stream,
     const uint8_t* src,
     int src_pitch,
+    bool high_depth,
     uint8_t* dst,
     int width,
     int height,
     bool bgr,
-    const core::YuvToRgb& coefficients) {
-  const auto c = core::detail::make_yuv_to_rgb_coefficients(coefficients, 10);
-  const auto dimGrid = dim3((width + 63) / 64, (height + 7) / 8);
-  const auto dimBlock = dim3(32, 4);
-  TRACE_EVENT("nvdec", "p016_to_planar_rgb");
-  if (bgr) {
-    p016_to_planar_rgb24<BGR24><<<dimGrid, dimBlock, 0, stream>>>(
-        src, src_pitch, dst, width, height, kChromaTaps, c);
+    const core::YuvToRgb& coefficients,
+    bool jpeg,
+    core::ChromaSiting h_siting,
+    core::ChromaSiting v_siting) {
+  const auto c = jpeg && !high_depth
+      ? core::detail::make_jpeg_yuv_to_rgb_coefficients()
+      : core::detail::make_yuv_to_rgb_coefficients(
+            coefficients, high_depth ? 10 : 8);
+  const Siting siting{
+      .h_cosited = h_siting == core::ChromaSiting::Cosited,
+      .v_cosited = v_siting == core::ChromaSiting::Cosited};
+  const auto dimGrid = dim3((width + 31) / 32, (height + 7) / 8);
+  const auto dimBlock = dim3(32, 8);
+  TRACE_EVENT("nvdec", "yuv420_to_planar_rgb");
+  const auto launch = [&](auto kernel) {
+    kernel<<<dimGrid, dimBlock, 0, stream>>>(
+        src, src_pitch, dst, width, height, siting, c);
+  };
+  if (high_depth) {
+    bgr ? launch(yuv420_to_planar_rgb24<uint16_t, BGR24>)
+        : launch(yuv420_to_planar_rgb24<uint16_t, RGB24>);
   } else {
-    p016_to_planar_rgb24<RGB24><<<dimGrid, dimBlock, 0, stream>>>(
-        src, src_pitch, dst, width, height, kChromaTaps, c);
+    bgr ? launch(yuv420_to_planar_rgb24<uint8_t, BGR24>)
+        : launch(yuv420_to_planar_rgb24<uint8_t, RGB24>);
   }
   CHECK_CUDA(
-      cudaPeekAtLastError(), "Failed to launch kernel p016_to_planar_rgb");
+      cudaPeekAtLastError(), "Failed to launch kernel yuv420_to_planar_rgb");
 }
 
 void p016_to_nv12(
@@ -410,9 +466,12 @@ void yuv444_to_planar_rgb(
     int width,
     int height,
     bool bgr,
-    const core::YuvToRgb& coefficients) {
-  const auto c = core::detail::make_yuv_to_rgb_coefficients(
-      coefficients, high_depth ? 10 : 8);
+    const core::YuvToRgb& coefficients,
+    bool jpeg) {
+  const auto c = jpeg && !high_depth
+      ? core::detail::make_jpeg_yuv_to_rgb_coefficients()
+      : core::detail::make_yuv_to_rgb_coefficients(
+            coefficients, high_depth ? 10 : 8);
   const auto dimGrid = dim3((width + 31) / 32, (height + 7) / 8);
   const auto dimBlock = dim3(32, 8);
   TRACE_EVENT("nvdec", "yuv444_to_planar_rgb");

@@ -30,6 +30,12 @@ def _frames(frames: Any) -> np.ndarray:
     return spdl.io.to_numpy(spdl.io.convert_frames(frames))
 
 
+# The RGB24 conversion of the filter graph, as filters that change the number
+# of frames (`fps`) give it. (The `null` filter keeps the filter graph: a pixel
+# format conversion alone takes SPDL's kernel.)
+_FILTER_GRAPH_RGB24 = "format=pix_fmts=rgb24,null"
+
+
 class TestSamplingConfig(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -46,9 +52,11 @@ class TestSamplingConfig(unittest.TestCase):
     def _packets(self) -> spdl.io.VideoPackets:
         return spdl.io.demux_video(self.src.path)
 
-    def _sample(self, config: Any) -> tuple[np.ndarray, list[float]]:
+    def _sample(
+        self, config: Any, filter_desc: str = "format=pix_fmts=rgb24"
+    ) -> tuple[np.ndarray, list[float]]:
         frames = spdl.io.sample_decode_video(
-            self._packets(), sampling_config=config, filter_desc="format=pix_fmts=rgb24"
+            self._packets(), sampling_config=config, filter_desc=filter_desc
         )
         # `convert_frames` consumes the frames.
         timestamps = [f.metadata.timestamps[0] for f in frames]
@@ -183,7 +191,8 @@ class TestSamplingConfig(unittest.TestCase):
                     )
                 )
                 frames, _ = self._sample(
-                    spdl.io.AllFrames(frame_rate=rate, frame_selection="nearest")
+                    spdl.io.AllFrames(frame_rate=rate, frame_selection="nearest"),
+                    _FILTER_GRAPH_RGB24,
                 )
                 np.testing.assert_array_equal(frames, ref)
 
@@ -409,11 +418,14 @@ class TestSamplingConfig(unittest.TestCase):
             timestamps = [f.metadata.timestamps[0] for f in frames]
             return _frames(frames), timestamps
 
+        full = _frames(
+            spdl.io.decode_packets(self._packets(), filter_desc=_FILTER_GRAPH_RGB24)
+        )
         array, timestamps = run([0, 10, 20])  # 1 second apart at 10 fps
         # 5 frames per second from the first selected frame to the last.
         self.assertEqual(timestamps[:10], [i / 5 for i in range(10)])
         for t, frame in zip(timestamps, array):
-            np.testing.assert_array_equal(frame, self.full[10 * int(t)])
+            np.testing.assert_array_equal(frame, full[10 * int(t)])
         np.testing.assert_array_equal(run([0, 10, 10, 20])[0], array)
         # Clips starting at 0, 15 and 30 cover all the frames.
         np.testing.assert_array_equal(
@@ -513,7 +525,7 @@ class TestFrameRateMatchesFpsFilter(unittest.TestCase):
                             sampling_config=spdl.io.AllFrames(
                                 frame_rate=rate, frame_selection="nearest"
                             ),
-                            filter_desc="format=pix_fmts=rgb24",
+                            filter_desc=_FILTER_GRAPH_RGB24,
                         )
                         np.testing.assert_array_equal(_frames(frames), ref)
                     with self.subTest(

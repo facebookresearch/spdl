@@ -366,13 +366,13 @@ constexpr std::pair<AVPixelFormat, YuvSubsampling> k10BitFormats[] = {
     {AV_PIX_FMT_YUV444P10LE, YuvSubsampling::S444}};
 
 TEST(DirectConverterTest, TenBitFramesTakeTheKernel) {
-  // 10-bit frames are converted directly, with interpolated chroma rows,
-  // on the worker or not.
+  // With `Nearest`, 10-bit frames are converted directly, with the nearest
+  // chroma sample, on the worker or not.
   for (const auto& [format, subsampling] : k10BitFormats) {
     SCOPED_TRACE(av_get_pix_fmt_name(format));
     const auto frames = make_10bit_frames(format);
     const auto expected =
-        kernel_10bit(frames, subsampling, ChromaUpsampling::Bicubic);
+        kernel_10bit(frames, subsampling, ChromaUpsampling::Replicate);
     for (const bool async : {false, true}) {
       auto converter = DirectConverter::create(
           get_10bit_filter_desc(format, kWidth, kHeight),
@@ -387,53 +387,30 @@ TEST(DirectConverterTest, TenBitFramesTakeTheKernel) {
   }
 }
 
-TEST(DirectConverterTest, TenBitIsCloseToTheFilterGraph) {
-  // The filter graph rounds the samples to 8 bits before its matrix, and
-  // interpolates the 4:2:0 chroma rows as the kernel does: the output is
-  // within 13 of it. With replicated chroma rows, the edges between chroma
-  // rows differ more.
-  for (const auto& [format, subsampling] : k10BitFormats) {
-    SCOPED_TRACE(av_get_pix_fmt_name(format));
-    const auto frames = make_10bit_frames(format);
-    const auto desc = get_10bit_filter_desc(format, kWidth, kHeight);
-    auto converter =
-        DirectConverter::create(desc, kNearest, false, false, true);
-    ASSERT_NE(converter, nullptr);
-    const auto expected = filter(desc, frames);
-    EXPECT_LE(max_diff(convert(*converter, frames), expected), 13);
-    if (subsampling == YuvSubsampling::S420) {
-      EXPECT_GT(
-          max_diff(
-              kernel_10bit(frames, subsampling, ChromaUpsampling::Replicate),
-              expected),
-          13);
-    }
-  }
-}
-
-TEST(DirectConverterTest, TenBitOddChromaSizesTakeTheFilterGraph) {
-  // With an odd width (4:2:0, 4:2:2) or an odd height (4:2:0), the filter
-  // graph scales the chroma to the luma size, so these frames take it. 4:4:4
-  // frames of any size are converted directly.
-  const std::tuple<AVPixelFormat, int, int, bool> cases[] = {
-      {AV_PIX_FMT_YUV420P10LE, 65, 48, false},
-      {AV_PIX_FMT_YUV420P10LE, 64, 49, false},
-      {AV_PIX_FMT_YUV422P10LE, 65, 48, false},
-      {AV_PIX_FMT_YUV422P10LE, 64, 49, true},
-      {AV_PIX_FMT_YUV444P10LE, 65, 49, true}};
-  for (const auto& [format, width, height, direct] : cases) {
+TEST(DirectConverterTest, TenBitOddChromaSizesTakeTheKernel) {
+  // 10-bit frames with an odd width or height are converted directly with
+  // either chroma upsampling.
+  const std::tuple<AVPixelFormat, YuvSubsampling, int, int> cases[] = {
+      {AV_PIX_FMT_YUV420P10LE, YuvSubsampling::S420, 65, 48},
+      {AV_PIX_FMT_YUV420P10LE, YuvSubsampling::S420, 64, 49},
+      {AV_PIX_FMT_YUV422P10LE, YuvSubsampling::S422, 65, 48},
+      {AV_PIX_FMT_YUV444P10LE, YuvSubsampling::S444, 65, 49}};
+  for (const auto& [format, subsampling, width, height] : cases) {
     SCOPED_TRACE(
         std::string(av_get_pix_fmt_name(format)) + " " + std::to_string(width) +
         "x" + std::to_string(height));
     const auto frames = make_10bit_frames(format, width, height);
     const auto desc = get_10bit_filter_desc(format, width, height);
-    auto converter =
-        DirectConverter::create(desc, kNearest, false, false, true);
-    ASSERT_NE(converter, nullptr);
-    const auto out = convert(*converter, frames);
-    EXPECT_EQ(converter->num_direct(), direct ? frames.size() : 0);
-    if (!direct) {
-      EXPECT_EQ(out, filter(desc, frames));
+    for (const auto mode : {kNearest, kBilinear}) {
+      auto converter = DirectConverter::create(desc, mode, false, false, true);
+      ASSERT_NE(converter, nullptr);
+      const auto out = convert(*converter, frames);
+      EXPECT_EQ(converter->num_direct(), frames.size());
+      if (mode == kNearest) {
+        EXPECT_EQ(
+            out,
+            kernel_10bit(frames, subsampling, ChromaUpsampling::Replicate));
+      }
     }
   }
 }

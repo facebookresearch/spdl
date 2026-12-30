@@ -631,9 +631,11 @@ def _resolve_filter_body(
     match media:
         case "audio":
             return _preprocessing.get_audio_filter_desc(timestamp=timestamp)
-        case "video":
-            return _preprocessing.get_video_filter_desc(timestamp=timestamp)
-        case "image":
+        case "video" | "image":
+            # The decoders drop the video frames outside of the time window
+            # themselves, so the filter does not trim them (see
+            # `get_filter_desc`). Thus, the filter only converts the pixel
+            # format, which SPDL's kernel does.
             return _preprocessing.get_video_filter_desc()
         case _:
             raise ValueError(f"Unexpected media type: {media}")
@@ -783,6 +785,18 @@ def decode_packets(
        by default. The values are different from version 0.10.0, most near
        color edges. To get the values of version 0.10.0, give
        ``decode_config=spdl.io.decode_config(chroma_upsampling="nearest")``.
+
+       Video frames whose filter only changes the pixel format to ``rgb24``
+       (the default) are converted with SPDL's kernel, as when they are
+       decoded into a buffer (they took the filter graph), and their chroma
+       is interpolated at the chroma location of the frames in the same way.
+       Thus, ``convert_frames(decode_packets(...))`` gives the same values
+       as :py:func:`~spdl.io.load_video`. The default filter of video
+       packets with a time window does not trim the frames (the decoder drops
+       the frames outside of the window), so these frames are converted with
+       the kernel too (they took the filter graph). With
+       ``chroma_upsampling="nearest"``, 8-bit values are within 3 of
+       version 0.10.0.
 
     Args:
         packets (AudioPackets, VideoPackets or ImagePackets): Packets object.
@@ -985,6 +999,13 @@ def decode_packets_nvdec(
        10-bit 4:2:0 videos are converted from their 10-bit samples, with the
        chroma interpolated as in SPDL's CPU decoding. They were converted
        from 8-bit samples, with each chroma sample copied to its 2x2 pixels.
+
+    .. versionchanged:: 0.11.0
+       The RGB conversion interpolates the chroma of 4:2:0 videos bilinearly
+       at the video's chroma location, with the fixed-point arithmetic of the
+       CPU decoding, so the output is the same as the default output of the
+       CPU decoding (8-bit videos took the nearest chroma sample in floating
+       point, and 10-bit videos interpolated only the chroma rows).
     """
     log_api_usage_once("spdl.io.decode_packets_nvdec")
     packets = _fuse._unwrap_materialized(packets)

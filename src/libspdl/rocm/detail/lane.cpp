@@ -54,7 +54,7 @@ struct ClipState {
   int height = 0;
   bool high_bit_depth = false;
   // The RGB/BGR conversion, resolved at the sequence.
-  core::YuvToRgb yuv_to_rgb{};
+  RgbConversion conversion{};
   size_t num_frames = 0;
   // Presentation timestamps of the output frames, in output order.
   std::vector<int64_t> pts;
@@ -664,7 +664,7 @@ void Lane::copy_out(size_t surface_index, size_t repeats) {
         job.width,
         job.height,
         job.format == RocmOutputFormat::BGR,
-        c.yuv_to_rgb);
+        c.conversion);
   }
   // A repeated index outputs the frame again: copy it within the output.
   for (size_t i = 1; i <= repeats; ++i) {
@@ -774,7 +774,17 @@ int Lane::on_sequence(void* format) {
             .matrix =
                 signal.matrix_coefficients ? signal.matrix_coefficients : 2,
             .range = signal.video_full_range_flag ? 2 : 1});
-    c.yuv_to_rgb = core::get_yuv_to_rgb(matrix, range);
+    // The chroma is bilinear, as the CPU's default
+    // (`ChromaUpsamplingMode::Bilinear`), at the container's chroma location
+    // (the parser does not report it).
+    const auto [h_siting, v_siting] =
+        core::get_chroma_siting(c.job.container_color.chroma_location);
+    c.conversion = RgbConversion{
+        .yuv_to_rgb = core::get_yuv_to_rgb(matrix, range),
+        .jpeg = matrix == core::ColorMatrix::BT601 &&
+            range == core::ColorRange::Full,
+        .h_siting = h_siting,
+        .v_siting = v_siting};
     ensure_output(round_up_even(c.width), round_up_even(c.height), high);
     c.setup += Clock::now() - t0;
     return pool_.surfaces_per_set;

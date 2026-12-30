@@ -145,23 +145,6 @@ std::optional<Layout> get_layout(int format, bool ten_bit) {
   }
 }
 
-// Whether a dimension that the chroma subsampling halves is odd. With such
-// 10-bit frames, the filter graph's `swscale` scales the chroma to the luma
-// size, which the bicubic chroma rows of the kernel do not do. (8-bit frames
-// of any size take the nearest chroma sample, and bilinear chroma takes any
-// size.)
-bool has_odd_chroma_size(YuvSubsampling subsampling, const AVFrame* frame) {
-  switch (subsampling) {
-    case YuvSubsampling::S420:
-      return (frame->width & 1) || (frame->height & 1);
-    case YuvSubsampling::S422:
-      return frame->width & 1;
-    case YuvSubsampling::S444:
-      return false;
-  }
-  return true;
-}
-
 // The color matrix of the frame's tag, as the filter graph's `scale` filter
 // takes it: unspecified is BT.601. Others (e.g. FCC, SMPTE 240M, YCgCo) take
 // the filter graph.
@@ -202,10 +185,7 @@ std::optional<std::pair<ChromaSiting, ChromaSiting>> get_siting(
   }
 }
 
-// The kernel of a frame, if it can be converted directly. With
-// `ChromaUpsamplingMode::Nearest`, the filter graph's `swscale` interpolates
-// the chroma rows of 10-bit 4:2:0 frames, so the kernel does too (with 8-bit
-// frames, it replicates them).
+// The kernel of a frame, if it can be converted directly.
 std::optional<Kernel>
 make_kernel(const AVFrame* frame, bool ten_bit, ChromaUpsamplingMode mode) {
   const auto layout = get_layout(frame->format, ten_bit);
@@ -220,9 +200,6 @@ make_kernel(const AVFrame* frame, bool ten_bit, ChromaUpsamplingMode mode) {
   if (bilinear && !siting) {
     return std::nullopt;
   }
-  if (!bilinear && bits > 8 && has_odd_chroma_size(subsampling, frame)) {
-    return std::nullopt;
-  }
   const bool full = j_format || frame->color_range == AVCOL_RANGE_JPEG;
   const bool jpeg =
       bilinear && bits == 8 && full && *matrix == ColorMatrix::BT601;
@@ -230,9 +207,8 @@ make_kernel(const AVFrame* frame, bool ten_bit, ChromaUpsamplingMode mode) {
       .subsampling = subsampling,
       .bits = bits,
       .full_range = full,
-      .chroma = bilinear ? ChromaUpsampling::Bilinear
-          : bits > 8     ? ChromaUpsampling::Bicubic
-                         : ChromaUpsampling::Replicate,
+      .chroma =
+          bilinear ? ChromaUpsampling::Bilinear : ChromaUpsampling::Replicate,
       .h_siting = siting ? siting->first : ChromaSiting::Center,
       .v_siting = siting ? siting->second : ChromaSiting::Center,
       .coefficients = jpeg

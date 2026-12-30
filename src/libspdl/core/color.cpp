@@ -150,4 +150,18 @@ std::pair<ColorMatrix, ColorRange> resolve_color(
   return {matrix, range};
 }
 
+std::pair<ChromaSiting, ChromaSiting> get_chroma_siting(int chroma_location) {
+  switch (chroma_location) {
+    case 1: // left
+    case 5: // bottom left
+      return {ChromaSiting::Cosited, ChromaSiting::Center};
+    case 3: // top left
+      return {ChromaSiting::Cosited, ChromaSiting::Cosited};
+    case 4: // top
+      return {ChromaSiting::Center, ChromaSiting::Cosited};
+    default: // unspecified, center, bottom
+      return {ChromaSiting::Center, ChromaSiting::Center};
+  }
+}
+
 } // namespace spdl::core

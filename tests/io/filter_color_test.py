@@ -84,8 +84,11 @@ class TestDecodingKeepsColors(unittest.TestCase):
         matrix, range_, tags = _CLIPS[name]
         src = _encode(matrix, range_, tags)
         explicit = f"scale=in_color_matrix={matrix}:in_range={range_},format=rgb24"
+        # The `null` filter keeps the filter graph (a pixel format conversion
+        # alone takes SPDL's kernel).
         np.testing.assert_array_equal(
-            _decode(src.path, "format=pix_fmts=rgb24"), _ffmpeg(src.path, explicit)
+            _decode(src.path, "format=pix_fmts=rgb24,null"),
+            _ffmpeg(src.path, explicit),
         )
 
 

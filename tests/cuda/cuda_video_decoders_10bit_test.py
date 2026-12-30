@@ -4,8 +4,8 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""NVDEC decoding of 10-bit 4:2:0 streams: the chroma is interpolated as the
-CPU conversion of 10-bit frames does it."""
+"""NVDEC decoding of 4:2:0 streams to RGB: the chroma is interpolated as the
+default CPU conversion does it (bilinear, at the stream's chroma location)."""
 
 import unittest
 from typing import Literal
@@ -17,7 +17,7 @@ import torch
 from numpy.typing import NDArray
 from parameterized import parameterized
 
-from ..fixture import FFMPEG_CLI, get_sample, load_ref_video, SrcInfo
+from ..fixture import bilinear_rgb, FFMPEG_CLI, get_sample, load_ref_video, SrcInfo
 
 if not spdl.io.utils.built_with_nvcodec():
     raise unittest.SkipTest("SPDL is not compiled with NVCODEC support")
@@ -48,59 +48,26 @@ def _bt2020_clip() -> SrcInfo:
     )
 
 
-def _bicubic(d: NDArray[np.floating]) -> NDArray[np.floating]:
-    """The bicubic kernel of Mitchell and Netravali with B = 0, C = 0.6."""
-    c = 0.6
-    d = np.abs(d)
-    near = (2 - c) * d**3 - (3 - c) * d**2 + 1
-    far = c * (-(d**3) + 5 * d**2 - 8 * d + 4)
-    return np.where(d < 1, near, np.where(d < 2, far, 0.0))
-
-
-def _interpolate(chroma: NDArray[np.float64], height: int) -> NDArray[np.float64]:
-    """Interpolate 4:2:0 chroma ``[N, H/2, W/2]`` to each luma row, with the
-    chroma row ``k`` midway between the luma rows ``2k`` and ``2k + 1``, and the
-    rows beyond the edges repeating the edge rows. Return ``[N, H, W]``."""
-    rows = []
-    for y in range(height):
-        pos = (y >> 1) - 0.25 + 0.5 * (y & 1)
-        ks = np.arange((y >> 1) - 2, (y >> 1) + 3)
-        weights = _bicubic(pos - ks)
-        idx = np.clip(ks, 0, chroma.shape[1] - 1)
-        rows.append(np.tensordot(chroma[:, idx], weights, axes=([1], [0])))
-    out = np.stack(rows, axis=1)
-    return np.repeat(np.clip(out, 0, 1023), 2, axis=2).astype(np.float64)
-
-
 def _reference_rgb(src: SrcInfo, matrix: str) -> NDArray[np.int16]:
-    """The 10-bit samples decoded by FFmpeg, with interpolated chroma,
-    converted to limited-range RGB in floating point: planar ``[N, 3, H, W]``."""
+    """The 10-bit samples decoded by FFmpeg, with the chroma interpolated
+    bilinearly (H.265 without a chroma location: the columns cosited, the rows
+    centered), converted to limited-range RGB in floating point: planar
+    ``[N, 3, H, W]``."""
     size = _W * _H * 3 // 2
     yuv = load_ref_video(
         src.path,
         (_N, size),
         filter_desc="format=pix_fmts=yuv420p10le",
         dtype=np.uint16,
-    ).astype(np.float64)
-    y = yuv[:, : _W * _H].reshape(_N, _H, _W)
-    uv = yuv[:, _W * _H :].reshape(_N, 2, _H // 2, _W // 2)
-    u = _interpolate(uv[:, 0], _H)
-    v = _interpolate(uv[:, 1], _H)
-    kr, kb = _KR_KB[matrix]
-    kg = 1 - kr - kb
-    ys, cs = 255 / 219, 255 / 224
-    yy = (y / 4 - 16) * ys
-    uu = (u / 4 - 128) * cs
-    vv = (v / 4 - 128) * cs
-    rgb = np.stack(
-        [
-            yy + 2 * (1 - kr) * vv,
-            yy - 2 * kb * (1 - kb) / kg * uu - 2 * kr * (1 - kr) / kg * vv,
-            yy + 2 * (1 - kb) * uu,
-        ],
-        axis=1,
     )
-    return np.clip(np.floor(rgb + 0.5), 0, 255).astype(np.int16)
+    kr, kb = _KR_KB[matrix]
+    frames = []
+    for f in yuv:
+        y = f[: _W * _H].reshape(_H, _W)
+        uv = f[_W * _H :].reshape(2, _H // 2, _W // 2)
+        rgb = bilinear_rgb([y, uv[0], uv[1]], 1, True, False, kr, kb, False, 10)
+        frames.append(rgb.transpose(2, 0, 1))
+    return np.stack(frames).astype(np.int16)
 
 
 def _max_diff(hyp: "spdl.io.CUDABuffer | torch.Tensor", ref: NDArray[np.int16]) -> int:
@@ -113,8 +80,8 @@ def _max_diff(hyp: "spdl.io.CUDABuffer | torch.Tensor", ref: NDArray[np.int16]) 
 
 class TestNvdec10Bit(unittest.TestCase):
     def test_rgb_interpolates_chroma(self) -> None:
-        """RGB from a 10-bit HEVC stream is within 1 of the interpolated
-        reference on every output path, with the matrix of the stream's tags."""
+        """RGB from a 10-bit HEVC stream is within 1 of the bilinear reference
+        on every output path, with the matrix of the stream's tags."""
         src = _bt2020_clip()
         ref = _reference_rgb(src, "bt2020")
         bsf = "hevc_mp4toannexb"
@@ -134,15 +101,46 @@ class TestNvdec10Bit(unittest.TestCase):
         )
         self.assertLessEqual(_max_diff(buffer, ref), 1)
 
-    def test_rgb_equals_cpu_decoding(self) -> None:
-        """RGB from a 10-bit stream is the same as SPDL's CPU decoding into a
-        buffer, which interpolates the chroma with the same arithmetic."""
-        src = _bt2020_clip()
+    @parameterized.expand(
+        [
+            (
+                "hevc_10bit",
+                "libx265",
+                "yuv420p10le",
+                "-colorspace bt2020nc -color_range tv",
+            ),
+            ("h264_8bit", "libx264", "yuv420p", "-colorspace bt709 -color_range tv"),
+            (
+                "h264_8bit_jpeg",
+                "libx264",
+                "yuvj420p",
+                "-colorspace smpte170m -color_range pc",
+            ),
+            (
+                "h264_8bit_center",
+                "libx264",
+                "yuv420p",
+                "-chroma_sample_location center",
+            ),
+        ]
+    )
+    def test_rgb_equals_cpu_decoding(
+        self, _: str, encoder: str, pix_fmt: str, tags: str
+    ) -> None:
+        """RGB is the same as SPDL's default CPU decoding, which interpolates
+        the chroma at the same chroma location with the same arithmetic, for
+        10-bit and 8-bit streams (the reference JPEG decoder's arithmetic for
+        full-range BT.601)."""
+        params = "-x265-params log-level=error" if encoder == "libx265" else ""
+        src = get_sample(
+            f"{FFMPEG_CLI} -hide_banner -y -f lavfi "
+            f"-i testsrc2=size={_W}x{_H}:rate=10 -frames:v {_N} "
+            f"-vf format={pix_fmt} {tags} -c:v {encoder} {params} sample.mp4"
+        )
+        bsf = "hevc_mp4toannexb" if encoder == "libx265" else "h264_mp4toannexb"
         cfg = spdl.io.cuda_config(device_index=0)
         with spdl.io.cuda_video_decoders(cfg) as decoders:
-            gpu = decoders.decode(
-                spdl.io.demux_video(src.path, bsf="hevc_mp4toannexb"), pix_fmt="rgb"
-            )
+            gpu = decoders.decode(spdl.io.demux_video(src.path, bsf=bsf), pix_fmt="rgb")
         cpu = spdl.io.to_numpy(spdl.io.load_video(src.path))
         np.testing.assert_array_equal(
             spdl.io.to_torch(gpu).cpu().numpy().transpose(0, 2, 3, 1), cpu
