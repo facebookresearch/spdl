@@ -103,30 +103,34 @@ class TestDataLoader(unittest.TestCase):
         self.assertTrue(finishes_in_background(len(src)))
 
     def test_dataloader_num_threads(self) -> None:
-        """Increasing the num_threads reduces the overall time."""
+        """The preprocessor processes num_threads items at the same time."""
         src = list(range(10))
 
         def delay(x):
             time.sleep(0.1)
             return x
 
-        def test(dl):
-            t0 = time.monotonic()
-            result = list(dl)
-            elapsed = time.monotonic() - t0
-            print(elapsed)
-            self.assertEqual(sorted(result), src)
-            return elapsed
-
         dl = get_dl(src, preprocessor=delay, num_threads=1, buffer_size=1)
-        elapsed_one = test(dl)
-        self.assertGreater(elapsed_one, 0.8)
+        t0 = time.monotonic()
+        self.assertEqual(sorted(dl), src)
+        self.assertGreater(time.monotonic() - t0, 0.8)
 
-        # Compared with the run on one thread, not with a fixed time, because
-        # the time to start and stop the pipeline is in both runs, and it is
-        # longer on a slow machine.
-        dl = get_dl(src, preprocessor=delay, num_threads=len(src), buffer_size=1)
-        self.assertLess(test(dl), elapsed_one / 2)
+        # Each item waits until all the items are in the preprocessor. If fewer
+        # items run at the same time, the barrier breaks and the items fail.
+        barrier = threading.Barrier(len(src), timeout=10)
+
+        def wait_for_all(x):
+            barrier.wait()
+            return x
+
+        dl = get_dl(
+            src,
+            preprocessor=wait_for_all,
+            num_threads=len(src),
+            buffer_size=1,
+            timeout=20,
+        )
+        self.assertEqual(sorted(dl), src)
 
     def test_dataloader_batch(self) -> None:
         """batching works with or without dropping"""
