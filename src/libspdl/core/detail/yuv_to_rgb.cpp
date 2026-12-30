@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #if defined(__x86_64__) || defined(_M_X64)
@@ -53,13 +54,16 @@ int16_t to_fixed(float v) {
 // Layouts
 ////////////////////////////////////////////////////////////////////////////////
 // The layout of a conversion, as template parameters: the sample type, the
-// horizontal and vertical chroma subsampling shifts and the output order.
-template <typename T, int HS, int VS, bool BGR>
+// horizontal and vertical chroma subsampling shifts, the output order, and
+// whether the chroma terms take the arithmetic of the reference JPEG decoder
+// (`YuvToRgbCoefficients::jpeg`).
+template <typename T, int HS, int VS, bool BGR, bool JPEG = false>
 struct Layout {
   using Sample = T;
   static constexpr int kHShift = HS;
   static constexpr int kVShift = VS;
   static constexpr bool kBGR = BGR;
+  static constexpr bool kJpeg = JPEG;
   // The left shift of the samples, so that their values span 15 bits.
   static constexpr int kShift = sizeof(T) == 1 ? 7 : 5;
 };
@@ -96,6 +100,41 @@ inline uint8_t sat(int32_t v) {
   return static_cast<uint8_t>((std::min)((std::max)(v >> kSumBits, 0), 255));
 }
 
+// The chroma terms of the reference JPEG decoder (see `YuvToRgbCoefficients`),
+// of `u = cb - 128` and `v = cr - 128`.
+inline int32_t jpeg_red(int32_t v) {
+  return (91881 * v + 32768) >> 16;
+}
+inline int32_t jpeg_green(int32_t u, int32_t v) {
+  return (-22554 * u - 46802 * v + 32768) >> 16;
+}
+inline int32_t jpeg_blue(int32_t u) {
+  return (116130 * u + 32768) >> 16;
+}
+
+// The chroma terms of a pixel, with `kSumBits` fractional bits and without
+// the rounding: those of `YuvToRgbCoefficients`, or with `JPEG`, those of the
+// reference JPEG decoder (whose luma term is then `y << kSumBits`).
+struct Terms {
+  int32_t r, g, b;
+};
+
+template <typename L>
+inline Terms chroma_terms(int32_t u, int32_t v, const YuvToRgbCoefficients& c) {
+  if constexpr (L::kJpeg) {
+    u -= c.c_offset;
+    v -= c.c_offset;
+    return {
+        jpeg_red(v) * (1 << kSumBits),
+        jpeg_green(u, v) * (1 << kSumBits),
+        jpeg_blue(u) * (1 << kSumBits)};
+  } else {
+    const int32_t us = (u - c.c_offset) << L::kShift;
+    const int32_t vs = (v - c.c_offset) << L::kShift;
+    return {mul(vs, c.crv), mul(us, c.cgu) + mul(vs, c.cgv), mul(us, c.cbu)};
+  }
+}
+
 // The pixels `[x0, x1)` of one row, one at a time.
 template <typename L>
 inline void scalar_pixels(
@@ -111,11 +150,10 @@ inline void scalar_pixels(
   const YuvToRgbCoefficients c = coefficients;
   for (int x = x0; x < x1; ++x) {
     const int32_t yy = mul((y[x] - c.y_offset) << L::kShift, c.cy);
-    const int32_t us = (u[x >> L::kHShift] - c.c_offset) << L::kShift;
-    const int32_t vs = (v[x >> L::kHShift] - c.c_offset) << L::kShift;
-    const auto r = sat(yy + mul(vs, c.crv) + round);
-    const auto g = sat(yy + mul(us, c.cgu) + mul(vs, c.cgv) + round);
-    const auto b = sat(yy + mul(us, c.cbu) + round);
+    const Terms t = chroma_terms<L>(u[x >> L::kHShift], v[x >> L::kHShift], c);
+    const auto r = sat(yy + t.r + round);
+    const auto g = sat(yy + t.g + round);
+    const auto b = sat(yy + t.b + round);
     d[3 * x + 0] = L::kBGR ? b : r;
     d[3 * x + 1] = g;
     d[3 * x + 2] = L::kBGR ? r : b;
@@ -157,20 +195,20 @@ void vector_rows(
   const T* __restrict vr = rows.v;
   alignas(64) int16_t cr[kBlock], cg[kBlock], cb[kBlock];
   alignas(64) uint8_t rs[kBlock], gs[kBlock], bs[kBlock];
-  const int32_t cy = c.cy, crv = c.crv, cgu = c.cgu, cgv = c.cgv, cbu = c.cbu;
-  const int32_t yo = c.y_offset, co = c.c_offset;
+  // A copy, which the output does not alias.
+  const YuvToRgbCoefficients k = c;
+  const int32_t cy = c.cy, yo = c.y_offset;
   for (int x0 = 0; x0 < s.width; x0 += kBlock) {
     const int n = (std::min)(kBlock, s.width - x0);
     for (int i = 0; i < n; ++i) {
       const int ci = (x0 + i) >> L::kHShift;
-      const int32_t us = (ur[ci] - co) << L::kShift;
-      const int32_t vs = (vr[ci] - co) << L::kShift;
-      cr[i] = static_cast<int16_t>(mul(vs, crv) + round);
-      cg[i] = static_cast<int16_t>(mul(us, cgu) + mul(vs, cgv) + round);
-      cb[i] = static_cast<int16_t>(mul(us, cbu) + round);
+      const Terms t = chroma_terms<L>(ur[ci], vr[ci], k);
+      cr[i] = static_cast<int16_t>(t.r + round);
+      cg[i] = static_cast<int16_t>(t.g + round);
+      cb[i] = static_cast<int16_t>(t.b + round);
     }
-    for (int k = 0; k < (d2 ? 2 : 1); ++k) {
-      const T* __restrict yr = (k ? rows.y2 : rows.y) + x0;
+    for (int row = 0; row < (d2 ? 2 : 1); ++row) {
+      const T* __restrict yr = (row ? rows.y2 : rows.y) + x0;
       for (int i = 0; i < n; ++i) {
         const int32_t yy = mul((yr[i] - yo) << L::kShift, cy);
         const int32_t r = (yy + cr[i]) >> kSumBits;
@@ -180,7 +218,7 @@ void vector_rows(
         gs[i] = static_cast<uint8_t>(g < 0 ? 0 : (g > 255 ? 255 : g));
         bs[i] = static_cast<uint8_t>(b < 0 ? 0 : (b > 255 ? 255 : b));
       }
-      uint8_t* __restrict out = (k ? d2 : d) + 3 * x0;
+      uint8_t* __restrict out = (row ? d2 : d) + 3 * x0;
       const uint8_t* __restrict first = L::kBGR ? bs : rs;
       const uint8_t* __restrict last = L::kBGR ? rs : bs;
       for (int i = 0; i < n; ++i) {
@@ -281,6 +319,9 @@ SPDL_AVX2 inline __m256i load16(const uint8_t* p) {
 SPDL_AVX2 inline __m256i load16(const uint16_t* p) {
   return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
 }
+SPDL_AVX2 inline __m256i load16(const int16_t* p) {
+  return _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
+}
 // 8 chroma samples, each twice, as 16 16-bit lanes.
 SPDL_AVX2 inline __m256i load8x2(const uint8_t* p) {
   const __m128i c = _mm_loadl_epi64(reinterpret_cast<const __m128i*>(p));
@@ -331,6 +372,37 @@ struct Chroma256 {
   __m256i r, g, b;
 };
 
+// `(a * c + 32768) >> 16` of the 16-bit lanes `a` (|a| < 2^14), from the high
+// half of `2 * a * c`.
+SPDL_AVX2 inline __m256i mul_round16(__m256i a, int16_t c) {
+  const __m256i hi =
+      _mm256_mulhi_epi16(_mm256_add_epi16(a, a), _mm256_set1_epi16(c));
+  return _mm256_srai_epi16(_mm256_add_epi16(hi, _mm256_set1_epi16(1)), 1);
+}
+
+// The terms of the reference JPEG decoder (see `jpeg_red`) of
+// `u = cb - 128` and `v = cr - 128`, with 91881 = 65536 + 26345,
+// 116130 = 131072 - 14942 and -46802 = -65536 + 18734. Green takes the sum of
+// its two products in 32 bits.
+SPDL_AVX2 inline Chroma256 jpeg_chroma256(__m256i u, __m256i v) {
+  const __m256i weights = _mm256_set1_epi32(
+      static_cast<int32_t>((uint32_t{18734} << 16) | uint16_t{0xa7e6}));
+  static_assert(static_cast<int16_t>(0xa7e6) == -22554);
+  const __m256i half = _mm256_set1_epi32(32768);
+  const __m256i lo = _mm256_srai_epi32(
+      _mm256_add_epi32(
+          _mm256_madd_epi16(_mm256_unpacklo_epi16(u, v), weights), half),
+      16);
+  const __m256i hi = _mm256_srai_epi32(
+      _mm256_add_epi32(
+          _mm256_madd_epi16(_mm256_unpackhi_epi16(u, v), weights), half),
+      16);
+  return {
+      _mm256_add_epi16(v, mul_round16(v, 26345)),
+      _mm256_sub_epi16(_mm256_packs_epi32(lo, hi), v),
+      _mm256_add_epi16(_mm256_add_epi16(u, u), mul_round16(u, -14942))};
+}
+
 template <typename L>
 SPDL_AVX2 inline Chroma256
 chroma256(const Rows<L>& rows, int x, const Coef256& k) {
@@ -341,6 +413,14 @@ chroma256(const Rows<L>& rows, int x, const Coef256& k) {
   } else {
     u = load16(rows.u + x);
     v = load16(rows.v + x);
+  }
+  if constexpr (L::kJpeg) {
+    const Chroma256 t = jpeg_chroma256(
+        _mm256_sub_epi16(u, k.c_offset), _mm256_sub_epi16(v, k.c_offset));
+    return {
+        _mm256_add_epi16(_mm256_slli_epi16(t.r, kSumBits), k.round),
+        _mm256_add_epi16(_mm256_slli_epi16(t.g, kSumBits), k.round),
+        _mm256_add_epi16(_mm256_slli_epi16(t.b, kSumBits), k.round)};
   }
   u = _mm256_slli_epi16(_mm256_sub_epi16(u, k.c_offset), L::kShift);
   v = _mm256_slli_epi16(_mm256_sub_epi16(v, k.c_offset), L::kShift);
@@ -483,6 +563,32 @@ struct Chroma512 {
   __m512i r, g, b;
 };
 
+// As `mul_round16`.
+SPDL_AVX512 inline __m512i mul_round32(__m512i a, int16_t c) {
+  const __m512i hi =
+      _mm512_mulhi_epi16(_mm512_add_epi16(a, a), _mm512_set1_epi16(c));
+  return _mm512_srai_epi16(_mm512_add_epi16(hi, _mm512_set1_epi16(1)), 1);
+}
+
+// As `jpeg_chroma256`.
+SPDL_AVX512 inline Chroma512 jpeg_chroma512(__m512i u, __m512i v) {
+  const __m512i weights = _mm512_set1_epi32(
+      static_cast<int32_t>((uint32_t{18734} << 16) | uint16_t{0xa7e6}));
+  const __m512i half = _mm512_set1_epi32(32768);
+  const __m512i lo = _mm512_srai_epi32(
+      _mm512_add_epi32(
+          _mm512_madd_epi16(_mm512_unpacklo_epi16(u, v), weights), half),
+      16);
+  const __m512i hi = _mm512_srai_epi32(
+      _mm512_add_epi32(
+          _mm512_madd_epi16(_mm512_unpackhi_epi16(u, v), weights), half),
+      16);
+  return {
+      _mm512_add_epi16(v, mul_round32(v, 26345)),
+      _mm512_sub_epi16(_mm512_packs_epi32(lo, hi), v),
+      _mm512_add_epi16(_mm512_add_epi16(u, u), mul_round32(u, -14942))};
+}
+
 template <typename L>
 SPDL_AVX512 inline Chroma512
 chroma512(const Rows<L>& rows, int x, const Coef512& k) {
@@ -493,6 +599,14 @@ chroma512(const Rows<L>& rows, int x, const Coef512& k) {
   } else {
     u = load32(rows.u + x);
     v = load32(rows.v + x);
+  }
+  if constexpr (L::kJpeg) {
+    const Chroma512 t = jpeg_chroma512(
+        _mm512_sub_epi16(u, k.c_offset), _mm512_sub_epi16(v, k.c_offset));
+    return {
+        _mm512_add_epi16(_mm512_slli_epi16(t.r, kSumBits), k.round),
+        _mm512_add_epi16(_mm512_slli_epi16(t.g, kSumBits), k.round),
+        _mm512_add_epi16(_mm512_slli_epi16(t.b, kSumBits), k.round)};
   }
   u = _mm512_slli_epi16(_mm512_sub_epi16(u, k.c_offset), L::kShift);
   v = _mm512_slli_epi16(_mm512_sub_epi16(v, k.c_offset), L::kShift);
@@ -589,6 +703,35 @@ inline void duplicate(int16x8_t v, int16x8_t (&out)[2]) {
   out[1] = z.val[1];
 }
 
+// `(a * c + 32768) >> 16` of 8 lanes.
+inline int16x8_t mul_round_neon(int16x8_t a, int16_t c) {
+  return vcombine_s16(
+      vrshrn_n_s32(vmull_n_s16(vget_low_s16(a), c), 16),
+      vrshrn_n_s32(vmull_n_s16(vget_high_s16(a), c), 16));
+}
+
+// The terms of the reference JPEG decoder (see `jpeg_chroma256`) of the
+// samples `us` and `vs` (shifted as `load8`), with `kSumBits` fractional bits.
+inline void jpeg_chroma_neon(
+    int16x8_t us,
+    int16x8_t vs,
+    int16x8_t& r,
+    int16x8_t& g,
+    int16x8_t& b) {
+  const int16x8_t u = vshrq_n_s16(us, 7);
+  const int16x8_t v = vshrq_n_s16(vs, 7);
+  const auto green = [](int16x4_t u4, int16x4_t v4) {
+    return vrshrn_n_s32(vmlal_n_s16(vmull_n_s16(u4, -22554), v4, 18734), 16);
+  };
+  const int16x8_t gs = vcombine_s16(
+      green(vget_low_s16(u), vget_low_s16(v)),
+      green(vget_high_s16(u), vget_high_s16(v)));
+  r = vshlq_n_s16(vaddq_s16(v, mul_round_neon(v, 26345)), kSumBits);
+  g = vshlq_n_s16(vsubq_s16(gs, v), kSumBits);
+  b = vshlq_n_s16(
+      vaddq_s16(vaddq_s16(u, u), mul_round_neon(u, -14942)), kSumBits);
+}
+
 template <typename L>
 inline ChromaNeon chroma_neon(
     const Rows<L>& rows,
@@ -596,6 +739,33 @@ inline ChromaNeon chroma_neon(
     const YuvToRgbCoefficients& c,
     int16x8_t c_offset) {
   ChromaNeon ret;
+  if constexpr (L::kJpeg) {
+    static_assert(sizeof(typename L::Sample) == 1);
+    if constexpr (L::kHShift == 1) {
+      int16x8_t r, g, b;
+      jpeg_chroma_neon(
+          vsubq_s16(load8(rows.u + x / 2), c_offset),
+          vsubq_s16(load8(rows.v + x / 2), c_offset),
+          r,
+          g,
+          b);
+      duplicate(r, ret.r);
+      duplicate(g, ret.g);
+      duplicate(b, ret.b);
+    } else {
+      const int16x8x2_t u = load16(rows.u + x);
+      const int16x8x2_t v = load16(rows.v + x);
+      for (int h = 0; h < 2; ++h) {
+        jpeg_chroma_neon(
+            vsubq_s16(u.val[h], c_offset),
+            vsubq_s16(v.val[h], c_offset),
+            ret.r[h],
+            ret.g[h],
+            ret.b[h]);
+      }
+    }
+    return ret;
+  }
   if constexpr (L::kHShift == 1) {
     // The terms of the 8 chroma samples, then each twice.
     const int16x8_t us = vsubq_s16(load8(rows.u + x / 2), c_offset);
@@ -713,15 +883,15 @@ RowsFn select_rows(YuvToRgbImpl impl) {
   }
 }
 
-template <typename T, bool BGR>
+template <typename T, bool BGR, bool JPEG = false>
 RowsFn select_layout(YuvSubsampling subsampling, YuvToRgbImpl impl) {
   switch (subsampling) {
     case YuvSubsampling::S420:
-      return select_rows<Layout<T, 1, 1, BGR>>(impl);
+      return select_rows<Layout<T, 1, 1, BGR, JPEG>>(impl);
     case YuvSubsampling::S422:
-      return select_rows<Layout<T, 1, 0, BGR>>(impl);
+      return select_rows<Layout<T, 1, 0, BGR, JPEG>>(impl);
     case YuvSubsampling::S444:
-      return select_rows<Layout<T, 0, 0, BGR>>(impl);
+      return select_rows<Layout<T, 0, 0, BGR, JPEG>>(impl);
   }
   throw std::invalid_argument("Unexpected chroma subsampling.");
 }
@@ -796,10 +966,23 @@ YuvToRgbImpl resolve(YuvToRgbImpl impl) {
   return impl;
 }
 
-RowsFn select(const YuvPlanes& src, RgbOrder order, YuvToRgbImpl impl) {
+RowsFn select(
+    const YuvPlanes& src,
+    const YuvToRgbCoefficients& c,
+    RgbOrder order,
+    YuvToRgbImpl impl) {
   const bool bgr = order == RgbOrder::BGR;
+  if (c.jpeg && src.bits != 8) {
+    throw std::invalid_argument(
+        detail::format(
+            "The JPEG arithmetic needs 8-bit samples. Found: {}", src.bits));
+  }
   switch (src.bits) {
     case 8:
+      if (c.jpeg) {
+        return bgr ? select_layout<uint8_t, true, true>(src.subsampling, impl)
+                   : select_layout<uint8_t, false, true>(src.subsampling, impl);
+      }
       return bgr ? select_layout<uint8_t, true>(src.subsampling, impl)
                  : select_layout<uint8_t, false>(src.subsampling, impl);
     case 10:
@@ -1082,7 +1265,7 @@ void yuv_to_rgb_bicubic(
   std::vector<uint16_t> scratch(4 * cw);
   uint16_t* const u[2] = {scratch.data(), scratch.data() + cw};
   uint16_t* const v[2] = {scratch.data() + 2 * cw, scratch.data() + 3 * cw};
-  const RowsFn convert = select(rows, order, resolved);
+  const RowsFn convert = select(rows, coefficients, order, resolved);
   const InterpolateFn interpolate = select_interpolate(resolved);
   for (int k = row_begin / 2; 2 * k < row_end; ++k) {
     interpolate(ChromaWindow{src, 1, k}, u[0], u[1]);
@@ -1095,7 +1278,353 @@ void yuv_to_rgb_bicubic(
     }
   }
 }
+
+////////////////////////////////////////////////////////////////////////////////
+// Bilinear chroma (`ChromaUpsampling::Bilinear`)
+////////////////////////////////////////////////////////////////////////////////
+// The weights of one direction of `ChromaUpsampling::Bilinear`: the sample `2k`
+// is `even[0] * c[k - 1] + even[1] * c[k]`, and the sample `2k + 1` is
+// `odd[0] * c[k] + odd[1] * c[k + 1]` (each pair sums to 4).
+struct Taps {
+  int16_t even[2];
+  int16_t odd[2];
+};
+
+constexpr Taps get_taps(ChromaSiting siting) {
+  return siting == ChromaSiting::Center ? Taps{{1, 3}, {3, 1}}
+                                        : Taps{{0, 4}, {2, 2}};
+}
+
+// The horizontal step of a row: the weights and, after the sums, the biases
+// and the shift (`(sum + bias) >> shift`).
+struct Columns {
+  int16_t even[2];
+  int16_t odd[2];
+  int16_t bias[2];
+};
+
+// The columns of 4:2:2 (the weights of single samples, `>> 2`) and of 4:2:0
+// (the weights of the row sums, `>> 4`); see `ChromaUpsampling::Bilinear`.
+constexpr Columns get_columns(ChromaSiting siting, bool rows) {
+  const Taps t = get_taps(siting);
+  return {
+      {t.even[0], t.even[1]},
+      {t.odd[0], t.odd[1]},
+      {static_cast<int16_t>(rows ? 8 : 1), static_cast<int16_t>(rows ? 7 : 2)}};
+}
+
+// The vertical step: `sums[1 + k] = w0 * r0[k] + w1 * r1[k]` for the `n`
+// samples of a chroma row, with `sums[0] = sums[1]` and
+// `sums[n + 1] = sums[n]` (the samples beyond the edges repeat the edges).
+template <typename T>
+void sum_rows_plain(
+    const T* __restrict r0,
+    const T* __restrict r1,
+    int16_t w0,
+    int16_t w1,
+    int16_t* __restrict sums,
+    int n,
+    int k0 = 0) {
+  for (int k = k0; k < n; ++k) {
+    sums[1 + k] = static_cast<int16_t>(w0 * r0[k] + w1 * r1[k]);
+  }
+  sums[0] = sums[1];
+  sums[n + 1] = sums[n];
+}
+
+// The horizontal step: the samples `2k` and `2k + 1` of `out` for the `n`
+// sums of `sums` (laid out as `sum_rows_plain` writes them), from `k0`.
+template <typename T, int Shift>
+void interpolate_columns_plain(
+    const int16_t* __restrict sums,
+    const Columns& c,
+    T* __restrict out,
+    int n,
+    int k0 = 0) {
+  for (int k = k0; k < n; ++k) {
+    const int32_t a = sums[k], b = sums[k + 1], d = sums[k + 2];
+    out[2 * k] =
+        static_cast<T>((c.even[0] * a + c.even[1] * b + c.bias[0]) >> Shift);
+    out[2 * k + 1] =
+        static_cast<T>((c.odd[0] * b + c.odd[1] * d + c.bias[1]) >> Shift);
+  }
+}
+
+using SumRowsFn =
+    void (*)(const uint8_t*, const uint8_t*, int16_t, int16_t, int16_t*, int);
+using ColumnsFn = void (*)(const int16_t*, const Columns&, uint8_t*, int);
+
+template <typename T>
+void sum_rows_scalar(
+    const uint8_t* r0,
+    const uint8_t* r1,
+    int16_t w0,
+    int16_t w1,
+    int16_t* sums,
+    int n) {
+  sum_rows_plain(
+      reinterpret_cast<const T*>(r0),
+      reinterpret_cast<const T*>(r1),
+      w0,
+      w1,
+      sums,
+      n);
+}
+
+template <typename T, int Shift>
+void interpolate_columns_scalar(
+    const int16_t* sums,
+    const Columns& c,
+    uint8_t* out,
+    int n) {
+  interpolate_columns_plain<T, Shift>(sums, c, reinterpret_cast<T*>(out), n);
+}
+
+#ifdef SPDL_YUV_X86
+template <typename T>
+SPDL_AVX2 void sum_rows_avx2(
+    const uint8_t* p0,
+    const uint8_t* p1,
+    int16_t w0,
+    int16_t w1,
+    int16_t* sums,
+    int n) {
+  const T* r0 = reinterpret_cast<const T*>(p0);
+  const T* r1 = reinterpret_cast<const T*>(p1);
+  const __m256i a = _mm256_set1_epi16(w0);
+  const __m256i b = _mm256_set1_epi16(w1);
+  int k = 0;
+  for (; k + 16 <= n; k += 16) {
+    const __m256i s = _mm256_add_epi16(
+        _mm256_mullo_epi16(load16(r0 + k), a),
+        _mm256_mullo_epi16(load16(r1 + k), b));
+    _mm256_storeu_si256(reinterpret_cast<__m256i*>(sums + 1 + k), s);
+  }
+  sum_rows_plain(r0, r1, w0, w1, sums, n, k);
+}
+
+// The samples `2k` and `2k + 1` of 16 sums, as 16-bit lanes.
+template <int Shift>
+struct Pairs256 {
+  __m256i even, odd;
+};
+
+template <int Shift>
+SPDL_AVX2 inline Pairs256<Shift>
+pairs256(const int16_t* sums, int k, const Columns& c) {
+  const __m256i a = load16(sums + k);
+  const __m256i b = load16(sums + k + 1);
+  const __m256i d = load16(sums + k + 2);
+  const __m256i even = _mm256_add_epi16(
+      _mm256_add_epi16(
+          _mm256_mullo_epi16(a, _mm256_set1_epi16(c.even[0])),
+          _mm256_mullo_epi16(b, _mm256_set1_epi16(c.even[1]))),
+      _mm256_set1_epi16(c.bias[0]));
+  const __m256i odd = _mm256_add_epi16(
+      _mm256_add_epi16(
+          _mm256_mullo_epi16(b, _mm256_set1_epi16(c.odd[0])),
+          _mm256_mullo_epi16(d, _mm256_set1_epi16(c.odd[1]))),
+      _mm256_set1_epi16(c.bias[1]));
+  return {_mm256_srli_epi16(even, Shift), _mm256_srli_epi16(odd, Shift)};
+}
+
+template <typename T, int Shift>
+SPDL_AVX2 void interpolate_columns_avx2(
+    const int16_t* sums,
+    const Columns& c,
+    uint8_t* p,
+    int n) {
+  T* out = reinterpret_cast<T*>(p);
+  int k = 0;
+  for (; k + 16 <= n; k += 16) {
+    const Pairs256<Shift> s = pairs256<Shift>(sums, k, c);
+    if constexpr (sizeof(T) == 1) {
+      // Each 16-bit lane holds the bytes of the samples `2k` and `2k + 1`.
+      _mm256_storeu_si256(
+          reinterpret_cast<__m256i*>(out + 2 * k),
+          _mm256_or_si256(s.even, _mm256_slli_epi16(s.odd, 8)));
+    } else {
+      const __m256i lo = _mm256_unpacklo_epi16(s.even, s.odd);
+      const __m256i hi = _mm256_unpackhi_epi16(s.even, s.odd);
+      _mm256_storeu_si256(
+          reinterpret_cast<__m256i*>(out + 2 * k),
+          _mm256_permute2x128_si256(lo, hi, 0x20));
+      _mm256_storeu_si256(
+          reinterpret_cast<__m256i*>(out + 2 * k + 16),
+          _mm256_permute2x128_si256(lo, hi, 0x31));
+    }
+  }
+  interpolate_columns_plain<T, Shift>(sums, c, out, n, k);
+}
+#endif
+
+#ifdef SPDL_YUV_NEON
+// 8 samples as 16-bit lanes, not shifted.
+inline int16x8_t load8_raw(const uint8_t* p) {
+  return vreinterpretq_s16_u16(vmovl_u8(vld1_u8(p)));
+}
+inline int16x8_t load8_raw(const uint16_t* p) {
+  return vreinterpretq_s16_u16(vld1q_u16(p));
+}
+
+template <typename T>
+void sum_rows_neon(
+    const uint8_t* p0,
+    const uint8_t* p1,
+    int16_t w0,
+    int16_t w1,
+    int16_t* sums,
+    int n) {
+  const T* r0 = reinterpret_cast<const T*>(p0);
+  const T* r1 = reinterpret_cast<const T*>(p1);
+  int k = 0;
+  for (; k + 8 <= n; k += 8) {
+    vst1q_s16(
+        sums + 1 + k,
+        vmlaq_n_s16(vmulq_n_s16(load8_raw(r0 + k), w0), load8_raw(r1 + k), w1));
+  }
+  sum_rows_plain(r0, r1, w0, w1, sums, n, k);
+}
+
+template <typename T, int Shift>
+void interpolate_columns_neon(
+    const int16_t* sums,
+    const Columns& c,
+    uint8_t* p,
+    int n) {
+  T* out = reinterpret_cast<T*>(p);
+  int k = 0;
+  for (; k + 8 <= n; k += 8) {
+    const int16x8_t a = vld1q_s16(sums + k);
+    const int16x8_t b = vld1q_s16(sums + k + 1);
+    const int16x8_t d = vld1q_s16(sums + k + 2);
+    const int16x8_t even = vshrq_n_s16(
+        vaddq_s16(
+            vmlaq_n_s16(vmulq_n_s16(a, c.even[0]), b, c.even[1]),
+            vdupq_n_s16(c.bias[0])),
+        Shift);
+    const int16x8_t odd = vshrq_n_s16(
+        vaddq_s16(
+            vmlaq_n_s16(vmulq_n_s16(b, c.odd[0]), d, c.odd[1]),
+            vdupq_n_s16(c.bias[1])),
+        Shift);
+    if constexpr (sizeof(T) == 1) {
+      uint8x8x2_t o;
+      o.val[0] = vmovn_u16(vreinterpretq_u16_s16(even));
+      o.val[1] = vmovn_u16(vreinterpretq_u16_s16(odd));
+      vst2_u8(out + 2 * k, o);
+    } else {
+      uint16x8x2_t o;
+      o.val[0] = vreinterpretq_u16_s16(even);
+      o.val[1] = vreinterpretq_u16_s16(odd);
+      vst2q_u16(out + 2 * k, o);
+    }
+  }
+  interpolate_columns_plain<T, Shift>(sums, c, out, n, k);
+}
+#endif
+
+// The steps of `ChromaUpsampling::Bilinear` for samples of type `T`. With the
+// AVX-512 implementation, they take AVX2.
+template <typename T>
+std::pair<SumRowsFn, ColumnsFn> select_bilinear(YuvToRgbImpl impl, bool rows) {
+  switch (impl) {
+#ifdef SPDL_YUV_X86
+    case YuvToRgbImpl::AVX2:
+    case YuvToRgbImpl::AVX512:
+      return {
+          &sum_rows_avx2<T>,
+          rows ? &interpolate_columns_avx2<T, 4>
+               : &interpolate_columns_avx2<T, 2>};
+#endif
+#ifdef SPDL_YUV_NEON
+    case YuvToRgbImpl::NEON:
+      return {
+          &sum_rows_neon<T>,
+          rows ? &interpolate_columns_neon<T, 4>
+               : &interpolate_columns_neon<T, 2>};
+#endif
+    default:
+      return {
+          &sum_rows_scalar<T>,
+          rows ? &interpolate_columns_scalar<T, 4>
+               : &interpolate_columns_scalar<T, 2>};
+  }
+}
+
+// `yuv_to_rgb` of 4:2:0 or 4:2:2 samples with `ChromaUpsampling::Bilinear`
+// (and chroma planes more than 2 samples wide): for each luma row, the
+// chroma is interpolated into scratch rows, from which the row is converted
+// as 4:4:4.
+void yuv_to_rgb_bilinear(
+    const YuvPlanes& src,
+    const YuvToRgbCoefficients& coefficients,
+    RgbOrder order,
+    uint8_t* dst,
+    ptrdiff_t dst_linesize,
+    int row_begin,
+    int row_end,
+    YuvToRgbImpl impl) {
+  const bool rows_sub = src.subsampling == YuvSubsampling::S420;
+  const int bytes = src.bits > 8 ? 2 : 1;
+  const int n = (src.width + 1) / 2;
+  const int last_row = rows_sub ? (src.height + 1) / 2 - 1 : src.height - 1;
+  YuvPlanes rows = src;
+  rows.subsampling = YuvSubsampling::S444;
+  rows.chroma = ChromaUpsampling::Replicate;
+  rows.linesize[1] = 0;
+  rows.linesize[2] = 0;
+  const YuvToRgbImpl resolved = resolve(impl);
+  const RowsFn convert = select(rows, coefficients, order, resolved);
+  const auto [sum_rows, interpolate] = bytes == 1
+      ? select_bilinear<uint8_t>(resolved, rows_sub)
+      : select_bilinear<uint16_t>(resolved, rows_sub);
+  // The sums of a chroma row (with the edges repeated), and the U and the V
+  // samples of a luma row (`2n` of them, for an odd width).
+  std::vector<int16_t> sums(static_cast<size_t>(n) + 2);
+  const size_t chroma_row_bytes = static_cast<size_t>(n) * 2 * bytes;
+  std::vector<uint8_t> chroma(2 * chroma_row_bytes);
+  uint8_t* const out[2] = {chroma.data(), chroma.data() + chroma_row_bytes};
+  const Taps v = get_taps(src.v_siting);
+  const Columns columns = get_columns(src.h_siting, rows_sub);
+  for (int y = row_begin; y < row_end; ++y) {
+    // The chroma rows of the luma row and their weights: with 4:2:2, the row
+    // itself (and the sums are the samples).
+    int r0 = y, r1 = y;
+    int16_t w0 = 1, w1 = 0;
+    if (rows_sub) {
+      const int k = y >> 1;
+      r0 = k;
+      if (y & 1) {
+        r1 = (std::min)(k + 1, last_row);
+        w0 = v.odd[0], w1 = v.odd[1];
+      } else {
+        r1 = (std::max)(k - 1, 0);
+        w0 = v.even[1], w1 = v.even[0];
+      }
+    }
+    for (int p = 1; p < 3; ++p) {
+      sum_rows(
+          src.data[p] + src.linesize[p] * r0,
+          src.data[p] + src.linesize[p] * r1,
+          w0,
+          w1,
+          sums.data(),
+          n);
+      interpolate(sums.data(), columns, out[p - 1], n);
+      rows.data[p] = out[p - 1];
+    }
+    convert(rows, coefficients, dst + dst_linesize * y, nullptr, y);
+  }
+}
 } // namespace
+
+YuvToRgbCoefficients make_jpeg_yuv_to_rgb_coefficients() {
+  auto ret = make_yuv_to_rgb_coefficients(
+      get_yuv_to_rgb(ColorMatrix::BT601, ColorRange::Full), 8);
+  ret.jpeg = true;
+  return ret;
+}
 
 YuvToRgbCoefficients make_yuv_to_rgb_coefficients(const YuvToRgb& m, int bits) {
   if (bits != 8 && bits != 10) {
@@ -1210,7 +1739,14 @@ void yuv_to_rgb(
         src, coefficients, order, dst, dst_linesize, row_begin, row_end, impl);
     return;
   }
-  const RowsFn fn = select(src, order, resolve(impl));
+  // A chroma plane at most 2 samples wide is replicated.
+  if (src.chroma == ChromaUpsampling::Bilinear &&
+      src.subsampling != YuvSubsampling::S444 && src.width > 4) {
+    yuv_to_rgb_bilinear(
+        src, coefficients, order, dst, dst_linesize, row_begin, row_end, impl);
+    return;
+  }
+  const RowsFn fn = select(src, coefficients, order, resolve(impl));
   // With 4:2:0, the two rows of a chroma row are converted together.
   const bool pairs = src.subsampling == YuvSubsampling::S420;
   int y = row_begin;

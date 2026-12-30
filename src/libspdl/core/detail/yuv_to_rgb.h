@@ -23,15 +23,39 @@ enum class YuvSubsampling {
   S444, ///< Chroma at full size.
 };
 
-/// How the chroma rows of 4:2:0 samples are spread to the luma rows.
+/// How the subsampled chroma is spread to the luma samples.
 enum class ChromaUpsampling {
-  /// The chroma of a 2x2 block applies to each of its pixels.
+  /// The chroma of a 2x2 (4:2:0) or 2x1 (4:2:2) block applies to each of
+  /// its pixels.
   Replicate,
   /// Each luma row takes an interpolation of 4 chroma rows (see
   /// `kChromaTaps`). Horizontally, the chroma of a 2x1 block applies to both
   /// pixels. Only 10-bit 4:2:0 samples take it: 4:2:2 and 4:4:4 samples
   /// have a chroma row for each luma row.
   Bicubic,
+  /// Bilinear interpolation: linear interpolation between the chroma sample
+  /// positions (see `ChromaSiting`), in each subsampled direction, with the
+  /// rounding of the reference JPEG decoder (IJG's `jdsample.c`). In one
+  /// direction, the sample `2k` of a center-sited row is
+  /// `(c[k - 1] + 3 * c[k] + 1) >> 2` and the sample `2k + 1` is
+  /// `(3 * c[k] + c[k + 1] + 2) >> 2`; a cosited
+  /// row gives `c[k]` and `(c[k] + c[k + 1] + 1) >> 1`. With 4:2:0, the
+  /// rows are first weighted the same way without rounding (sums of 4), and
+  /// the columns then give `(... + 8) >> 4` and `(... + 7) >> 4` (the
+  /// biases of the samples `2k` and `2k + 1`). The samples beyond the edges
+  /// repeat the edge samples. A chroma plane at most 2 samples wide is
+  /// replicated (as `Replicate`), as the reference JPEG decoder does.
+  Bilinear,
+};
+
+/// Where the chroma samples of a subsampled direction are, for
+/// `ChromaUpsampling::Bilinear`.
+enum class ChromaSiting {
+  /// Midway between the luma samples `2k` and `2k + 1` (JPEG, and the rows
+  /// of MPEG-2 and H.264).
+  Center,
+  /// At the luma sample `2k` (the columns of MPEG-2 and H.264).
+  Cosited,
 };
 
 /// The fractional bits of `kChromaTaps`.
@@ -74,6 +98,10 @@ struct YuvPlanes {
   YuvSubsampling subsampling = YuvSubsampling::S420;
   int bits = 8;
   ChromaUpsampling chroma = ChromaUpsampling::Replicate;
+  /// The siting of the columns and of the rows, for
+  /// `ChromaUpsampling::Bilinear`.
+  ChromaSiting h_siting = ChromaSiting::Center;
+  ChromaSiting v_siting = ChromaSiting::Center;
 };
 
 /// The interleaved 8-bit RGB layouts.
@@ -93,9 +121,23 @@ enum class RgbOrder { RGB, BGR };
 /// 5 fractional bits), the sums are 16-bit (they cannot overflow), and `sat`
 /// clamps to [0, 255]. Every implementation of `yuv_to_rgb` gives exactly this,
 /// and it is within 1 of `YuvToRgb` in floating point.
+///
+/// With `jpeg` (see `make_jpeg_yuv_to_rgb_coefficients`), the chroma terms
+/// take the arithmetic of the reference JPEG decoder (IJG's `jdcolor.c`)
+/// instead, with `u = cb - 128` and `v = cr - 128`:
+///
+///   r = sat(y + ((91881 * v + 32768) >> 16))
+///   g = sat(y + ((-22554 * u - 46802 * v + 32768) >> 16))
+///   b = sat(y + ((116130 * u + 32768) >> 16))
 struct YuvToRgbCoefficients {
-  int16_t cy, crv, cgu, cgv, cbu;
-  int16_t y_offset, c_offset;
+  int16_t cy = 0;
+  int16_t crv = 0;
+  int16_t cgu = 0;
+  int16_t cgv = 0;
+  int16_t cbu = 0;
+  int16_t y_offset = 0;
+  int16_t c_offset = 0;
+  bool jpeg = false;
 };
 
 /// The coefficients for samples of `bits` bits (8 or 10).
@@ -103,6 +145,9 @@ struct YuvToRgbCoefficients {
 /// the form above (a luma weight common to the three channels, no U in red
 /// and no V in blue).
 YuvToRgbCoefficients make_yuv_to_rgb_coefficients(const YuvToRgb& m, int bits);
+
+/// The coefficients of 8-bit full-range BT.601 samples (JPEG) with `jpeg`.
+YuvToRgbCoefficients make_jpeg_yuv_to_rgb_coefficients();
 
 /// The implementations of `yuv_to_rgb`. They give the same result.
 ///
@@ -136,16 +181,15 @@ std::string_view to_string(YuvToRgbImpl impl);
 
 /// Convert rows `[row_begin, row_end)` of `src` to interleaved 8-bit RGB (or
 /// BGR) at `dst` (the start of row 0; rows `dst_linesize` bytes apart).
-/// The chroma of a 2x2 (4:2:0) or 2x1 (4:2:2) block applies to each of its
-/// pixels, or with 10-bit 4:2:0 samples, follows `src.chroma`. With an odd
-/// width or height, the subsampled chroma planes are `ceil(width / 2)` wide
-/// and `ceil(height / 2)` high, and the last column or row takes the last
-/// chroma sample (pixel `(x, y)` of 4:2:0 takes the chroma sample
-/// `(x / 2, y / 2)`). The result is
-/// the same with every implementation (see `YuvToRgbCoefficients` and
-/// `kChromaTermBits`).
+/// The chroma follows `src.chroma`. With an odd width or height, the
+/// subsampled chroma planes are `ceil(width / 2)` wide and
+/// `ceil(height / 2)` high; with `Replicate`, the last column or row takes
+/// the last chroma sample (pixel `(x, y)` of 4:2:0 takes the chroma sample
+/// `(x / 2, y / 2)`). The result is the same with every implementation (see
+/// `YuvToRgbCoefficients` and `kChromaTermBits`).
 /// @throws std::invalid_argument If `impl` is not available, the samples are
-/// not 8 or 10 bits, or 8-bit 4:2:0 samples have `ChromaUpsampling::Bicubic`.
+/// not 8 or 10 bits, 8-bit 4:2:0 samples have `ChromaUpsampling::Bicubic`, or
+/// 10-bit samples have `jpeg` coefficients.
 void yuv_to_rgb(
     const YuvPlanes& src,
     const YuvToRgbCoefficients& coefficients,
