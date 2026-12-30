@@ -9,6 +9,7 @@
 #pragma once
 
 #include <libspdl/core/color.h>
+#include <libspdl/core/detail/yuv_to_rgb.h>
 
 #include <hip/hip_runtime_api.h>
 
@@ -17,9 +18,26 @@
 
 namespace spdl::rocm::detail {
 
-// Converts one NV12 (or, with `high_bit_depth`, P016) frame to planar 8-bit
-// RGB (or BGR) `[3, height, width]` with `yuv_to_rgb`, the conversion of
-// libspdl_cuda's `nv12_to_planar_rgb`. 16-bit samples use their high 8 bits.
+// The RGB/BGR conversion of a clip.
+struct RgbConversion {
+  core::YuvToRgb yuv_to_rgb{};
+  // The arithmetic of the reference JPEG decoder (8-bit full-range BT.601).
+  bool jpeg = false;
+  // The siting of the chroma (the stream's chroma location).
+  core::ChromaSiting h_siting = core::ChromaSiting::Center;
+  core::ChromaSiting v_siting = core::ChromaSiting::Center;
+};
+
+// Converts one NV12 (or, with `high_bit_depth`, P016: 10-bit samples in the
+// most significant bits) frame of `width` x `height` pixels to planar 8-bit
+// RGB (or BGR) `[3, height, width]`. The chroma plane has `(height + 1) / 2`
+// rows of `(width + 1) / 2` interleaved pairs. The conversion is that of the
+// CPU
+// (`core::detail::yuv_to_rgb`) with `core::detail::ChromaUpsampling::Bilinear`
+// at the siting of `conversion`, the fixed-point arithmetic of
+// `core::detail::YuvToRgbCoefficients`, and with `conversion.jpeg` (8-bit
+// samples only), the arithmetic of the reference JPEG decoder. Thus, the
+// result is the same as the CPU's.
 void nv12_to_planar_rgb(
     hipStream_t stream,
     const uint8_t* y_plane,
@@ -31,6 +49,6 @@ void nv12_to_planar_rgb(
     int width,
     int height,
     bool bgr,
-    const core::YuvToRgb& yuv_to_rgb);
+    const RgbConversion& conversion);
 
 } // namespace spdl::rocm::detail
