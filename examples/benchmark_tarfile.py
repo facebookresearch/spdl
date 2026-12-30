@@ -33,15 +33,20 @@ The benchmark:
 
 **Result**
 
+These results were measured with SPDL 0.10.0 on a Linux host with an x86-64
+server CPU (the benchmark was bound to one NUMA node), with Python 3.14 and the
+free-threaded Python 3.14t. The two Python builds used the same packages.
+
 The following plot shows the QPS (measured by the number of files processed) of each
-functions with different file size.
+function with different file size, on Python 3.14.
 
 .. image:: ../../_static/data/example_benchmark_tarfile.png
 
 .. image:: ../../_static/data/example_benchmark_tarfile_2.png
 
-The :py:func:`spdl.io.iter_tarfile` function processes data fastest when the input is a byte
-string.
+With more than one thread, the :py:func:`spdl.io.iter_tarfile` function processes data
+fastest when the input is a byte string.
+(With one thread and files of 4 KiB or smaller, the file-like input is faster.)
 Its performance is consistent across different file sizes.
 This is because, when the entire TAR file is loaded into memory as a contiguous array,
 the function only needs to read the header and return the address of the corresponding data
@@ -65,6 +70,21 @@ Since the GIL must be locked while byte strings are created,
 performance degrades as more threads are used.
 At some point, the performance becomes similar to Python's built-in ``tarfile`` module,
 which is a pure-Python implementation and thus holds the GIL almost entirely.
+
+**Free-threaded Python**
+
+On the free-threaded Python 3.14t, there is no GIL contention, and all the
+implementations scale with the number of threads.
+
+.. image:: ../../_static/data/example_benchmark_tarfile_freethreading.png
+
+With 32 threads, :py:func:`~spdl.io.iter_tarfile` with a byte string input
+(without conversion) processes about 40,000 to 44,000 files per second for all
+file sizes, which is about 4 times its throughput on Python 3.14.
+With small files (4 KiB or smaller), the file-like input is the fastest, and
+processes about 106,000 files per second with 8 threads.
+Python's built-in ``tarfile`` module also scales (about 5,900 files per second with
+32 threads for small files), but it is still the slowest.
 """
 
 __all__ = [

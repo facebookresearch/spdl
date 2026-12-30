@@ -40,21 +40,29 @@ copying the dataset *out* to the workers.
 
 **Results**
 
-From ``--sizes 16 32 64 128 --workers 1 2 4 8 --runs 3`` on a CPU-only host
-(``spawn``, 64-byte strings). Building the dataset stays well under a second and
-barely moves with size, while startup climbs with both the payload size and the
-worker count — every worker gets its own serialized copy:
+From ``--sizes 16 32 64 128 --workers 1 2 4 8 --runs 3`` on a Linux host with an
+x86-64 server CPU (``spawn``, 64-byte strings), measured with SPDL 0.10.0 on
+Python 3.14 and the free-threaded Python 3.14t. Building the dataset stays well
+under a second, while startup climbs with the worker count and, more slowly,
+with the payload size — every worker gets its own serialized copy, and the
+workers are started one at a time:
 
 .. code-block:: text
 
-   payload   workers   build s   startup s
-   ----------------------------------------
-    16 MiB         1      0.09         2.9
-   128 MiB         1      0.65         3.8
-    16 MiB         8      0.08        22.4
-   128 MiB         8      0.65        28.3
+   payload   workers   build s   startup s (3.14)   startup s (3.14t)
+   -----------------------------------------------------------------
+    16 MiB         1      0.07                1.1                 1.1
+   128 MiB         1      0.54                1.6                 1.8
+    16 MiB         8      0.07                8.6                 8.6
+   128 MiB         8      0.54               13.0                13.6
+
    (startup = create iterator -> first batch; grows with size x workers, while
-   build = dataset instantiation stays flat. See the plot for the full sweep.)
+   build = dataset instantiation stays flat. Build time is from Python 3.14.
+   See the plot for the full sweep on Python 3.14.)
+
+The two Python builds give almost the same results: the cost is in starting the
+worker processes and in pickling and copying the dataset, not in contention
+on the GIL.
 
 .. image:: ../../_static/data/example_benchmark_ipc_dataloader.png
 

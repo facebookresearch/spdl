@@ -28,9 +28,24 @@ The benchmark evaluates how throughput changes with:
 
 **Result**
 
-In many cases, when decoding H264 videos, using 2 threads give a good performance.
+These results were measured with SPDL 0.10.0 on a Linux host with an x86-64
+server CPU (the benchmark was bound to one NUMA node), with Python 3.14 and the
+free-threaded Python 3.14t. The two Python builds used the same packages.
+The plot shows the results on Python 3.14.
 
 .. image:: ../../_static/data/example-benchmark-video.png
+
+When few videos are decoded at the same time, more decoder threads increase the
+throughput. For example, with one worker, 4 decoder threads decode HD video about
+2.4 times as fast as 1 thread (13.0 and 5.5 videos per second).
+When many videos are decoded at the same time, the gain from decoder threads
+becomes small while the CPU cost stays. With 8 workers, 2 decoder threads give
+96% to 98% of the throughput of 4 decoder threads at HD and 4K resolution,
+and use about 55% of the CPU.
+
+The decoding releases the GIL, so the results on Python 3.14t are almost the same
+(for example, HD with 8 workers and 2 decoder threads: 41.3 videos per second on
+Python 3.14, and 42.2 on Python 3.14t).
 
 """
 
