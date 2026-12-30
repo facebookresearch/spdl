@@ -15,37 +15,67 @@ See :doc:`/optimization_techniques/shared_memory_arenas` for arena usage.
 Reference results
 -----------------
 
-Historical 8-MiB FP32 Torch batches, with three fresh-process repetitions per
-arm in one resource-matched GPU allocation and 256 fully checked batches per
-trial, gave the following results.
+These results were measured with SPDL 0.10.0 on a Linux host with one NVIDIA
+H100 GPU in use and an x86-64 server CPU, with Python 3.14 and the free-threaded
+Python 3.14t (the two Python builds used the same packages). The batches are
+8-MiB FP32 Torch tensors, with one producer, three fresh-process repetitions per
+arm and 256 fully checked batches per trial (``--sizes 8 --items 256``).
 
 .. image:: /_static/data/pinned_arena_8mib.png
-   :alt: Checked 8 MiB throughput, H2D helper time and CPU cost
+   :alt: Checked 8 MiB throughput, H2D helper time and consumer CPU time per item
 
-.. list-table:: Historical pageable versus pinned throughput
+.. list-table:: Pageable versus pinned throughput (items/s)
    :header-rows: 1
 
    * - Backend
-     - Pageable items/s
-     - Pinned items/s
+     - Python
+     - Pageable mean
+     - Pageable SD
+     - Pinned mean
+     - Pinned SD
      - Pinned / pageable
    * - Pool
-     - 137.09 ± 0.39
-     - 184.14 ± 5.73
-     - 1.343
+     - 3.14
+     - 99.67
+     - 0.11
+     - 109.18
+     - 1.05
+     - 1.095
    * - Ring
-     - 104.06 ± 5.96
-     - 149.42 ± 5.83
-     - 1.436
+     - 3.14
+     - 101.68
+     - 0.62
+     - 99.37
+     - 1.65
+     - 0.977
+   * - Pool
+     - 3.14t
+     - 244.69
+     - 1.56
+     - 298.00
+     - 1.83
+     - 1.218
+   * - Ring
+     - 3.14t
+     - 200.92
+     - 1.31
+     - 249.60
+     - 0.63
+     - 1.242
 
-Mean ± sample SD, not confidence intervals. The checked end-to-end workflow
-includes generation, transport, synchronized H2D and full GPU verification;
-H2D helper wall time is not pure DMA.
+Mean and sample SD over the three repetitions, not confidence intervals. The
+checked end-to-end workflow includes generation, transport, synchronized H2D
+and full GPU verification; H2D helper wall time is not pure DMA.
 
-These numbers and the figure describe an earlier workflow, not a fresh run of
-the current public four-arm benchmark. The figure includes additional IPC and
-copy-out controls. Pinned ring output uses a different owning copy-out allocation,
-so its gain cannot be attributed to page locking alone.
+With pinned receiving memory, the H2D helper takes about 0.25 ms per item,
+against about 0.93 to 1.0 ms with pageable memory, on both Python builds. On
+Python 3.14, the consumer spends about 9 to 10 ms of CPU time per item, so
+this saving changes the throughput only a little: the pinned pool is 9.5%
+faster, and the pinned ring is not faster. On Python 3.14t, the consumer spends
+3.3 to 4.9 ms of CPU time per item, the throughput is 2.0 to 2.7 times higher,
+and pinning makes both backends 22% to 24% faster. Pinned ring output uses a
+different owning copy-out allocation, so its gain cannot be attributed to page
+locking alone.
 
 Pinning helped this workload but consumes page-locked host memory. Compare the
 end-to-end trade-off in your application; this is not a training-speed promise.

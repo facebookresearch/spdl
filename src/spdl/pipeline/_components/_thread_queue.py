@@ -82,70 +82,204 @@ class ThreadOutputQueue(AsyncQueue):
     --------------------
 
     The complete three-way comparison below measures foreground iterator
-    handoff latency on a Linux CPU host with CPython 3.12.16. Lower is better.
+    handoff latency with SPDL 0.10.0 on a Linux host with an x86-64 server CPU,
+    with CPython 3.14.11 and the free-threaded CPython 3.14.11 (3.14t). Lower is
+    better.
     It compares ``use_thread_output_queue=False``, ``ThreadOutputQueue`` and
     ``StatsThreadOutputQueue`` using the same source-to-sink workload: 500
     integer items, buffer capacity 8, two configured executor workers and 20
     warmup items. Timed and untimed reads alternate, giving 240 observations
-    per cell. Each cell lists **mean / p50 / p95 / p99**, all in microseconds.
+    per cell. The tables show the mean and the 99th percentile (p99), in
+    microseconds. The benchmark also prints p50 and p95.
 
-    .. list-table:: Foreground handoff latency (mean / p50 / p95 / p99, us)
+    .. list-table:: Foreground handoff latency on Python 3.14 (us)
        :header-rows: 1
-       :widths: 8 30 30 32
+       :widths: 10 15 15 15 15 15 15
 
        * - Foreground work (ms)
-         - ``False``
-         - ``ThreadOutputQueue``
-         - ``StatsThreadOutputQueue``
+         - ``False`` mean
+         - ``False`` p99
+         - ``ThreadOutputQueue`` mean
+         - ``ThreadOutputQueue`` p99
+         - ``StatsThreadOutputQueue`` mean
+         - ``StatsThreadOutputQueue`` p99
        * - 0
-         - 142.6 / 142.2 / 290.7 / 340.8
-         - 87.5 / 95.7 / 190.1 / 251.2
-         - 106.3 / 102.7 / 220.2 / 286.5
+         - 75.9
+         - 350.6
+         - 51.1
+         - 222.0
+         - 64.7
+         - 326.5
        * - 3
-         - 152.2 / 170.3 / 352.5 / 472.1
-         - 119.9 / 128.5 / 303.1 / 368.3
-         - 133.9 / 128.1 / 328.9 / 478.0
+         - 148.4
+         - 378.5
+         - 114.9
+         - 311.5
+         - 152.6
+         - 449.0
        * - 6
-         - 53.4 / 11.9 / 242.2 / 357.9
-         - 91.3 / 102.4 / 251.6 / 375.8
-         - 89.7 / 13.8 / 314.6 / 380.3
+         - 119.9
+         - 429.4
+         - 53.3
+         - 382.9
+         - 79.0
+         - 422.7
        * - 9
-         - 51.5 / 19.1 / 288.1 / 340.5
-         - 62.8 / 10.2 / 208.5 / 308.6
-         - 42.1 / 11.3 / 261.8 / 402.8
+         - 136.6
+         - 511.2
+         - 35.8
+         - 307.4
+         - 37.4
+         - 375.2
        * - 12
-         - 23.4 / 21.2 / 42.6 / 87.9
-         - 14.8 / 9.6 / 22.3 / 175.3
-         - 22.7 / 9.9 / 177.2 / 248.5
+         - 30.0
+         - 269.5
+         - 11.5
+         - 17.6
+         - 25.6
+         - 308.3
        * - 15
-         - 22.6 / 20.6 / 34.6 / 46.4
-         - 12.7 / 11.8 / 21.0 / 28.7
-         - 16.5 / 14.9 / 33.8 / 39.9
+         - 34.6
+         - 291.4
+         - 12.5
+         - 21.4
+         - 16.5
+         - 32.0
        * - 18
-         - 23.4 / 20.5 / 39.1 / 87.6
-         - 14.5 / 12.9 / 22.6 / 58.9
-         - 19.6 / 17.6 / 34.3 / 59.9
+         - 18.5
+         - 38.5
+         - 13.4
+         - 33.0
+         - 17.3
+         - 31.1
        * - 21
-         - 24.3 / 21.9 / 40.8 / 57.0
-         - 14.5 / 14.0 / 22.1 / 33.1
-         - 19.1 / 17.5 / 34.4 / 49.6
+         - 24.4
+         - 55.7
+         - 20.0
+         - 55.3
+         - 19.4
+         - 37.3
        * - 24
-         - 25.7 / 22.9 / 49.5 / 63.1
-         - 17.2 / 15.4 / 32.7 / 41.6
-         - 17.7 / 17.1 / 28.2 / 40.0
+         - 24.6
+         - 47.8
+         - 17.5
+         - 31.8
+         - 21.7
+         - 33.1
        * - 27
-         - 25.7 / 22.2 / 55.2 / 73.1
-         - 15.2 / 14.3 / 26.5 / 39.9
-         - 19.7 / 17.6 / 39.1 / 64.6
+         - 26.7
+         - 56.3
+         - 13.0
+         - 25.9
+         - 22.1
+         - 37.6
        * - 30
-         - 36.9 / 31.3 / 64.7 / 91.1
-         - 32.3 / 29.2 / 64.4 / 86.6
-         - 33.0 / 30.5 / 58.3 / 69.7
+         - 26.9
+         - 52.2
+         - 17.8
+         - 25.0
+         - 23.5
+         - 48.7
 
-    Results are one full sweep, in the listed variant order at each work
-    setting, not interleaved repeated trials. The foreground work is a CPU
-    busy loop that contends for the GIL, not GPU work. The timed operation is
-    advancing a newly created pipeline iterator, not a bare queue call.
+    .. list-table:: Foreground handoff latency on Python 3.14t, free-threaded (us)
+       :header-rows: 1
+       :widths: 10 15 15 15 15 15 15
+
+       * - Foreground work (ms)
+         - ``False`` mean
+         - ``False`` p99
+         - ``ThreadOutputQueue`` mean
+         - ``ThreadOutputQueue`` p99
+         - ``StatsThreadOutputQueue`` mean
+         - ``StatsThreadOutputQueue`` p99
+       * - 0
+         - 44.3
+         - 58.2
+         - 27.8
+         - 43.2
+         - 30.1
+         - 39.9
+       * - 3
+         - 11.5
+         - 24.1
+         - 8.8
+         - 15.2
+         - 11.4
+         - 15.8
+       * - 6
+         - 13.9
+         - 26.7
+         - 10.1
+         - 14.3
+         - 13.1
+         - 22.5
+       * - 9
+         - 14.7
+         - 28.1
+         - 10.7
+         - 15.7
+         - 14.4
+         - 24.3
+       * - 12
+         - 15.5
+         - 28.9
+         - 13.0
+         - 37.4
+         - 15.3
+         - 20.8
+       * - 15
+         - 19.6
+         - 33.8
+         - 13.0
+         - 17.6
+         - 16.7
+         - 23.4
+       * - 18
+         - 18.5
+         - 29.7
+         - 13.4
+         - 26.2
+         - 18.1
+         - 26.9
+       * - 21
+         - 21.6
+         - 49.6
+         - 15.2
+         - 22.4
+         - 19.0
+         - 26.5
+       * - 24
+         - 22.0
+         - 43.1
+         - 15.5
+         - 24.7
+         - 20.2
+         - 31.4
+       * - 27
+         - 23.1
+         - 35.1
+         - 16.6
+         - 31.0
+         - 20.9
+         - 34.1
+       * - 30
+         - 29.0
+         - 47.1
+         - 17.9
+         - 34.1
+         - 22.2
+         - 33.1
+
+    On Python 3.14, ``ThreadOutputQueue`` has the lowest mean at all work
+    settings but one (21 ms). On Python 3.14t, it has the lowest mean at all
+    work settings, and the latency of all three variants is lower than on
+    Python 3.14 at work settings up to 9 ms.
+
+    Results are one full sweep per Python build, in the listed variant order at
+    each work setting, not interleaved repeated trials. The foreground work is a
+    CPU busy loop that contends for the GIL on Python 3.14, not GPU work. The
+    timed operation is advancing a newly created pipeline iterator, not a bare
+    queue call.
     The ``False`` control uses the built-in ``StatsQueue``/sync-mirror sink;
     both thread classes are selected explicitly. Internal queues/task hooks
     use ordinary defaults in all variants. The statistics class retains
@@ -452,70 +586,204 @@ class StatsThreadOutputQueue(ThreadOutputQueue):
     --------------------
 
     The complete three-way comparison below measures foreground iterator
-    handoff latency on a Linux CPU host with CPython 3.12.16. Lower is better.
+    handoff latency with SPDL 0.10.0 on a Linux host with an x86-64 server CPU,
+    with CPython 3.14.11 and the free-threaded CPython 3.14.11 (3.14t). Lower is
+    better.
     It compares ``use_thread_output_queue=False``, ``ThreadOutputQueue`` and
     ``StatsThreadOutputQueue`` using the same source-to-sink workload: 500
     integer items, buffer capacity 8, two configured executor workers and 20
     warmup items. Timed and untimed reads alternate, giving 240 observations
-    per cell. Each cell lists **mean / p50 / p95 / p99**, all in microseconds.
+    per cell. The tables show the mean and the 99th percentile (p99), in
+    microseconds. The benchmark also prints p50 and p95.
 
-    .. list-table:: Foreground handoff latency (mean / p50 / p95 / p99, us)
+    .. list-table:: Foreground handoff latency on Python 3.14 (us)
        :header-rows: 1
-       :widths: 8 30 30 32
+       :widths: 10 15 15 15 15 15 15
 
        * - Foreground work (ms)
-         - ``False``
-         - ``ThreadOutputQueue``
-         - ``StatsThreadOutputQueue``
+         - ``False`` mean
+         - ``False`` p99
+         - ``ThreadOutputQueue`` mean
+         - ``ThreadOutputQueue`` p99
+         - ``StatsThreadOutputQueue`` mean
+         - ``StatsThreadOutputQueue`` p99
        * - 0
-         - 142.6 / 142.2 / 290.7 / 340.8
-         - 87.5 / 95.7 / 190.1 / 251.2
-         - 106.3 / 102.7 / 220.2 / 286.5
+         - 75.9
+         - 350.6
+         - 51.1
+         - 222.0
+         - 64.7
+         - 326.5
        * - 3
-         - 152.2 / 170.3 / 352.5 / 472.1
-         - 119.9 / 128.5 / 303.1 / 368.3
-         - 133.9 / 128.1 / 328.9 / 478.0
+         - 148.4
+         - 378.5
+         - 114.9
+         - 311.5
+         - 152.6
+         - 449.0
        * - 6
-         - 53.4 / 11.9 / 242.2 / 357.9
-         - 91.3 / 102.4 / 251.6 / 375.8
-         - 89.7 / 13.8 / 314.6 / 380.3
+         - 119.9
+         - 429.4
+         - 53.3
+         - 382.9
+         - 79.0
+         - 422.7
        * - 9
-         - 51.5 / 19.1 / 288.1 / 340.5
-         - 62.8 / 10.2 / 208.5 / 308.6
-         - 42.1 / 11.3 / 261.8 / 402.8
+         - 136.6
+         - 511.2
+         - 35.8
+         - 307.4
+         - 37.4
+         - 375.2
        * - 12
-         - 23.4 / 21.2 / 42.6 / 87.9
-         - 14.8 / 9.6 / 22.3 / 175.3
-         - 22.7 / 9.9 / 177.2 / 248.5
+         - 30.0
+         - 269.5
+         - 11.5
+         - 17.6
+         - 25.6
+         - 308.3
        * - 15
-         - 22.6 / 20.6 / 34.6 / 46.4
-         - 12.7 / 11.8 / 21.0 / 28.7
-         - 16.5 / 14.9 / 33.8 / 39.9
+         - 34.6
+         - 291.4
+         - 12.5
+         - 21.4
+         - 16.5
+         - 32.0
        * - 18
-         - 23.4 / 20.5 / 39.1 / 87.6
-         - 14.5 / 12.9 / 22.6 / 58.9
-         - 19.6 / 17.6 / 34.3 / 59.9
+         - 18.5
+         - 38.5
+         - 13.4
+         - 33.0
+         - 17.3
+         - 31.1
        * - 21
-         - 24.3 / 21.9 / 40.8 / 57.0
-         - 14.5 / 14.0 / 22.1 / 33.1
-         - 19.1 / 17.5 / 34.4 / 49.6
+         - 24.4
+         - 55.7
+         - 20.0
+         - 55.3
+         - 19.4
+         - 37.3
        * - 24
-         - 25.7 / 22.9 / 49.5 / 63.1
-         - 17.2 / 15.4 / 32.7 / 41.6
-         - 17.7 / 17.1 / 28.2 / 40.0
+         - 24.6
+         - 47.8
+         - 17.5
+         - 31.8
+         - 21.7
+         - 33.1
        * - 27
-         - 25.7 / 22.2 / 55.2 / 73.1
-         - 15.2 / 14.3 / 26.5 / 39.9
-         - 19.7 / 17.6 / 39.1 / 64.6
+         - 26.7
+         - 56.3
+         - 13.0
+         - 25.9
+         - 22.1
+         - 37.6
        * - 30
-         - 36.9 / 31.3 / 64.7 / 91.1
-         - 32.3 / 29.2 / 64.4 / 86.6
-         - 33.0 / 30.5 / 58.3 / 69.7
+         - 26.9
+         - 52.2
+         - 17.8
+         - 25.0
+         - 23.5
+         - 48.7
 
-    Results are one full sweep, in the listed variant order at each work
-    setting, not interleaved repeated trials. The foreground work is a CPU
-    busy loop that contends for the GIL, not GPU work. The timed operation is
-    advancing a newly created pipeline iterator, not a bare queue call.
+    .. list-table:: Foreground handoff latency on Python 3.14t, free-threaded (us)
+       :header-rows: 1
+       :widths: 10 15 15 15 15 15 15
+
+       * - Foreground work (ms)
+         - ``False`` mean
+         - ``False`` p99
+         - ``ThreadOutputQueue`` mean
+         - ``ThreadOutputQueue`` p99
+         - ``StatsThreadOutputQueue`` mean
+         - ``StatsThreadOutputQueue`` p99
+       * - 0
+         - 44.3
+         - 58.2
+         - 27.8
+         - 43.2
+         - 30.1
+         - 39.9
+       * - 3
+         - 11.5
+         - 24.1
+         - 8.8
+         - 15.2
+         - 11.4
+         - 15.8
+       * - 6
+         - 13.9
+         - 26.7
+         - 10.1
+         - 14.3
+         - 13.1
+         - 22.5
+       * - 9
+         - 14.7
+         - 28.1
+         - 10.7
+         - 15.7
+         - 14.4
+         - 24.3
+       * - 12
+         - 15.5
+         - 28.9
+         - 13.0
+         - 37.4
+         - 15.3
+         - 20.8
+       * - 15
+         - 19.6
+         - 33.8
+         - 13.0
+         - 17.6
+         - 16.7
+         - 23.4
+       * - 18
+         - 18.5
+         - 29.7
+         - 13.4
+         - 26.2
+         - 18.1
+         - 26.9
+       * - 21
+         - 21.6
+         - 49.6
+         - 15.2
+         - 22.4
+         - 19.0
+         - 26.5
+       * - 24
+         - 22.0
+         - 43.1
+         - 15.5
+         - 24.7
+         - 20.2
+         - 31.4
+       * - 27
+         - 23.1
+         - 35.1
+         - 16.6
+         - 31.0
+         - 20.9
+         - 34.1
+       * - 30
+         - 29.0
+         - 47.1
+         - 17.9
+         - 34.1
+         - 22.2
+         - 33.1
+
+    On Python 3.14, ``ThreadOutputQueue`` has the lowest mean at all work
+    settings but one (21 ms). On Python 3.14t, it has the lowest mean at all
+    work settings, and the latency of all three variants is lower than on
+    Python 3.14 at work settings up to 9 ms.
+
+    Results are one full sweep per Python build, in the listed variant order at
+    each work setting, not interleaved repeated trials. The foreground work is a
+    CPU busy loop that contends for the GIL on Python 3.14, not GPU work. The
+    timed operation is advancing a newly created pipeline iterator, not a bare
+    queue call.
     The ``False`` control uses the built-in ``StatsQueue``/sync-mirror sink;
     both thread classes are selected explicitly. Internal queues/task hooks
     use ordinary defaults in all variants. The statistics class retains
