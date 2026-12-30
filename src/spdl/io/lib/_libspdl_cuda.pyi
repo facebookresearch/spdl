@@ -90,6 +90,9 @@ class CUDABuffer:
         For a buffer without a ready event, this synchronizes the stream it was
         written on, as seen from the calling thread.
 
+        The calling thread sleeps while it waits, so it does not keep a CPU core
+        busy.
+
         .. versionadded:: 0.9.0
         """
 

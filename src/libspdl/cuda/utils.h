@@ -20,7 +20,8 @@ void init_cuda();
 
 /// Synchronize a CUDA stream.
 ///
-/// Blocks until all operations in the stream have completed.
+/// Blocks until all operations in the stream have completed. The calling
+/// thread sleeps while it waits.
 ///
 /// @param handle CUDA configuration containing the stream to synchronize.
 void synchronize_stream(const CUDAConfig& handle);

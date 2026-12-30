@@ -17,7 +17,8 @@ namespace spdl::cuda {
 // A CUDA event recorded after the device work that writes a buffer.
 //
 // Consumers on other streams wait for the event on the device instead of
-// waiting for the whole stream the buffer was written on.
+// waiting for the whole stream the buffer was written on. A thread that waits
+// for the event sleeps instead of spinning.
 class ReadyEvent {
   CUevent event_ = nullptr;
   int device_index_;
@@ -49,5 +50,10 @@ class ReadyEvent {
 };
 
 using ReadyEventPtr = std::shared_ptr<ReadyEvent>;
+
+// Block the calling thread until the work enqueued so far on `stream`
+// completes. The thread sleeps while it waits. `stream` must belong to the
+// primary context of `device_index`.
+void wait_for_stream(int device_index, CUstream stream);
 
 } // namespace spdl::cuda
