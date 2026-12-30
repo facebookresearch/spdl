@@ -15,6 +15,7 @@
 #include <libspdl/cuda/types.h>
 
 #include "libspdl/cuda/detail/event.h"
+#include "libspdl/cuda/nvdec/detail/admission.h"
 
 #include <chrono>
 #include <condition_variable>
@@ -97,6 +98,8 @@ struct DecodeJob {
   spdl::core::ColorTags container_color{};
   // When the job entered the queue of the lanes.
   std::chrono::steady_clock::time_point queued_at{};
+  // The engine load of the job while it runs (see `get_picture_load`).
+  int64_t load = 0;
   // Set for a chunk of a stream, whose result is the chunk's future instead
   // of `future`.
   std::shared_ptr<StreamChunk> chunk;
@@ -136,24 +139,34 @@ const std::vector<size_t>& get_output_slots(const DecodeJob& job);
 // FIFO of submitted jobs, shared by the lanes.
 class JobQueue {
   mutable std::mutex mutex_;
+  std::optional<Admission> admission_;
   std::condition_variable cv_;
   std::deque<DecodeJobPtr> jobs_;
   bool closed_ = false;
-  // The lanes blocked in `pop` for a job.
+  // The lanes blocked in `pop`, for a job or for its admission.
   size_t waiting_ = 0;
+  // The jobs popped and not done, and their load.
+  size_t running_ = 0;
+  int64_t running_load_ = 0;
 
  public:
+  // Limit the jobs that run at once. Set before the lanes start. Without it,
+  // every lane takes the next job as soon as it is free.
+  void set_admission(Admission admission);
+
   // A function that splits a job into at most the given number of parts.
   using Split = std::function<std::vector<DecodeJobPtr>(DecodeJobPtr, size_t)>;
 
   // Push `job`, or the parts `split` returns, when the queue is empty and two
-  // or more lanes wait for a job. The check and the push are atomic, so
-  // concurrent callers do not split for the same idle lanes. Return false if
-  // the queue is closed.
+  // or more lanes could start a part now. The check and the push are atomic,
+  // so concurrent callers do not split for the same idle lanes. Return false
+  // if the queue is closed.
   bool push(DecodeJobPtr job, const Split& split = nullptr);
-  // Block until a job is available. Return nullptr when the queue is closed
-  // and empty.
+  // Block until the first job is available and admitted. Return nullptr when
+  // the queue is closed and empty.
   DecodeJobPtr pop();
+  // Called by the lane when a job from `pop` is finished.
+  void done(const DecodeJob& job);
   void close();
   size_t size() const;
 };

@@ -215,6 +215,7 @@ void Lane::run() {
       process(job);
     }
     --counters_.running;
+    queue_.done(*job);
     retire_(std::move(job));
   }
   release_decoder();

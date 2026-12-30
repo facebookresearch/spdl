@@ -439,7 +439,11 @@ driver (CPU).
       .def_ro(
           "idle_ns",
           &DecodersStats::idle_ns,
-          "Time the lanes waited for a clip.")
+          "Time the lanes waited for a clip, including the time the next "
+          "clip waited for running clips to finish because its pictures did "
+          "not fit (the default of ``CudaVideoDecoders``). So with the "
+          "default, the lane utilization stays below 1 when the engines are "
+          "full.")
       .def_ro(
           "queue_wait_ns",
           &DecodersStats::queue_wait_ns,

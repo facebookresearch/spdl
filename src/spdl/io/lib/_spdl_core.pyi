@@ -188,7 +188,9 @@ class DecodersStats:
 
     @property
     def idle_ns(self) -> int:
-        """Time the lanes waited for a clip."""
+        """
+        Time the lanes waited for a clip, including the time the next clip waited for running clips to finish because its pictures did not fit (the default of ``CudaVideoDecoders``). So with the default, the lane utilization stays below 1 when the engines are full.
+        """
 
     @property
     def queue_wait_ns(self) -> int:

@@ -66,16 +66,27 @@ const std::vector<size_t>& get_output_slots(const DecodeJob& job) {
   return job.split ? job.split->clip->output_slots : job.output_slots;
 }
 
+void JobQueue::set_admission(Admission admission) {
+  std::lock_guard<std::mutex> lock{mutex_};
+  admission_ = admission;
+}
+
 bool JobQueue::push(DecodeJobPtr job, const Split& split) {
   size_t num_jobs = 1;
+  bool limited = false;
   {
     std::lock_guard<std::mutex> lock{mutex_};
     if (closed_) {
       return false;
     }
+    limited = admission_.has_value();
     const auto now = std::chrono::steady_clock::now();
-    if (split && jobs_.empty() && waiting_ > 1) {
-      auto parts = split(std::move(job), waiting_);
+    size_t idle = jobs_.empty() ? waiting_ : 0;
+    if (admission_) {
+      idle = admission_->free_slots(running_, running_load_, job->load, idle);
+    }
+    if (split && idle > 1) {
+      auto parts = split(std::move(job), idle);
       num_jobs = parts.size();
       for (auto& part : parts) {
         part->queued_at = now;
@@ -86,7 +97,9 @@ bool JobQueue::push(DecodeJobPtr job, const Split& split) {
       jobs_.push_back(std::move(job));
     }
   }
-  if (num_jobs > 1) {
+  if (num_jobs > 1 || limited) {
+    // With admission, the lane woken by `notify_one` may wait for a slot
+    // while another one could start the job.
     cv_.notify_all();
   } else {
     cv_.notify_one();
@@ -97,14 +110,34 @@ bool JobQueue::push(DecodeJobPtr job, const Split& split) {
 DecodeJobPtr JobQueue::pop() {
   std::unique_lock<std::mutex> lock{mutex_};
   ++waiting_;
-  cv_.wait(lock, [this] { return closed_ || !jobs_.empty(); });
+  cv_.wait(lock, [this] {
+    return (closed_ && jobs_.empty()) ||
+        (!jobs_.empty() &&
+         (!admission_ ||
+          admission_->admits(running_, running_load_, jobs_.front()->load)));
+  });
   --waiting_;
   if (jobs_.empty()) {
     return nullptr;
   }
   auto job = std::move(jobs_.front());
   jobs_.pop_front();
+  ++running_;
+  running_load_ += job->load;
   return job;
+}
+
+void JobQueue::done(const DecodeJob& job) {
+  bool limited = false;
+  {
+    std::lock_guard<std::mutex> lock{mutex_};
+    --running_;
+    running_load_ -= job.load;
+    limited = admission_.has_value();
+  }
+  if (limited) {
+    cv_.notify_all();
+  }
 }
 
 void JobQueue::close() {
