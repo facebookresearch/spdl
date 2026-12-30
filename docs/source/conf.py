@@ -42,6 +42,7 @@ extensions = [
     "sphinx.ext.linkcode",
     "sphinx.ext.napoleon",
     "sphinxcontrib.mermaid",
+    "sphinx_design",
     "spdl_docs_knowledge_base",
     "breathe",
     "exhale",
