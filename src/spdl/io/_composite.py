@@ -267,6 +267,10 @@ def load_video(
        With it, 10-bit 4:2:0 frames take the nearest chroma sample too (they
        interpolated the chroma rows).
 
+       With ``timestamp``, the default filter does not trim the frames (the
+       decoder drops the frames outside of the window), so the frames are
+       converted with SPDL's kernel too (they took the filter graph).
+
     Args:
         src, timestamp, demux_config: See :py:func:`~spdl.io.demux_video`.
         decode_config, filter_desc: See :py:func:`~spdl.io.decode_packets`.
