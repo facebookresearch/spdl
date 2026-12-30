@@ -321,10 +321,6 @@ The calling thread sleeps while it waits, so it does not keep a CPU core
 busy.
 
 .. versionadded:: 0.9.0
-
-.. versionchanged:: 0.11.0
-
-   The calling thread sleeps while it waits, instead of spinning.
 )")
       .def_prop_ro(
           "metadata",
