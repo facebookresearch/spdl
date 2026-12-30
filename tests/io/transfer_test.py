@@ -116,6 +116,7 @@ class TestRecursiveApply(unittest.TestCase):
 
 
 class TestGpuTransfer(unittest.TestCase):
+    @patch("torch.cuda.Event")
     @patch("torch.cuda.stream")
     @patch("torch.cuda.Stream")
     @patch("torch.cuda.device_count")
@@ -126,6 +127,7 @@ class TestGpuTransfer(unittest.TestCase):
         mock_device_count,
         mock_Stream,
         mock_stream_func,
+        mock_Event,
     ) -> None:
         """The data is transferred to CUDA asynchronously.
 
@@ -135,7 +137,7 @@ class TestGpuTransfer(unittest.TestCase):
         2. Activate the stream. (call torch.cuda.stream with 1)
         3. `pin_memory` is called.
         4. `to` is called with CUDA device and non_blocking=True
-        5. The stream is synchronized.
+        5. A blocking event is recorded on the stream, and the host waits for it.
         """
 
         def _test():
@@ -162,12 +164,35 @@ class TestGpuTransfer(unittest.TestCase):
             # check 2
             mock_stream_func.assert_called_once_with(mock_stream_obj)
             # Check 5
-            mock_stream_obj.synchronize.assert_called_once()
+            mock_Event.assert_called_once_with(blocking=True)
+            mock_Event.return_value.record.assert_called_once_with(mock_stream_obj)
+            mock_Event.return_value.synchronize.assert_called_once()
+            mock_stream_obj.synchronize.assert_not_called()
 
             self.assertTrue(hasattr(spdl.io._transfer._THREAD_LOCAL, "transfer"))
 
         with ThreadPoolExecutor(max_workers=1) as exec:
             exec.submit(_test).result()
+
+
+class TestD2HWait(unittest.TestCase):
+    @patch("torch.cuda.Event")
+    @patch("torch.cuda.stream")
+    def test_d2h_waits_on_blocking_event(self, mock_stream_func, mock_Event) -> None:
+        """D2H waits for its copies with a blocking event on the copy stream."""
+        stream = MagicMock()
+        producer_event = MagicMock()
+        # A CPU "source device" lets the copy run without a GPU.
+        transfer = spdl.io._transfer._AsyncD2HTransfer(torch.device("cpu"), stream)
+        data = torch.arange(4)
+        result = transfer({"x": data}, producer_event)
+
+        self.assertTrue(torch.equal(result["x"], data))
+        stream.wait_event.assert_called_once_with(producer_event)
+        mock_Event.assert_called_once_with(blocking=True)
+        mock_Event.return_value.record.assert_called_once_with(stream)
+        mock_Event.return_value.synchronize.assert_called_once()
+        stream.synchronize.assert_not_called()
 
 
 class TestDeprecatedTransferTensor(unittest.TestCase):

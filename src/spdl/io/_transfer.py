@@ -80,6 +80,17 @@ def _recursive_apply(fn: Callable[[S], S], obj: T) -> T:
             return cast(T, fn(cast(S, obj)))
 
 
+def _wait(stream: "Stream") -> None:
+    """Block the calling thread until the work queued on ``stream`` completes.
+
+    The wait uses an event with the blocking-synchronization flag, so the
+    thread sleeps instead of keeping a CPU core busy.
+    """
+    event = torch.cuda.Event(blocking=True)
+    event.record(stream)
+    event.synchronize()
+
+
 def _transfer(obj: T, device: "TDevice", pinned_memory_cache: "set[Tensor]") -> T:
     if isinstance(obj, torch.Tensor) and obj.is_cpu:
         pinned = obj.pin_memory()
@@ -114,7 +125,7 @@ class _DataTransfer:
     def _drain_pending(self) -> None:
         pending = self._pending
         if pending is not None:
-            self._stream.synchronize()
+            _wait(self._stream)
             with _FAILED_H2D_LOCK:
                 _FAILED_H2D[:] = [
                     entry for entry in _FAILED_H2D if entry is not pending
@@ -145,7 +156,7 @@ class _DataTransfer:
                 result = _recursive_apply(transfer, batch)
         except BaseException as traversal_error:
             try:
-                self._stream.synchronize()
+                _wait(self._stream)
             except BaseException as sync_error:  # noqa: B036 - Primary error wins.
                 self._hold_incomplete(sources, destinations)
                 traversal_error.add_note(
@@ -154,7 +165,7 @@ class _DataTransfer:
                 )
             raise
         try:
-            self._stream.synchronize()
+            _wait(self._stream)
         except BaseException:
             self._hold_incomplete(sources, destinations)
             raise
@@ -194,6 +205,10 @@ def transfer_tensor_h2d(batch: T, /, *, num_caches: int = 4) -> T:
        destinations are recorded on the selected device's default consumer stream;
        callers using other streams retain normal readiness/recording responsibilities.
 
+    .. versionchanged:: 0.11.0
+       The calling thread waits for the transfer with a blocking CUDA event, so
+       it sleeps instead of keeping a CPU core busy during the copy.
+
     This function wraps calls to :py:meth:`torch.Tensor.pin_memory` and
     :py:meth:`torch.Tensor.to`, and executes them in a dedicated CUDA stream.
 
@@ -223,8 +238,9 @@ def transfer_tensor_h2d(batch: T, /, *, num_caches: int = 4) -> T:
        ``pin_memory`` reuses source storage when Torch recognizes it as pinned;
        otherwise it creates a page-locked copy. CUDA transfer is submitted with
        ``.to(non_blocking=True)``.
-    4. Synchronizes the stream, to ensure that all the data transfers are
-       completed.
+    4. Records a CUDA event on the stream and waits for it, to ensure that
+       all the data transfers are completed. The event uses blocking
+       synchronization, so the calling thread sleeps during the wait.
 
     Args:
         batch: A :py:class:`torch.Tensor` or a composition of tensors
@@ -296,14 +312,14 @@ class _AsyncD2HTransfer:
         except BaseException as traversal_error:
             if transferred:
                 try:
-                    self._stream.synchronize()
+                    _wait(self._stream)
                 except Exception as synchronize_error:
                     raise synchronize_error from traversal_error
             raise
         if not transferred:
             return batch
 
-        self._stream.synchronize()
+        _wait(self._stream)
         return result
 
 
@@ -366,6 +382,11 @@ def transfer_tensor_d2h(
 
     .. versionadded:: 0.8.0
 
+    .. versionchanged:: 0.11.0
+       The calling thread waits for the transfer with a blocking CUDA event, so
+       it sleeps instead of keeping a CPU core busy. When ``stream`` is given,
+       the wait covers only the work queued before the event.
+
     This function transfers tensors directly to CPU with
     :py:meth:`torch.Tensor.to` on a dedicated CUDA stream. Non-blocking D2H
     transfers produce page-locked (pinned) CPU tensors.
@@ -373,7 +394,8 @@ def transfer_tensor_d2h(
     The transfer process:
     1. Traverses the batch recursively.
     2. Asynchronously transfers each matching tensor directly to CPU.
-    3. Synchronizes the transfer stream before returning the rebuilt batch.
+    3. Waits for the transfers with a blocking CUDA event before returning
+       the rebuilt batch.
 
     The returned CPU tensors remain page-locked. Retaining many transferred
     batches therefore retains the corresponding amount of pinned host memory.
@@ -383,7 +405,8 @@ def transfer_tensor_d2h(
     function to another CPU thread, record the event on the producer thread
     before dispatch and pass it as ``producer_event``. This captures the exact
     readiness boundary without waiting for later foreground work. The function
-    waits for the copy stream before returning.
+    waits for the copies before returning. This wait also includes the time
+    that the producer work is still running.
 
     Example:
         .. code-block:: python

@@ -154,7 +154,10 @@ across function invocations.
            data = [
                t.obj.pin_memory().to(device, non_blocking=True)
                for t in data]
-       stream.synchronize()
+       # A blocking event makes the thread sleep, not spin, while it waits.
+       done = torch.cuda.Event(blocking=True)
+       done.record(stream)
+       done.synchronize()
        return data
 
 Now we want to run this function in background, but we want to use only one thread,
