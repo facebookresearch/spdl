@@ -385,8 +385,11 @@ before it is freed. There are two methods:
 
 - Make the decoding stream wait for the consumer's work, for example with
   ``decoding_stream.wait_stream(consumer_stream)``, before the output is freed.
-- Keep the output until the consumer's work completes, for example with
-  ``consumer_stream.synchronize()``.
+- Keep the output until the consumer's work completes. For example, record
+  ``torch.cuda.Event(blocking=True)`` on the consumer stream after its work,
+  and keep the output until ``event.synchronize()`` returns. The thread sleeps
+  while it waits. (``consumer_stream.synchronize()`` also works, but the
+  thread spins and keeps a CPU core busy while it waits.)
 
 ``Tensor.record_stream`` does not protect the output, because PyTorch does not own the memory of
 the output, also when it comes from PyTorch's caching allocator. Without protection, the caching
