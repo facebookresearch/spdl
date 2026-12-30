@@ -160,6 +160,11 @@ across function invocations.
        done.synchronize()
        return data
 
+The function waits for the transfer with an event that is created with
+``blocking=True``. The thread sleeps while it waits.
+``stream.synchronize()`` also waits for the transfer, but the thread spins,
+and keeps a CPU core busy until the transfer completes.
+
 Now we want to run this function in background, but we want to use only one thread,
 and keep using the same thread.
 For this purpose we create a ``ThreadPoolExecutor`` with one thread and pass it to
