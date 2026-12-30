@@ -26,7 +26,7 @@ import torch
 from numpy.typing import NDArray
 from parameterized import parameterized
 
-from ..fixture import FFMPEG_CLI, get_sample
+from ..fixture import bilinear_rgb, FFMPEG_CLI, get_sample
 
 # Inherited by the subclasses.
 _requires_rocm = unittest.skipUnless(
@@ -51,6 +51,7 @@ def _encode(
     seconds: float = 1,
     gop: int = 15,
     x265_params: str = "",
+    tags: str = "",
 ) -> str:
     # testsrc2 rounds odd sizes down; odd sizes are scaled from the next even
     # size.
@@ -60,7 +61,7 @@ def _encode(
         f"duration={seconds},noise=alls=12:allf=t,scale={width}:{height},"
         f"format={pix_fmt} "
         f"{_ENCODERS[codec].format(gop=gop, x265=x265_params and ':' + x265_params)} "
-        f"sample.{_EXT[codec]}"
+        f"{tags} sample.{_EXT[codec]}"
     )
     try:
         sample = get_sample(cmd)
@@ -112,45 +113,27 @@ def _to_planes(
 _LUMA_WEIGHTS = {"bt601": (0.299, 0.114), "bt709": (0.2126, 0.0722)}
 
 
-def _limited_range_matrix(matrix: str) -> NDArray[np.float32]:
-    """The YUV (limited range) to RGB matrix the decoders use, from the luma
-    weights (in double precision, then rounded to float32)."""
-    kr, kb = _LUMA_WEIGHTS[matrix]
-    kg = 1 - kr - kb
-    ys, cs = 255 / 219, 255 / 224
-    return np.array(
-        [
-            [ys, 0, 2 * (1 - kr) * cs],
-            [ys, -2 * kb * (1 - kb) / kg * cs, -2 * kr * (1 - kr) / kg * cs],
-            [ys, 2 * (1 - kb) * cs, 0],
-        ],
-    ).astype(np.float32)
-
-
-def _fma(
-    a: NDArray[np.float32], b: float, c: NDArray[np.float32]
-) -> NDArray[np.float32]:
-    # float32 products are exact in float64.
-    return (a.astype(np.float64) * np.float64(b) + c).astype(np.float32)
-
-
-def _rgb_reference(
+def _bilinear_reference(
     frames: NDArray[np.integer], high_bit_depth: bool, matrix: str
 ) -> NDArray[np.uint8]:
-    """The NV12 (P016) -> planar RGB conversion of the decoders (limited
-    range), on the host: ``m[0] * y + m[1] * u + m[2] * v`` with the roundings
-    of the GPU kernel."""
+    """The NV12 (P016) frames converted to limited-range planar RGB with
+    bilinear chroma at the chroma location of H.264 and HEVC streams without
+    one (the columns cosited, the rows centered), in floating point. The
+    decoders are within 1 of it."""
     if high_bit_depth:
-        frames = frames >> 8
+        frames = frames >> 6
     t, rows, w = frames.shape
     h = rows * 2 // 3
-    y = frames[:, :h].astype(np.float32) - 16
-    uv = frames[:, h:].reshape(t, h // 2, w // 2, 2).astype(np.float32) - 128
-    u, v = (uv[..., i].repeat(2, axis=1).repeat(2, axis=2) for i in range(2))
-    rgb = [
-        _fma(v, m[2], _fma(u, m[1], y * m[0])) for m in _limited_range_matrix(matrix)
-    ]
-    return np.stack([np.clip(c, 0, 255) for c in rgb], axis=1).astype(np.uint8)
+    kr, kb = _LUMA_WEIGHTS[matrix]
+    out = []
+    for f in frames:
+        uv = f[h:].reshape(h // 2, w // 2, 2)
+        planes = [f[:h], uv[..., 0], uv[..., 1]]
+        rgb = bilinear_rgb(
+            planes, 1, True, False, kr, kb, False, 10 if high_bit_depth else 8
+        )
+        out.append(rgb.transpose(2, 0, 1))
+    return np.stack(out)
 
 
 def _open_fds() -> int:
@@ -256,10 +239,58 @@ class RocmRgbTest(_GpuTestCase):
         self.assertEqual(rgb.dtype, np.uint8)
         self.assertEqual(rgb.shape, (nv12.shape[0], 3, height, width))
         np.testing.assert_array_equal(bgr, rgb[:, ::-1])
-        np.testing.assert_array_equal(rgb, _rgb_reference(nv12, ten_bit, "bt709"))
-        np.testing.assert_array_equal(
-            decode("rgb"), _rgb_reference(nv12, ten_bit, "bt601")
+        # The default of these untagged streams.
+        bt601 = {"color_matrix": "bt601", "color_range": "limited"}
+        np.testing.assert_array_equal(decode("rgb"), decode("rgb", **bt601))
+        if codec in ("h264", "hevc"):
+            for matrix, hyp in (("bt709", rgb), ("bt601", decode("rgb"))):
+                diff = np.abs(
+                    hyp.astype(np.int16)
+                    - _bilinear_reference(nv12, ten_bit, matrix).astype(np.int16)
+                )
+                self.assertLessEqual(int(diff.max()), 1)
+
+    @parameterized.expand(
+        [
+            ("h264", "h264", 320, 240, "yuv420p", ""),
+            (
+                "h264_full_bt601",
+                "h264",
+                320,
+                240,
+                "yuvj420p",
+                "-colorspace smpte170m -color_range pc",
+            ),
+            (
+                "h264_center",
+                "h264",
+                320,
+                240,
+                "yuv420p",
+                "-chroma_sample_location center",
+            ),
+            ("hevc_10bit", "hevc", 320, 240, "yuv420p10le", ""),
+            ("vp9", "vp9", 854, 480, "yuv420p", ""),
+            ("av1_10bit", "av1", 320, 240, "yuv420p10le", ""),
+            ("av1_odd", "av1", 321, 239, "yuv420p", ""),
+            ("vp9_odd", "vp9", 323, 241, "yuv420p", ""),
+        ]
+    )
+    def test_rgb_equals_cpu_decoding(
+        self, _: str, codec: str, width: int, height: int, pix_fmt: str, tags: str
+    ) -> None:
+        """RGB is the same as SPDL's default CPU decoding, which interpolates
+        the chroma at the same chroma location with the same arithmetic (the
+        reference JPEG decoder's for full-range BT.601), for 8-bit and 10-bit
+        streams. With an odd size, the visible area is the same."""
+        path = _encode(codec, width, height, pix_fmt, tags=tags)
+        gpu = (
+            torch.from_dlpack(self.decoders.decode(_demux(path, codec), pix_fmt="rgb"))
+            .cpu()
+            .numpy()
         )
+        cpu = spdl.io.to_numpy(spdl.io.load_video(path)).transpose(0, 3, 1, 2)
+        np.testing.assert_array_equal(gpu[:, :, :height, :width], cpu)
 
     def test_rgb_async(self) -> None:
         """The pixel format applies to clips awaited on an event loop."""
