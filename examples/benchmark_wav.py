@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 
-"""This example measuers the performance of loading WAV audio.
+"""This example measures the performance of loading WAV audio.
 
 It compares three different approaches for loading WAV files:
 
@@ -32,15 +32,20 @@ The benchmark suite evaluates performance across multiple dimensions:
 
 **Result**
 
-The following plot shows the QPS (measured by the number of files processed) of each
-functions with different audio durations.
+These results were measured with SPDL 0.10.0 on a Linux host with an x86-64
+server CPU (the benchmark was bound to one NUMA node), with Python 3.14 and the
+free-threaded Python 3.14t. The two Python builds used the same packages.
 
-.. image:: ../../_static/data/example-benchmark-wav.webp
+The following plot shows the QPS (measured by the number of files processed) of each
+function with different audio durations, on Python 3.14.
+
+.. image:: ../../_static/data/example-benchmark-wav.png
 
 
 The :py:func:`spdl.io.load_wav` is a lot faster than the others, because all it
 does is reinterpret the input byte string as array.
-It shows the same performance for audio with longer duration.
+It shows almost the same performance for audio with longer duration
+(about 73,000 to 107,000 files per second for 1 s to 60 s audio).
 
 And since parsing WAV is instant, the spdl.io.load_wav function spends more time on
 creation of NumPy Array.
@@ -50,13 +55,13 @@ It needs to acquire the GIL, thus the performance does not scale in multi-thread
 
 The following is the same plot without ``load_wav``.
 
-.. image:: ../../_static/data/example-benchmark-wav-2.webp
+.. image:: ../../_static/data/example-benchmark-wav-2.png
 
 ``libsoundfile`` has to process data iteratively (using ``io.BytesIO``) because
 it does not support directly loading from byte string, so it takes longer to process
 longer audio data.
-The performance trend (single thread being the fastest) suggests that
-it does not release the GIL majority of the time.
+The performance trend (single thread being the fastest for 1 s and 10 s audio)
+suggests that it does not release the GIL majority of the time.
 
 The :py:func:`spdl.io.load_audio` function (the generic FFmpeg-based implementation) does
 a lot of work so its overall performance is not as good,
@@ -73,66 +78,67 @@ same benchmark run on ``3.14t``.
 .. image:: ../../_static/data/example-benchmark-wav-freethreading.png
 
 Without the GIL, ``soundfile`` now scales with the number of threads instead of
-slowing down, improving its throughput at 16 threads by more than an order of
-magnitude. :py:func:`spdl.io.load_audio`, which already releases the GIL, is
-essentially unchanged.
+slowing down. At 16 threads, its throughput is 4.6 times (1 s audio) to 8.4 times
+(60 s audio) the throughput on Python 3.14. :py:func:`spdl.io.load_audio`, which
+already releases the GIL, is essentially unchanged.
+:py:func:`spdl.io.load_wav` is faster on Python 3.14t in most cases (up to 1.5
+times), but it still does not scale with the number of threads.
 
 The numbers from both runs are tabulated below.
 
 **Soundfile**
 
-+----------+--------+---------+--------+--------+--------+---------+
-| Duration |       1s         |       10s       |       60s        |
-+----------+--------+---------+--------+--------+--------+---------+
-|  Build   |  3.14  |   3.14t |   3.14 |  3.14t |  3.14  |   3.14t |
-+==========+========+=========+========+========+========+=========+
-|        1 |  9,904 |  11,910 |  5,864 |  6,500 |  1,869 |   2,054 |
-+----------+--------+---------+--------+--------+--------+---------+
-|        2 |  5,481 |  19,120 |  4,188 | 10,645 |  1,481 |   3,599 |
-+----------+--------+---------+--------+--------+--------+---------+
-|        4 |  3,142 |  30,447 |  2,491 | 16,438 |  1,201 |   6,280 |
-+----------+--------+---------+--------+--------+--------+---------+
-|        8 |  2,375 |  45,220 |  1,993 | 25,208 |  1,163 |  10,725 |
-+----------+--------+---------+--------+--------+--------+---------+
-|       16 |  2,643 |  54,900 |  2,121 | 40,948 |  1,017 |  14,103 |
-+----------+--------+---------+--------+--------+--------+---------+
-
++---------+--------+--------+--------+--------+--------+--------+
+|Duration |       1 s       |      10 s       |      60 s       |
++---------+--------+--------+--------+--------+--------+--------+
+|  Build  |  3.14  | 3.14t  |  3.14  | 3.14t  |  3.14  | 3.14t  |
++=========+========+========+========+========+========+========+
+|       1 |  9,743 | 11,711 |  5,453 |  5,965 |    957 |  1,018 |
++---------+--------+--------+--------+--------+--------+--------+
+|       2 |  6,415 | 18,584 |  4,182 | 10,666 |  1,312 |  2,443 |
++---------+--------+--------+--------+--------+--------+--------+
+|       4 |  6,329 | 23,554 |  4,199 | 19,328 |  1,336 |  3,705 |
++---------+--------+--------+--------+--------+--------+--------+
+|       8 |  6,097 | 23,064 |  3,770 | 22,245 |  1,002 |  6,568 |
++---------+--------+--------+--------+--------+--------+--------+
+|      16 |  5,037 | 22,930 |  2,687 | 21,495 |    953 |  8,012 |
++---------+--------+--------+--------+--------+--------+--------+
 
 **spdl.io.load_audio**
 
-+----------+--------+---------+--------+--------+--------+---------+
-| Duration |       1s         |       10s       |       60s        |
-+----------+--------+---------+--------+--------+--------+---------+
-|  Build   |  3.14  |   3.14t |   3.14 |  3.14t |  3.14  |   3.14t |
-+==========+========+=========+========+========+========+=========+
-|        1 |    116 |     119 |     43 |     45 |     38 |      38 |
-+----------+--------+---------+--------+--------+--------+---------+
-|        2 |    258 |     271 |     85 |     88 |     74 |      75 |
-+----------+--------+---------+--------+--------+--------+---------+
-|        4 |    512 |     511 |    168 |    176 |    144 |     152 |
-+----------+--------+---------+--------+--------+--------+---------+
-|        8 |  1,011 |   1,035 |    337 |    352 |    286 |     296 |
-+----------+--------+---------+--------+--------+--------+---------+
-|       16 |  1,915 |   2,012 |    652 |    698 |    538 |     574 |
-+----------+--------+---------+--------+--------+--------+---------+
++---------+--------+--------+--------+--------+--------+--------+
+|Duration |       1 s       |      10 s       |      60 s       |
++---------+--------+--------+--------+--------+--------+--------+
+|  Build  |  3.14  | 3.14t  |  3.14  | 3.14t  |  3.14  | 3.14t  |
++=========+========+========+========+========+========+========+
+|       1 |    103 |    101 |     39 |     39 |     34 |     34 |
++---------+--------+--------+--------+--------+--------+--------+
+|       2 |    220 |    217 |     78 |     77 |     67 |     67 |
++---------+--------+--------+--------+--------+--------+--------+
+|       4 |    433 |    433 |    154 |    152 |    132 |    133 |
++---------+--------+--------+--------+--------+--------+--------+
+|       8 |    860 |    863 |    306 |    308 |    261 |    264 |
++---------+--------+--------+--------+--------+--------+--------+
+|      16 |  1,692 |  1,728 |    604 |    602 |    499 |    487 |
++---------+--------+--------+--------+--------+--------+--------+
 
 **spdl.io.load_wav**
 
-+----------+--------+--------+--------+---------+--------+--------+
-| Duration |       1s        |       10s        |       60s       |
-+----------+--------+--------+--------+---------+--------+--------+
-|  Build   |  3.14  |  3.14t |   3.14 |   3.14t |  3.14  |  3.14t |
-+==========+========+========+========+=========+========+========+
-|        1 | 51,585 | 79,572 | 47,905 | 107,119 | 49,404 | 76,757 |
-+----------+--------+--------+--------+---------+--------+--------+
-|        2 | 49,882 | 98,500 | 49,057 |  97,641 | 45,787 | 98,364 |
-+----------+--------+--------+--------+---------+--------+--------+
-|        4 | 51,084 | 87,790 | 49,228 |  91,243 | 50,026 | 94,748 |
-+----------+--------+--------+--------+---------+--------+--------+
-|        8 | 48,710 | 77,335 | 49,124 |  73,603 | 47,977 | 76,574 |
-+----------+--------+--------+--------+---------+--------+--------+
-|       16 | 38,366 | 65,094 | 37,587 |  62,512 | 38,210 | 63,498 |
-+----------+--------+--------+--------+---------+--------+--------+
++---------+---------+---------+---------+---------+---------+---------+
+|Duration |        1 s        |       10 s        |       60 s        |
++---------+---------+---------+---------+---------+---------+---------+
+|  Build  |  3.14   |  3.14t  |  3.14   |  3.14t  |  3.14   |  3.14t  |
++=========+=========+=========+=========+=========+=========+=========+
+|       1 |  84,219 | 116,986 |  83,483 | 112,683 |  72,662 | 110,302 |
++---------+---------+---------+---------+---------+---------+---------+
+|       2 |  83,618 | 112,324 | 107,362 | 107,250 |  80,880 | 106,736 |
++---------+---------+---------+---------+---------+---------+---------+
+|       4 |  75,587 |  95,333 | 104,801 |  92,528 |  75,669 |  90,821 |
++---------+---------+---------+---------+---------+---------+---------+
+|       8 |  76,384 |  88,400 |  77,049 |  92,533 |  77,752 |  93,453 |
++---------+---------+---------+---------+---------+---------+---------+
+|      16 |  76,060 |  85,601 |  78,848 |  90,982 |  77,645 | 101,323 |
++---------+---------+---------+---------+---------+---------+---------+
 
 
 """

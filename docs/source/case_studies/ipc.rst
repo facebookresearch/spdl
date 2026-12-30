@@ -46,8 +46,9 @@ shipped to each).
 Building the dataset is cheap and roughly flat — no data crosses a boundary.
 Startup cost grows with both payload size and worker count: each worker receives
 its own serialized copy, so the transfer work scales with (payload size) ×
-(worker count), reaching tens of seconds at the largest sizes and worker counts
-even though ``__getitem__`` here does essentially nothing.
+(worker count), reaching 13 seconds at 128 MiB with 8 workers even though
+``__getitem__`` here does essentially nothing. (Measured with SPDL 0.10.0 and
+Python 3.14 on a Linux host with an x86-64 server CPU.)
 
 Why copying between processes is expensive
 ------------------------------------------

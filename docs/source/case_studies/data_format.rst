@@ -21,6 +21,10 @@ Data Format and Performance
 
    The benchmark script used in this section is found at :py:mod:`benchmark_numpy`
    example.
+   The benchmark results in this section were measured with SPDL 0.10.0 on a Linux
+   host with an x86-64 server CPU (the benchmark was bound to one NUMA node), with
+   Python 3.14 and the free-threaded Python 3.14t. The two Python builds used the
+   same packages. The plots show the mean and the 95% confidence interval.
 
 We often see teams work on data collection bundle multiple arrays with and metadata in
 ``NPZ`` format.
@@ -66,23 +70,25 @@ The Performance of ``numpy.load`` on NPZ data
 
 When reading entries returned by :py:func:`numpy.load`, Python archive and
 object-handling work can contend for the GIL.† In this benchmark, adding
-threads reduced throughput.
+threads increased throughput only up to 8 threads.
 The following figure shows how the performance of ``numpy.load`` function scale
-with multi-processing (``MP``) and multi-threading (``MT``) when loading NPZ files.
+with multi-processing (``MP``) and multi-threading (``MT``) when loading NPZ files,
+on Python 3.14.
 
 .. raw:: html
 
    <div id='npz_basic'></div>
 
 The multi-processing can improve the throughput to certain degree.
-Its peak is at 4 workers.
+It stops increasing at about 8 workers.
 As we see later, even when we use a function that is significantly
 faster, the throughput of multi-processing is similar.
 So the bottleneck likely is at the inter-process communication
 (see :ref:`ipc-cost`).
 
-With multi-threading, the throughput is highest when there is only one worker.
-The performance decreases as more workers are used.
+With multi-threading, the throughput increases only up to 8 workers
+(2.3 times the throughput of one worker for uncompressed NPZ, and 1.6 times for
+compressed NPZ). With more workers, the throughput decreases.
 GIL contention in the read path can explain this pattern, but it does not
 mean every operation in the reader holds the GIL.
 
@@ -152,10 +158,13 @@ The following plot shows how their performance scale.
 
    <div id='npz_2'></div>
 
-What is interesting is that all solutions exhibit similar performance
-when using multi-processing.
+What is interesting is that all the NumPy-based solutions exhibit similar
+performance when using multi-processing (at most about 1,300 to 2,000 arrays per
+second).
 This suggests that when using multi-processing, the bottleneck is in the data
 copying at the boundary of the main process and the worker processes.
+(In this benchmark, ``torch.load`` in worker processes was the slowest at every
+worker count.)
 
 If you want to keep bundling multiple data into one file, using PyTorch's
 serialization format in multi-threading can give you a boost.
@@ -165,7 +174,8 @@ is implemented in C++ and releases the GIL,
 which helped the threaded comparison shown here.
 
 If you want to squeeze the last bit of the performance, switching to
-NPY format gives a little bit more performance.
+NPY format gives more performance (about 1.6 to 2.3 times the throughput of
+PyTorch's format with multi-threading).
 If you were using :py:func:`numpy.savez` as opposed to
 :py:func:`numpy.savez_compressed`, the storage space would not change
 as much.
@@ -201,6 +211,24 @@ The following plot shows this.
 .. raw:: html
 
    <div id='npz_all'></div>
+
+With multi-threading, :py:func:`spdl.io.load_npy` loads about 8 to 9 times as many
+arrays per second as ``numpy.load`` on NPY data, and :py:func:`spdl.io.load_npz`
+about 4 to 7 times as many as ``numpy.load`` on NPZ data, at 1 to 32 workers.
+
+On the free-threaded Python 3.14t, there is no GIL contention, and with
+multi-threading, all the solutions scale with the number of workers, at least
+up to 8 workers.
+Multi-processing does not improve, because the cost of copying data between
+processes stays.
+
+.. raw:: html
+
+   <div id='npz_all_ft'></div>
+
+At 32 workers, ``numpy.load`` on NPZ data reaches about 22,900 arrays per second
+(21 times one worker), and :py:func:`spdl.io.load_npz` about 78,700 arrays per
+second.
 
 .. note::
 
