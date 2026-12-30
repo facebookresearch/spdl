@@ -220,7 +220,10 @@ class TestDecodeVideo(unittest.TestCase):
             buffer = spdl.io.convert_frames(frames)
             return spdl.io.to_numpy(buffer)
 
-        arr0 = _decode()
+        # The `null` filter keeps the filter graph, which converts the padded
+        # and the trimmed frames (a pixel format conversion alone takes SPDL's
+        # kernel).
+        arr0 = _decode(filter_desc="null")
         self.assertEqual(arr0.dtype, np.uint8)
         self.assertEqual(arr0.shape, (50, 240, 320, 3))
 

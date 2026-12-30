@@ -41,6 +41,10 @@ class DecoderImpl {
   std::optional<FilterGraphImpl> filter_graph_;
   // The chroma upsampling of the direct conversions to RGB24.
   ChromaUpsamplingMode chroma_;
+  // For video whose filter graph only converts the pixel format to RGB24:
+  // the frames that `convert_to_rgb24` converts skip the filter graph, as
+  // when they are decoded into a buffer.
+  std::optional<ChromaUpsamplingMode> direct_;
 
   // Used only for video streaming decoding.
   size_t buffer_size_ = 0;

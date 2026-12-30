@@ -257,6 +257,16 @@ def load_video(
     .. versionadded:: 0.10.0
        The ``storage`` argument.
 
+    .. versionchanged:: 0.11.0
+       The RGB24 output of 4:2:0 and 4:2:2 video frames interpolates the
+       chroma at the chroma location of the frames
+       (``chroma_upsampling="bilinear"`` of :py:func:`~spdl.io.decode_config`).
+       The values are different from version 0.10.0, most near color edges.
+       To get the nearest chroma sample, give
+       ``decode_config=spdl.io.decode_config(chroma_upsampling="nearest")``.
+       With it, 10-bit 4:2:0 frames take the nearest chroma sample too (they
+       interpolated the chroma rows).
+
     Args:
         src, timestamp, demux_config: See :py:func:`~spdl.io.demux_video`.
         decode_config, filter_desc: See :py:func:`~spdl.io.decode_packets`.
@@ -1203,6 +1213,16 @@ def sample_decode_video(
                packets,
                sampling_config=spdl.io.AllFrames(frame_rate=15, start=2.0, end=5.0),
            )
+
+    .. versionchanged:: 0.11.0
+       The RGB24 output of 4:2:0 and 4:2:2 video frames interpolates the
+       chroma at the chroma location of the frames
+       (``chroma_upsampling="bilinear"`` of :py:func:`~spdl.io.decode_config`).
+       The values are different from version 0.10.0, most near color edges.
+       To get the nearest chroma sample, give
+       ``decode_config=spdl.io.decode_config(chroma_upsampling="nearest")``.
+       With it, 10-bit 4:2:0 frames take the nearest chroma sample too (they
+       interpolated the chroma rows).
 
     Args:
         packets: The input video packets.

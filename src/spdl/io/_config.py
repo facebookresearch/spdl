@@ -88,19 +88,20 @@ def decode_config(
 
         chroma_upsampling (str):
             *Optional* How decoding spreads the color (chroma) samples of
-            4:2:0 and 4:2:2 images to the pixels, when SPDL's own kernel
-            converts them to RGB (the default RGB24 output; see
+            4:2:0 and 4:2:2 images and video frames to the pixels, when SPDL's
+            own kernel converts them to RGB (the default RGB24 output; see
             :ref:`rgb-conversion`).
 
             - ``"bilinear"`` (default): Each pixel takes a linear
-              interpolation of the nearest chroma samples. Use it for
-              natural images. For JPEG images, the interpolation and the
+              interpolation of the nearest chroma samples, at the chroma
+              location of the frame (for example, between two pixels for
+              JPEG, and at the even column for H.264). Use it for natural
+              images and video. For JPEG images, the interpolation and the
               color conversion are the same as the default ones of the
               reference JPEG decoder (libjpeg).
             - ``"nearest"``: Each pixel takes the chroma sample of its 2x2
-              (4:2:0) or 2x1 (4:2:2) block. It is faster, and it is good
-              for computer-rendered frames. It gives the values of version
-              0.10.0.
+              (4:2:0) or 2x1 (4:2:2) block, for every bit depth. It is
+              faster, and it is good for computer-rendered frames.
 
     Returns:
         Config object.

@@ -67,14 +67,11 @@ AVFramePtr convert_to_rgb24(const AVFrame* frame, ChromaUpsamplingMode chroma);
 // (`ChromaUpsampling::Bilinear`) at the frame's chroma location (untagged:
 // center, as the `scale` filter takes it), and 8-bit full-range BT.601
 // frames (JPEG) take the arithmetic of the reference JPEG decoder; frames
-// whose chroma is at the bottom of its block take the filter graph.
-// With `ChromaUpsamplingMode::Nearest`, the chroma of a 2x2 or 2x1 block
-// applies to each of its pixels, except that the chroma rows of 10-bit
-// 4:2:0 frames are interpolated (`ChromaUpsampling::Bicubic`), as the filter
-// graph's `swscale` does; with an odd width or height, the last column or
-// row takes the last chroma sample, and 10-bit frames whose subsampled width
-// or height is odd take the filter graph. Frames of other formats or
-// matrices take the filter graph.
+// whose chroma is at the bottom of its block take the filter graph. With
+// `ChromaUpsamplingMode::Nearest`, the chroma of a 2x2 or 2x1 block applies
+// to each of its pixels; with an odd width or height, the last column or
+// row takes the last chroma sample. Frames of other formats or matrices take
+// the filter graph.
 class DirectConverter {
   struct Impl;
   std::unique_ptr<Impl> impl_;

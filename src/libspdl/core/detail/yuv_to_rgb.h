@@ -28,11 +28,6 @@ enum class ChromaUpsampling {
   /// The chroma of a 2x2 (4:2:0) or 2x1 (4:2:2) block applies to each of
   /// its pixels.
   Replicate,
-  /// Each luma row takes an interpolation of 4 chroma rows (see
-  /// `kChromaTaps`). Horizontally, the chroma of a 2x1 block applies to both
-  /// pixels. Only 10-bit 4:2:0 samples take it: 4:2:2 and 4:4:4 samples
-  /// have a chroma row for each luma row.
-  Bicubic,
   /// Bilinear interpolation: linear interpolation between the chroma sample
   /// positions (see `ChromaSiting`), in each subsampled direction, with the
   /// rounding of the reference JPEG decoder (IJG's `jdsample.c`). In one
@@ -58,11 +53,12 @@ enum class ChromaSiting {
   Cosited,
 };
 
-/// The fractional bits of `kChromaTaps`.
+/// The fractional bits of `kChromaTaps`, the weights of the bicubic chroma
+/// rows of the CUDA conversion of 10-bit 4:2:0 frames.
 inline constexpr int kChromaTapBits = 12;
 
-/// The weights of `ChromaUpsampling::Bicubic`, with `kChromaTapBits`
-/// fractional bits (they sum to 4096).
+/// The weights of the bicubic chroma rows, with `kChromaTapBits` fractional
+/// bits (they sum to 4096).
 ///
 /// The chroma row `k` is midway between the luma rows `2k` and `2k + 1`
 /// (the "center" siting that FFmpeg's `scale` filter uses by default), so
@@ -77,7 +73,7 @@ inline constexpr int16_t kChromaTaps[2][4] = {
     {-115, 985, 3572, -346},
     {-346, 3572, 985, -115}};
 
-/// The fractional bits of the terms of `ChromaUpsampling::Bicubic`.
+/// The fractional bits of the terms of the bicubic chroma rows.
 ///
 /// A 10-bit chroma sample `s` and its weight `w` give the term
 /// `floor(s * w / 2^(kChromaTapBits - kChromaTermBits))`, and the
@@ -186,10 +182,9 @@ std::string_view to_string(YuvToRgbImpl impl);
 /// `ceil(height / 2)` high; with `Replicate`, the last column or row takes
 /// the last chroma sample (pixel `(x, y)` of 4:2:0 takes the chroma sample
 /// `(x / 2, y / 2)`). The result is the same with every implementation (see
-/// `YuvToRgbCoefficients` and `kChromaTermBits`).
+/// `YuvToRgbCoefficients`).
 /// @throws std::invalid_argument If `impl` is not available, the samples are
-/// not 8 or 10 bits, 8-bit 4:2:0 samples have `ChromaUpsampling::Bicubic`, or
-/// 10-bit samples have `jpeg` coefficients.
+/// not 8 or 10 bits, or 10-bit samples have `jpeg` coefficients.
 void yuv_to_rgb(
     const YuvPlanes& src,
     const YuvToRgbCoefficients& coefficients,

@@ -784,6 +784,15 @@ def decode_packets(
        color edges. To get the values of version 0.10.0, give
        ``decode_config=spdl.io.decode_config(chroma_upsampling="nearest")``.
 
+       Video frames whose filter only changes the pixel format to ``rgb24``
+       (the default) are converted with SPDL's kernel, as when they are
+       decoded into a buffer (they took the filter graph), and their chroma
+       is interpolated at the chroma location of the frames in the same way.
+       Thus, ``convert_frames(decode_packets(...))`` gives the same values
+       as :py:func:`~spdl.io.load_video`. With
+       ``chroma_upsampling="nearest"``, 8-bit values are within 3 of
+       version 0.10.0.
+
     Args:
         packets (AudioPackets, VideoPackets or ImagePackets): Packets object.
 

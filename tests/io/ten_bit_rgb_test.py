@@ -4,10 +4,9 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
-"""Decoding 10-bit video to RGB24 into a buffer converts the frames with
-SPDL's kernel, with interpolated 4:2:0 chroma rows. The output is close to
-the filter graph's (swscale), which rounds the samples to 8 bits before its
-matrix. With ``SPDL_YUV_TO_RGB_10BIT=0``, the output is the filter graph's."""
+"""Decoding 10-bit video to RGB24 converts the frames with SPDL's kernel,
+with bilinear chroma by default. With ``SPDL_YUV_TO_RGB_10BIT=0``, the output
+is the filter graph's."""
 
 import multiprocessing
 import os
@@ -18,9 +17,8 @@ import numpy as np
 import spdl.io
 from numpy.typing import NDArray
 from parameterized import parameterized
-from spdl.io.utils import get_ffmpeg_versions
 
-from ..fixture import FFMPEG_CLI, get_sample, RGB_ATOL_10BIT, SrcInfo
+from ..fixture import bilinear_rgb, FFMPEG_CLI, get_sample, load_ref_video, SrcInfo
 
 # name -> (encoder, pixel format, encoder options)
 _CLIPS: dict[str, tuple[str, str, str]] = {
@@ -66,19 +64,22 @@ def _sample(name: str) -> str:
 
 
 def _filter_graph(path: str) -> NDArray[np.uint8]:
-    """The frames converted by the filter graph."""
+    """The frames converted by the filter graph. (The ``null`` filter keeps
+    the filter graph: a pixel format conversion alone takes the kernel.)"""
     frames = spdl.io.decode_packets(
-        spdl.io.demux_video(path), filter_desc=spdl.io.get_video_filter_desc()
+        spdl.io.demux_video(path), filter_desc="format=pix_fmts=rgb24,null"
     )
     return spdl.io.to_numpy(spdl.io.convert_frames(frames))
 
 
-def _filter_graph_is_bicubic() -> bool:
-    """The scale filter of FFmpeg 5 and later (libavfilter 8) uses the bicubic
-    filter of swscale, which the kernel follows for the chroma rows of 10-bit
-    4:2:0 frames. The scale filter of FFmpeg 4 uses the bilinear filter, whose
-    values differ from the kernel's by more than 100 at the edges of colors."""
-    return get_ffmpeg_versions()["libavfilter"][0] >= 8
+# name -> (log2 of the chroma height, columns cosited, kr, kb, full range). The
+# encoders write no chroma location: the decoders take H.273's default (the
+# columns cosited and the rows centered) for 4:2:0 and H.264.
+_TAGS: dict[str, tuple[int, bool, float, float, bool]] = {
+    "hevc_main10": (1, True, 0.2627, 0.0593, False),
+    "h264_high10": (1, True, 0.2126, 0.0722, False),
+    "h264_422_10bit": (0, True, 0.2126, 0.0722, True),
+}
 
 
 def _load(path: str, queue: "multiprocessing.Queue[NDArray[np.uint8]]") -> None:
@@ -86,20 +87,37 @@ def _load(path: str, queue: "multiprocessing.Queue[NDArray[np.uint8]]") -> None:
 
 
 class TestTenBitRgb(unittest.TestCase):
-    @parameterized.expand(list(_CLIPS))
-    def test_close_to_the_filter_graph(self, name: str) -> None:
-        """The kernel's output is within 13 of the filter graph's, and within
-        1.5 on average: the filter graph rounds the samples to 8 bits before
-        its matrix, which moves its values by about 1."""
-        if _CLIPS[name][1] == "yuv420p10le" and not _filter_graph_is_bicubic():
-            self.skipTest("The scale filter of FFmpeg 4 is bilinear.")
+    @parameterized.expand(list(_TAGS))
+    def test_bilinear_follows_the_definition(self, name: str) -> None:
+        """By default, the output is within 1 of the bilinear chroma of the
+        decoded planes at the stream's chroma location, converted with the
+        stream's matrix and range in floating point."""
         path = _sample(name)
+        log2_chroma_h, h_cosited, kr, kb, full_range = _TAGS[name]
         hyp = spdl.io.to_numpy(spdl.io.load_video(path)).astype(np.int32)
-        ref = _filter_graph(path).astype(np.int32)
-        self.assertEqual(hyp.shape, ref.shape)
-        diff = np.abs(hyp - ref)
-        self.assertLessEqual(int(diff.max()), RGB_ATOL_10BIT)
-        self.assertLessEqual(float(diff.mean()), 1.5)
+        n, h, w, _ = hyp.shape
+        ch = h >> log2_chroma_h
+        # The decoded planes of each frame, one after another.
+        raw = load_ref_video(path, (n, -1), filter_desc=None, dtype=np.uint16)
+        sizes = [h * w, ch * w // 2, ch * w // 2]
+        shapes = [(h, w), (ch, w // 2), (ch, w // 2)]
+        for i in range(n):
+            parts = np.split(raw[i], np.cumsum(sizes)[:2])
+            ref = bilinear_rgb(
+                [
+                    part.reshape(shape)
+                    for part, shape in zip(parts, shapes, strict=True)
+                ],
+                log2_chroma_h,
+                h_cosited,
+                False,
+                kr,
+                kb,
+                full_range,
+                10,
+            )
+            diff = np.abs(hyp[i] - ref.astype(np.int32))
+            self.assertLessEqual(int(diff.max()), 1)
 
     def test_off_switch(self) -> None:
         """With ``SPDL_YUV_TO_RGB_10BIT=0`` (read once per process), the
