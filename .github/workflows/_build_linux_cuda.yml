@@ -12,6 +12,7 @@ on:
       machine_gpu:
         type: string
         default: "4-core-ubuntu-gpu-t4"
+        description: 'The GPU runner. If empty, the jobs that need a GPU do not run.'
       arch:
         type: string
         default: x86_64
@@ -175,7 +176,7 @@ jobs:
           python .github/scripts/check_deps.py
 
   test-gpu:
-    if: ${{ inputs.run-test == 'true' }}
+    if: ${{ inputs.run-test == 'true' && inputs.machine_gpu != '' }}
     needs: ["build"]
     name: "test-gpu (py ${{ inputs.python-version }}, ffmpeg ${{ matrix.ffmpeg-version }})"
     strategy:
@@ -336,6 +337,7 @@ jobs:
               tests/autoresearch
 
   stub-check:
+    if: ${{ inputs.machine_gpu != '' }}
     needs: ["build"]
     runs-on: "${{ inputs.machine_gpu }}"
     defaults:
