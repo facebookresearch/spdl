@@ -29,47 +29,74 @@ large binary.
 
 **Results**
 
-From ``--isolate`` at 32 MiB on a CPU-only host (``--num-items 16 --runs 10``):
-each ``(kind, transport)`` runs in its own freshly-spawned process, one at a time,
-so the ``CPU s`` and ``peak RSS`` columns are attributable to that one config
-(``getrusage`` over the timed passes / from a pre-arena baseline; a single shared
-process would accumulate both across configs and could not separate them). The
-arena raises throughput *and* drops the CPU of moving a payload to near zero —
-the pool restores a zero-copy view, so it does essentially no per-item work, while
-plain IPC spends several CPU-seconds pickling and copying. ``bytes`` / NumPy gain
-the most. Torch transfers tensors through shared memory itself (its
-multiprocessing reducer), so plain IPC already avoids a bulk copy — its throughput
-barely moves and plain IPC is already its leanest memory; the ring even adds CPU
-(it copies out), yet the pool still drops its CPU to ~0. Packets gain less
-throughput (restoring rebuilds the ``AVPacket`` structures) but the pool slashes
-their CPU and memory too. ``peak RSS`` includes a fixed per-process baseline, so
-compare it within a row; for ``bytes`` / NumPy / packets the no-arena pickle
-buffers are the heaviest, and the pool the lightest.
+From ``--isolate --sizes 2 8 32 --num-items 16 --runs 10``, measured with SPDL
+0.10.0 on a Linux host with an x86-64 server CPU, with Python 3.14 and the
+free-threaded Python 3.14t (the two Python builds used the same packages).
+Each ``(size, kind, transport)`` runs in its own freshly-spawned process, one at
+a time, so the ``CPU s`` and ``peak RSS`` columns are attributable to that one
+config (``getrusage`` over the timed passes / from a pre-arena baseline; a single
+shared process would accumulate both across configs and could not separate them).
+
+At 32 MiB, the arena raises throughput for every payload type: the pool gives
+1.97 to 2.57 times the throughput of plain IPC on Python 3.14, and 2.18 to 3.92
+times on Python 3.14t. The pool also drops the CPU of moving a payload to near
+zero, because it restores a zero-copy view; plain IPC spends about 3 CPU-seconds
+(4.4 to 4.9 on Python 3.14t) pickling and copying ``bytes``, NumPy and packets.
+The ring copies each payload out of shared memory, so it uses more CPU than the
+pool (for Torch tensors, more than plain IPC). On Python 3.14t, plain IPC is
+slower than on Python 3.14 for ``bytes``, NumPy and packets, while the pool is
+about as fast, so the speedup is larger.
+
+The cost is memory: ``peak RSS`` includes the shared-memory pages that the
+receiving process maps, so at 32 MiB the arena transports show about 2.2 to
+2.5 GB, against 0.2 to 0.5 GB for plain IPC. ``peak RSS`` also includes a fixed
+per-process baseline, so compare it within a row of the plot.
+
+At 2 MiB, all transports give about the same throughput (about 130 to 150 items
+per second), except plain IPC of Torch tensors (about 100 items per second);
+the gain grows with payload size.
 
 .. code-block:: text
 
+   Python 3.14, 32 MiB
+
    kind     transport   recv MB/s   speedup   CPU s   peak RSS MB
    ------------------------------------------------------------
-   bytes    no-arena          719     1.00x     7.1          1872
-   bytes    ring             2684     3.73x     1.8          1015
-   bytes    pool             3760     5.23x     0.0           673
-   numpy    no-arena          647     1.00x     7.7          1865
-   numpy    ring             3202     4.95x     1.1          1009
-   numpy    pool             3767     5.82x     0.0           669
-   torch    no-arena         2899     1.00x     0.6           603
-   torch    ring             3106     1.07x     1.2          1262
-   torch    pool             3116     1.08x     0.0           834
-   packets  no-arena          555     1.00x     8.6          1885
-   packets  ring             1359     2.45x     3.3          1236
-   packets  pool             1622     2.92x     0.1           825
-   (recv MB/s with speedup vs no-arena; CPU s and peak RSS are per-config,
-   lower is better. Throughput speedup grows with payload size — at 2 / 8 MiB
-   it is smaller; see the size sweep below.)
+   bytes    no-arena        1,707     1.00x    3.03           209
+   bytes    ring            2,547     1.49x    1.85         2,240
+   bytes    pool            4,392     2.57x    0.02         2,181
+   numpy    no-arena        1,850     1.00x    2.80           209
+   numpy    ring            2,886     1.56x    0.91         2,208
+   numpy    pool            4,375     2.37x    0.01         2,178
+   torch    no-arena        1,364     1.00x    0.35           416
+   torch    ring            2,360     1.73x    1.07         2,474
+   torch    pool            2,693     1.97x    0.03         2,176
+   packets  no-arena        1,048     1.00x    2.73           309
+   packets  ring            2,011     1.92x    1.45         2,351
+   packets  pool            2,201     2.10x    0.04         2,165
 
-In the plot below, each line is one (kind, transport) across payload sizes (a
-separate throughput sweep): colour and marker encode the payload type and line
-style the transport (dotted = no-arena, dashed = ring, solid = pool); the shaded
-band is the ~95% confidence interval of the mean:
+   Python 3.14t (free-threaded), 32 MiB
+
+   kind     transport   recv MB/s   speedup   CPU s   peak RSS MB
+   ------------------------------------------------------------
+   bytes    no-arena        1,133     1.00x    4.40           309
+   bytes    ring            3,257     2.88x    0.82         2,319
+   bytes    pool            4,187     3.70x    0.02         2,335
+   numpy    no-arena        1,160     1.00x    4.35           234
+   numpy    ring            3,111     2.68x    0.49         2,248
+   numpy    pool            4,543     3.92x    0.01         2,335
+   torch    no-arena        1,690     1.00x    0.46           532
+   torch    ring            2,601     1.54x    0.56         2,508
+   torch    pool            3,684     2.18x    0.03         2,338
+   packets  no-arena          868     1.00x    4.93           407
+   packets  ring            1,901     2.19x    2.43         2,387
+   packets  pool            2,247     2.59x    0.04         2,226
+
+   (recv MB/s with speedup vs no-arena; CPU s and peak RSS are per-config,
+   lower is better.)
+
+The plot below shows all payload sizes on Python 3.14: one row per payload type,
+and one bar per transport (no-arena, ring, pool; told apart by the hatching).
 
 .. image:: ../../_static/data/example_benchmark_arena_transport.png
 
@@ -77,7 +104,7 @@ band is the ~95% confidence interval of the mean:
 
 .. code-block:: shell
 
-   $ python benchmark_arena_transport.py --sizes 2 8 32 --output results.csv
+   $ python benchmark_arena_transport.py --isolate --sizes 2 8 32 --num-items 16 --runs 10 --output results.csv
    $ python benchmark_arena_transport_plot.py --input results.csv --output plot.png
 """
 

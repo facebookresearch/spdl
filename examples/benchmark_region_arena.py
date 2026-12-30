@@ -35,32 +35,67 @@ direct collation, or the effect of enabling pinning by itself.
    :alt: IPC and pool throughput, total process CPU and process-group PSS for
       separate CPU and normalized H2D workflows
 
-.. csv-table:: Caller-owned output transport, three paired process repetitions
+These results were measured with SPDL 0.10.0, with Python 3.14 and the
+free-threaded Python 3.14t (the two Python builds used the same packages).
+The CPU workflow ran on a Linux host with an x86-64 server CPU; the
+normalized H2D workflow ran on a host with NVIDIA H100 GPUs, using one GPU.
+Absolute throughput depends on the environment (both arms are lower than in
+earlier versions of this page, which used a different environment), so compare
+the arms within one table.
+
+.. csv-table:: Caller-owned output transport, Python 3.14, three paired process repetitions
    :header-rows: 1
 
    Workflow,MiB,IPC items/s,SD,Pool items/s,SD,Pool/IPC,IPC CPU ms/batch,Pool CPU ms/batch,IPC group PSS MiB,Pool group PSS MiB,IPC pin prep ms,Pool pin prep ms,IPC H2D ms,Pool H2D ms
-   cpu,1,961.593,10.727,1391.059,8.429,1.447,2.790,1.936,2072.906,2101.502,N/A,N/A,N/A,N/A
-   cpu,2,663.004,9.193,1024.858,5.221,1.546,4.045,2.591,2105.427,2101.209,N/A,N/A,N/A,N/A
-   cpu,4,400.170,8.946,635.073,1.442,1.587,6.736,3.879,2150.338,2163.401,N/A,N/A,N/A,N/A
-   cpu,8,212.718,1.906,364.349,2.749,1.713,12.283,6.386,2142.099,2152.003,N/A,N/A,N/A,N/A
-   cpu,16,111.125,0.808,187.592,2.670,1.688,24.012,12.249,2280.533,2289.528,N/A,N/A,N/A,N/A
-   cpu,32,53.261,1.987,91.577,0.408,1.719,48.480,24.236,2472.044,2483.854,N/A,N/A,N/A,N/A
-   cpu,64,25.215,0.389,40.452,0.645,1.604,99.839,53.847,2958.302,2990.772,N/A,N/A,N/A,N/A
-   cpu,128,11.668,0.242,19.229,0.231,1.648,208.674,113.906,3869.001,3981.182,N/A,N/A,N/A,N/A
-   cpu,256,6.233,0.047,9.381,0.209,1.505,392.927,233.120,5399.178,5954.711,N/A,N/A,N/A,N/A
-   cpu,512,2.988,0.253,4.201,0.384,1.406,809.378,528.691,8539.411,9989.385,N/A,N/A,N/A,N/A
-   cpu,1024,1.569,0.043,2.191,0.021,1.397,1619.297,1072.624,14844.179,17390.719,N/A,N/A,N/A,N/A
-   h2d,1,581.856,16.500,782.544,24.966,1.345,4.031,2.870,2345.479,2331.289,0.234,0.057,0.192,0.206
-   h2d,2,382.912,24.700,540.463,18.199,1.411,5.692,3.863,2347.831,2361.354,0.326,0.047,0.179,0.206
-   h2d,4,231.340,2.916,314.113,2.522,1.358,9.288,6.282,2399.073,2401.553,0.682,0.044,0.199,0.237
-   h2d,8,124.785,1.434,176.602,5.010,1.415,16.657,10.542,2410.577,2385.316,1.416,0.051,0.281,0.287
-   h2d,16,60.925,4.263,91.750,2.350,1.506,33.667,19.959,2582.278,2564.002,3.103,0.060,0.472,0.453
-   h2d,32,28.745,0.231,42.934,0.218,1.494,69.134,40.918,2760.592,2767.637,6.783,0.070,0.831,0.805
-   h2d,64,14.497,0.134,21.020,0.081,1.450,134.353,82.306,3172.829,3309.278,13.974,0.078,1.456,1.426
-   h2d,128,7.187,0.083,10.350,0.117,1.440,277.917,173.878,4150.282,4386.985,29.136,0.087,2.728,2.718
-   h2d,256,3.611,0.041,5.036,0.061,1.394,560.158,368.678,5879.460,6666.470,58.206,0.090,5.199,5.193
-   h2d,512,1.804,0.009,2.514,0.005,1.394,1130.811,755.133,9597.625,10449.500,115.737,0.100,10.112,10.102
-   h2d,1024,0.903,0.011,1.294,0.013,1.433,2290.033,1585.558,17403.425,18696.734,231.780,0.122,19.920,19.915
+   cpu,1,863.852,21.706,1017.510,42.264,1.178,3.188,2.726,1197.757,1199.966,N/A,N/A,N/A,N/A
+   cpu,2,506.450,2.696,618.815,19.588,1.222,4.870,4.178,1226.860,1227.956,N/A,N/A,N/A,N/A
+   cpu,4,283.084,4.868,378.278,11.160,1.336,7.898,6.882,1274.880,1277.852,N/A,N/A,N/A,N/A
+   cpu,8,147.823,1.103,196.292,4.683,1.328,14.125,11.741,1378.456,1361.999,N/A,N/A,N/A,N/A
+   cpu,16,87.160,1.423,120.225,1.117,1.379,23.953,15.482,1683.262,1603.823,N/A,N/A,N/A,N/A
+   cpu,32,50.052,0.699,73.921,0.814,1.477,43.184,25.234,1832.626,1870.014,N/A,N/A,N/A,N/A
+   cpu,64,24.747,0.192,38.702,0.343,1.564,84.014,48.273,2291.954,2475.897,N/A,N/A,N/A,N/A
+   cpu,128,13.468,0.158,19.035,0.394,1.413,160.431,98.933,2527.950,2945.954,N/A,N/A,N/A,N/A
+   cpu,256,6.843,0.140,10.046,0.140,1.468,307.830,195.904,3538.574,4782.715,N/A,N/A,N/A,N/A
+   cpu,512,3.500,0.053,5.227,0.040,1.493,600.268,388.645,6948.162,8351.552,N/A,N/A,N/A,N/A
+   cpu,1024,1.830,0.035,2.586,0.028,1.413,1155.696,804.367,12206.455,15389.421,N/A,N/A,N/A,N/A
+   h2d,1,584.343,6.794,669.793,22.404,1.146,4.469,3.707,1274.754,1272.910,0.260,0.082,0.240,0.334
+   h2d,2,243.995,3.143,283.346,3.412,1.161,8.137,6.812,1301.294,1297.253,0.357,0.083,0.169,0.215
+   h2d,4,128.366,1.370,178.553,1.032,1.391,14.625,10.834,1353.977,1341.388,0.696,0.083,0.199,0.206
+   h2d,8,62.308,1.602,91.903,1.314,1.475,28.698,20.213,1454.451,1428.427,1.404,0.089,0.296,0.283
+   h2d,16,31.927,1.644,46.118,0.224,1.444,54.615,39.113,1695.102,1669.718,3.162,0.087,0.493,0.465
+   h2d,32,13.538,0.146,16.310,0.153,1.205,128.237,105.131,1861.593,1920.666,7.038,0.079,0.879,0.842
+   h2d,64,6.643,0.120,7.819,0.025,1.177,265.545,215.276,2469.794,2300.423,14.099,0.087,1.487,1.496
+   h2d,128,3.256,0.007,3.823,0.013,1.174,541.745,459.807,2477.383,2909.955,28.052,0.081,2.723,2.739
+   h2d,256,1.584,0.007,1.843,0.004,1.163,1125.249,991.610,3737.496,4998.979,55.782,0.099,5.186,5.202
+   h2d,512,0.798,0.003,0.921,0.004,1.155,2309.566,2101.767,6126.977,8353.318,112.264,0.091,10.082,10.094
+   h2d,1024,0.399,0.001,0.459,0.001,1.152,4794.779,4492.018,10932.883,16328.521,222.462,0.091,19.872,19.869
+
+.. csv-table:: Caller-owned output transport, Python 3.14t (free-threaded), three paired process repetitions
+   :header-rows: 1
+
+   Workflow,MiB,IPC items/s,SD,Pool items/s,SD,Pool/IPC,IPC CPU ms/batch,Pool CPU ms/batch,IPC group PSS MiB,Pool group PSS MiB,IPC pin prep ms,Pool pin prep ms,IPC H2D ms,Pool H2D ms
+   cpu,1,1149.108,17.705,1410.028,15.365,1.227,2.927,2.609,1438.685,1407.858,N/A,N/A,N/A,N/A
+   cpu,2,567.655,3.739,730.183,33.595,1.286,4.673,4.090,1471.504,1441.513,N/A,N/A,N/A,N/A
+   cpu,4,296.552,6.767,433.312,56.397,1.461,7.721,6.612,1518.080,1497.099,N/A,N/A,N/A,N/A
+   cpu,8,150.465,0.718,193.177,3.659,1.284,14.220,11.801,1640.848,1601.864,N/A,N/A,N/A,N/A
+   cpu,16,92.619,12.020,121.227,0.560,1.309,23.355,15.437,1901.820,1877.421,N/A,N/A,N/A,N/A
+   cpu,32,51.057,1.023,74.313,0.627,1.455,42.439,25.538,2008.709,2099.481,N/A,N/A,N/A,N/A
+   cpu,64,25.714,0.884,37.728,0.956,1.467,83.742,50.586,2555.826,2727.569,N/A,N/A,N/A,N/A
+   cpu,128,13.452,0.263,18.604,0.282,1.383,160.784,98.985,2842.701,3310.225,N/A,N/A,N/A,N/A
+   cpu,256,6.923,0.162,9.846,0.061,1.422,304.473,192.249,4132.825,5216.724,N/A,N/A,N/A,N/A
+   cpu,512,3.709,0.025,5.210,0.084,1.405,571.579,389.459,6959.045,8559.093,N/A,N/A,N/A,N/A
+   cpu,1024,1.872,0.020,2.497,0.027,1.334,1174.566,831.221,12232.096,15400.728,N/A,N/A,N/A,N/A
+   h2d,1,838.317,42.571,1204.823,2.410,1.437,3.750,2.900,1397.870,1376.972,0.178,0.006,0.134,0.135
+   h2d,2,252.517,1.820,302.566,3.101,1.198,7.934,6.556,1408.954,1398.377,0.297,0.008,0.159,0.167
+   h2d,4,131.106,16.109,181.529,0.875,1.385,14.768,10.536,1445.294,1444.323,0.638,0.008,0.206,0.208
+   h2d,8,60.919,1.375,90.926,1.003,1.493,29.713,20.315,1544.769,1562.473,1.368,0.009,0.307,0.292
+   h2d,16,32.366,2.905,46.237,0.407,1.429,54.984,39.649,1791.513,1767.259,3.157,0.011,0.519,0.484
+   h2d,32,13.534,0.077,16.327,0.045,1.206,130.956,104.941,1913.266,2029.140,6.959,0.014,0.893,0.863
+   h2d,64,6.508,0.032,7.792,0.035,1.197,270.684,221.612,2407.674,2355.551,14.186,0.018,1.502,1.510
+   h2d,128,3.243,0.013,3.794,0.022,1.170,549.131,461.666,2574.890,3101.849,28.238,0.023,2.742,2.760
+   h2d,256,1.603,0.019,1.853,0.010,1.156,1125.685,988.458,3839.740,5193.995,55.265,0.029,5.212,5.219
+   h2d,512,0.800,0.004,0.931,0.005,1.164,2314.184,2079.526,6143.549,8735.848,110.647,0.035,10.104,10.111
+   h2d,1024,0.400,0.002,0.461,0.003,1.150,4822.260,4482.010,11123.674,16393.061,222.522,0.039,19.878,19.882
 
 **Column legend.** Items/s divides verified batches by summed timed epoch
 durations, including generation, collation, transport, restoration, and full
@@ -88,19 +123,22 @@ and is not residency. Unavailable telemetry is not reported as zero.
 What these examples show
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-- In every one of the 22 measured cells, each pool trial was faster than each
-  IPC trial. CPU-transport throughput is 1.397 to 1.719 times IPC (highest at
-  8–32 MiB) with 0.500 to 0.694 times the CPU per batch. In the normalized
-  pinned/H2D workflow throughput is 1.345 to 1.506 times IPC with 0.592 to 0.712
-  times the CPU per batch.
-- The cost is memory at large batches. Up to 64 MiB, CPU-transport group PSS
-  differs by at most 1.4%; normalized H2D stays within about 1% through 32 MiB
-  and is 4.3% higher at 64 MiB. Pool is then higher: for CPU transport 17.0% at
-  512 MiB and 17.2% at 1024 MiB (17390.719 versus 14844.179 MiB), and for H2D
-  13.4% at 256 MiB.
-- With normalized H2D at 1 GiB, IPC pin preparation is 231.780 ms/batch versus
-  0.122 ms for pool, while the transfer helper is 19.920 and 19.915 ms. This is
-  a staging-policy workflow comparison, not a pure device-transfer gain.
+- In every one of the 22 measured cells, on both Python builds, each pool trial
+  was faster than each IPC trial. On Python 3.14, CPU-transport throughput is
+  1.178 to 1.564 times IPC (highest at 64 MiB) with 0.575 to 0.871 times the
+  CPU per batch. In the normalized pinned/H2D workflow throughput is 1.146 to
+  1.475 times IPC (highest at 8 MiB) with 0.704 to 0.937 times the CPU per
+  batch. From 32 MiB up, the H2D gain is smaller (1.15 to 1.21 times).
+  Python 3.14t gives similar ratios (CPU transport 1.227 to 1.467 times,
+  H2D 1.150 to 1.493 times).
+- The cost is memory at large batches. Up to 32 MiB, group PSS differs by at
+  most about 6% in both workflows. From 128 MiB up, pool is higher: on Python
+  3.14, for CPU transport 16.5% to 35.2% (26.1% at 1024 MiB, 15389.421 versus
+  12206.455 MiB), and for H2D 17.5% to 49.4%.
+- With normalized H2D at 1 GiB, IPC pin preparation is 222.462 ms/batch versus
+  0.091 ms for pool on Python 3.14, while the transfer helper is 19.872 and
+  19.869 ms. This is a staging-policy workflow comparison, not a pure
+  device-transfer gain.
 - Three repetitions on one host do not establish statistical significance, an
   all-workload speedup or a training/fleet-cost conclusion; retain the sample SD
   and memory tradeoff. The 1 GiB cells ran only three to five epochs.
@@ -108,15 +146,14 @@ What these examples show
 Measurement configuration
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-The 132 measured trials used float32 stack, two workers, one-item boundary
-buffering, two pool slots per worker, four parts and sixteen rows. Each trial
-checked one excluded warmup and measured at least three epochs of eight batches
-for a minimum 15-second enclosing interval. Sizes were powers of two from 1 to
-1024 MiB. Arm order rotated across three fresh process pairs on the same host,
-using one of the job's two reserved GPUs. Four initial 8 MiB gate trials are
-excluded from the table. CPU and normalized-H2D populations contain 279,336 and
-154,080 fully verified measured batches respectively. All 264 reported worker
-PIDs were confirmed absent after their trials exited.
+The 132 measured trials per Python build used float32 stack, two workers,
+one-item boundary buffering, two pool slots per worker, four parts and sixteen
+rows. Each trial checked one excluded warmup and measured at least three epochs
+of eight batches for a minimum 15-second enclosing interval. Sizes were powers
+of two from 1 to 1024 MiB. Arm order rotated across three fresh process pairs
+on the same host. On Python 3.14, the CPU and normalized-H2D populations
+contain 201,056 and 107,248 fully verified measured batches respectively
+(242,664 and 144,088 on Python 3.14t).
 
 The synthetic payloads use no data-storage service. Full values are checked,
 not serialized in the timing receipts. These results describe the measured

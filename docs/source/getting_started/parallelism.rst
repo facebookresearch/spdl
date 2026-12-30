@@ -345,8 +345,8 @@ so it rides the same fast path.
 
 To squeeze the last bit of IPC performance,
 :py:class:`~spdl.pipeline.SharedMemorySegmentPool` reuses a pre-allocated pool of
-shared-memory segments instead of allocating one per transfer, edging out a plain
-tensor. See the :ref:`shared-memory arena case study <shared-memory-arena>` and
+shared-memory segments instead of allocating one per transfer. In our benchmark
+with 32 MiB tensors, it gave about twice the throughput of a plain tensor. See the :ref:`shared-memory arena case study <shared-memory-arena>` and
 the :py:mod:`benchmark_arena_transport` example for the measured numbers.
 
 For the public arena constructors and an ordinary CPU subprocess workflow, see

@@ -94,32 +94,67 @@ values mean higher throughput or less CPU time per batch with DIRECT.
 .. image:: /_static/data/direct_allocation_phases.png
    :alt: COPY and DIRECT collation, explicit copy and H2D helper wall times
 
-.. csv-table:: Caller-managed pinned allocations, three paired repetitions
+These results were measured with SPDL 0.10.0 on a host with NVIDIA H100 GPUs
+(one GPU in use) and an x86-64 server CPU, with Python 3.14 and the
+free-threaded Python 3.14t (the two Python builds used the same packages).
+The figures show the Python 3.14 results. Absolute throughput depends on the
+environment (both arms, and also the generation phase, are slower than in
+earlier versions of this page, which used a different environment), so
+compare the arms within one table.
+
+.. csv-table:: Caller-managed pinned allocations, Python 3.14, three paired repetitions
    :header-rows: 1
 
    Output MiB,Arm,Trials,Batches/s,Sample SD (batches/s),DIRECT/COPY,Main CPU ms/batch,Worker CPU ms/batch,Total CPU ms/batch,Group peak PSS MiB,Generation ms/batch,Collation ms/batch,Explicit copy ms/batch,IPC latency ms/batch,Recovery ms/batch,H2D helper ms/batch,Verified batches
-   1,COPY,3,261.5505,3.6851,—,5.575,2.477,8.053,2088.3,1.280,0.089,0.127,11.252,0.103,0.160,11752
-   1,DIRECT,3,260.4937,6.2483,0.9960,5.653,2.410,8.063,2092.0,1.309,0.106,0.000,11.321,0.102,0.164,11712
-   2,COPY,3,148.9848,0.9338,—,9.771,3.980,13.751,2101.8,2.489,0.187,0.241,19.822,0.093,0.176,6696
-   2,DIRECT,3,149.0847,1.2409,1.0007,9.722,3.720,13.442,2099.0,2.487,0.183,0.000,19.870,0.092,0.174,6704
-   4,COPY,3,77.0393,0.4951,—,18.762,7.299,26.061,2154.8,5.064,0.383,0.591,38.314,0.099,0.214,3472
-   4,DIRECT,3,76.0346,0.3213,0.9870,18.987,6.833,25.820,2111.7,5.119,0.426,0.000,38.980,0.095,0.221,3416
-   8,COPY,3,34.5428,0.2848,—,38.252,14.579,52.831,2214.0,11.736,0.621,1.496,85.400,0.126,0.347,1568
-   8,DIRECT,3,34.7208,0.1111,1.0052,37.927,13.033,50.960,2192.7,11.587,0.741,0.000,85.663,0.124,0.342,1576
-   16,COPY,3,16.7211,0.0952,—,80.358,28.789,109.147,2225.0,23.830,1.937,2.871,176.744,0.147,0.532,768
-   16,DIRECT,3,16.7361,0.1729,1.0009,80.438,25.741,106.179,2228.4,23.706,1.645,0.000,177.606,0.153,0.538,760
-   32,COPY,3,7.9251,0.0228,—,171.316,59.222,230.538,2464.6,50.122,3.436,5.776,373.201,0.159,0.855,360
-   32,DIRECT,3,7.9892,0.0211,1.0081,170.103,53.583,223.686,2402.9,50.422,3.220,0.000,372.589,0.158,0.854,360
-   64,COPY,3,3.8512,0.0764,—,362.773,129.271,492.043,2915.0,110.136,6.593,12.000,767.451,0.158,1.483,192
-   64,DIRECT,3,3.7795,0.0260,0.9814,368.387,117.448,485.835,2780.5,110.315,6.355,0.000,787.262,0.159,1.484,192
-   128,COPY,3,1.7997,0.0091,—,797.154,273.333,1070.487,4007.0,228.936,15.564,24.410,1637.853,0.161,2.699,96
-   128,DIRECT,3,1.7807,0.0035,0.9894,806.621,247.188,1053.808,3742.8,232.548,12.265,0.000,1666.829,0.157,2.710,96
-   256,COPY,3,0.8567,0.0043,—,1733.994,563.194,2297.189,6002.9,464.809,42.625,48.784,3451.479,0.154,5.165,72
-   256,DIRECT,3,0.8619,0.0078,1.0061,1723.528,503.889,2227.417,5437.5,470.862,24.522,0.000,3447.512,0.153,5.166,72
-   512,COPY,3,0.4300,0.0005,—,3625.334,1181.528,4806.862,10384.1,929.550,94.572,97.788,6886.527,0.153,10.088,72
-   512,DIRECT,3,0.4301,0.0024,1.0003,3611.587,1046.944,4658.532,9106.4,941.033,52.471,0.000,6929.197,0.151,10.083,72
-   1024,COPY,3,0.2103,0.0030,—,7858.060,2344.028,10202.088,18490.6,1920.150,147.406,195.594,14055.836,0.152,19.870,72
-   1024,DIRECT,3,0.2073,0.0004,0.9859,7992.325,2106.806,10099.131,16410.5,1931.294,97.060,0.000,14311.654,0.153,19.891,72
+   1,COPY,3,229.9198,2.8200,—,5.509,2.553,8.062,1200.0,1.535,0.070,0.131,12.826,0.106,0.141,10344
+   1,DIRECT,3,229.0003,2.0232,0.9960,5.535,2.475,8.010,1199.1,1.553,0.108,0.000,12.902,0.106,0.140,10304
+   2,COPY,3,95.8066,6.4896,—,12.794,4.303,17.098,1216.8,2.999,0.165,0.222,31.109,0.102,0.162,4320
+   2,DIRECT,3,103.5020,0.1718,1.0803,11.881,5.039,16.920,1209.1,3.825,0.188,0.000,28.724,0.088,0.159,4664
+   4,COPY,3,47.2131,0.2826,—,25.944,8.957,34.902,1255.5,6.710,0.415,0.608,62.877,0.088,0.206,2128
+   4,DIRECT,3,48.6997,4.2605,1.0315,25.373,10.041,35.414,1239.9,8.237,0.404,0.000,61.439,0.088,0.208,2200
+   8,COPY,3,22.4696,2.2360,—,54.806,18.177,72.983,1333.3,14.820,0.896,1.321,133.051,0.113,0.329,1016
+   8,DIRECT,3,22.2424,1.7050,0.9899,55.105,19.520,74.625,1301.6,17.124,0.996,0.000,134.378,0.109,0.329,1016
+   16,COPY,3,9.9596,0.0193,—,124.539,39.671,164.210,1489.0,33.668,2.005,2.755,298.453,0.136,0.545,456
+   16,DIRECT,3,10.6154,1.3196,1.0658,117.513,41.152,158.665,1424.7,37.452,2.194,0.000,283.026,0.133,0.548,488
+   32,COPY,3,4.2442,0.0188,—,297.206,101.823,399.028,1766.2,76.590,16.350,5.758,701.766,0.150,0.877,192
+   32,DIRECT,3,4.2268,0.0304,0.9959,298.232,82.188,380.420,1701.2,76.285,4.555,0.000,704.274,0.142,0.880,192
+   64,COPY,3,2.2274,0.0170,—,583.195,193.083,776.279,1945.1,143.754,33.254,11.619,1335.484,0.147,1.487,120
+   64,DIRECT,3,2.1884,0.0058,0.9825,586.609,153.250,739.859,1904.2,142.170,9.279,0.000,1360.445,0.145,1.493,120
+   128,COPY,3,1.0669,0.0105,—,1267.959,422.222,1690.181,2585.5,320.979,67.245,23.331,2789.227,0.144,2.710,72
+   128,DIRECT,3,1.0553,0.0110,0.9892,1257.421,346.667,1604.087,2451.3,321.591,18.093,0.000,2823.121,0.142,2.711,72
+   256,COPY,3,0.5200,0.0003,—,2756.803,867.222,3624.025,3993.4,650.019,147.174,47.127,5721.461,0.142,5.169,72
+   256,DIRECT,3,0.5179,0.0028,0.9961,2701.669,685.694,3387.363,3786.9,647.205,24.217,0.000,5760.212,0.140,5.169,72
+   512,COPY,3,0.2587,0.0008,—,5968.086,1734.306,7702.392,6809.3,1302.418,293.336,94.080,11490.584,0.142,10.049,72
+   512,DIRECT,3,0.2546,0.0005,0.9841,5916.077,1378.889,7294.966,6369.8,1309.026,48.512,0.000,11711.889,0.141,10.056,72
+   1024,COPY,3,0.1286,0.0002,—,12964.312,3459.583,16423.895,12441.5,2608.040,585.298,187.821,23114.723,0.143,19.821,72
+   1024,DIRECT,3,0.1264,0.0004,0.9825,12853.057,2745.972,15599.029,11766.8,2608.434,96.221,0.000,23572.960,0.149,19.830,72
+
+.. csv-table:: Caller-managed pinned allocations, Python 3.14t (free-threaded), three paired repetitions
+   :header-rows: 1
+
+   Output MiB,Arm,Trials,Batches/s,Sample SD (batches/s),DIRECT/COPY,Main CPU ms/batch,Worker CPU ms/batch,Total CPU ms/batch,Group peak PSS MiB,Generation ms/batch,Collation ms/batch,Explicit copy ms/batch,IPC latency ms/batch,Recovery ms/batch,H2D helper ms/batch,Verified batches
+   1,COPY,3,254.3380,2.9170,—,5.268,2.581,7.849,1300.7,1.505,0.075,0.111,11.584,0.101,0.127,11440
+   1,DIRECT,3,253.3177,3.1296,0.9960,5.320,2.963,8.283,1296.7,1.936,0.095,0.000,11.648,0.102,0.128,11392
+   2,COPY,3,105.3826,0.6097,—,11.935,4.621,16.556,1316.1,3.190,0.198,0.201,28.183,0.098,0.157,4752
+   2,DIRECT,3,105.3919,1.1458,1.0001,11.922,5.323,17.245,1307.4,4.031,0.172,0.000,28.211,0.102,0.155,4744
+   4,COPY,3,53.5095,0.3306,—,23.531,8.851,32.383,1357.4,6.649,0.394,0.546,55.441,0.099,0.198,2408
+   4,DIRECT,3,53.4811,0.3599,0.9995,23.520,10.186,33.706,1339.5,8.305,0.398,0.000,55.605,0.099,0.198,2416
+   8,COPY,3,21.0919,0.3555,—,58.782,17.973,76.755,1439.8,14.659,0.803,1.329,140.850,0.130,0.328,960
+   8,DIRECT,3,21.0470,0.3395,0.9979,58.557,20.182,78.739,1407.6,17.596,1.043,0.000,141.514,0.132,0.325,952
+   16,COPY,3,9.8724,0.0659,—,127.248,36.382,163.630,1605.4,31.073,1.538,2.796,301.137,0.151,0.517,456
+   16,DIRECT,3,9.9322,0.0823,1.0061,125.706,41.886,167.592,1539.3,37.911,2.247,0.000,299.925,0.151,0.519,456
+   32,COPY,3,4.1284,0.0285,—,310.189,103.646,413.835,1928.5,77.183,16.828,5.849,720.778,0.157,0.843,192
+   32,DIRECT,3,4.1530,0.0383,1.0060,307.110,83.385,390.496,1838.0,77.065,4.635,0.000,718.432,0.159,0.843,192
+   64,COPY,3,2.3193,0.0197,—,571.668,204.500,776.168,2153.6,152.937,34.118,11.756,1281.487,0.158,1.455,120
+   64,DIRECT,3,2.2971,0.0139,0.9904,571.244,157.917,729.161,2082.7,146.006,9.228,0.000,1295.738,0.155,1.455,120
+   128,COPY,3,1.0397,0.0119,—,1314.750,431.806,1746.555,2727.4,323.844,70.241,23.744,2855.483,0.155,2.682,72
+   128,DIRECT,3,1.0476,0.0060,1.0076,1284.418,350.139,1634.557,2607.7,324.862,18.456,0.000,2841.707,0.155,2.678,72
+   256,COPY,3,0.5134,0.0007,—,2820.965,879.722,3700.687,4157.8,655.666,150.707,47.279,5796.790,0.157,5.121,72
+   256,DIRECT,3,0.5101,0.0023,0.9935,2779.667,696.250,3475.917,3916.3,658.774,24.502,0.000,5846.377,0.159,5.130,72
+   512,COPY,3,0.2543,0.0005,—,6163.508,1761.250,7924.758,6974.0,1317.714,298.998,94.683,11676.853,0.158,10.008,72
+   512,DIRECT,3,0.2521,0.0009,0.9915,6030.859,1401.667,7432.525,6584.7,1324.861,49.336,0.000,11826.301,0.203,10.017,72
+   1024,COPY,3,0.1266,0.0007,—,13242.253,3519.444,16761.697,12606.0,2642.775,594.002,190.235,23473.494,0.159,19.770,72
+   1024,DIRECT,3,0.1227,0.0005,0.9694,13217.679,2789.861,16007.540,11853.4,2646.240,97.625,0.000,24237.923,0.159,19.781,72
 
 **Column legend.** Each row is the mean of three fresh trials. Batches/s is
 verified batches divided by summed measured epoch time; setup, warmup and
@@ -142,39 +177,44 @@ DIRECT's zero explicit-copy time does not imply a copy-free workflow.
 What these examples show
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-- DIRECT removes the explicit copy, but the mean throughput ratio ranges from
-  0.9814 to 1.0081 across sizes. DIRECT is slower at 1, 4, 64, 128 and 1024 MiB.
-  The widest relative spread is at 1 MiB for DIRECT (sample SD 2.4% of its mean)
-  and at 64 MiB for COPY (2.0%). These are small, workload-specific differences.
-- At 512 MiB, total CPU per batch falls from 4806.9 to 4658.5 ms, and sampled
-  group peak PSS falls from 10384.1 to 9106.4 MiB. At 1024 MiB, PSS falls from
-  18490.6 to 16410.5 MiB, while throughput is about 1.4% lower.
-- At 1024 MiB, COPY spends 147.4 ms/batch collating and 195.6 ms explicitly
-  copying; DIRECT spends 97.1 ms collating without the explicit copy. The
-  H2D helper is nearly unchanged (19.87 vs 19.89 ms/batch). Less collation
-  and copy work does not by itself imply faster end-to-end delivery.
+- DIRECT removes the explicit copy, but on Python 3.14 the mean throughput
+  ratio ranges from 0.9825 to 1.0803 across sizes, and DIRECT is slower at 1, 8
+  and 32 to 1024 MiB. The 2 to 16 MiB cells are noisy (the sample SD is up to
+  12% of the mean), so their larger differences are not reliable. On Python
+  3.14t, the ratio ranges from 0.9694 to 1.0076. These are small,
+  workload-specific differences.
+- On Python 3.14 at 512 MiB, total CPU per batch falls from 7702.4 to
+  7295.0 ms, and sampled group peak PSS falls from 6809.3 to 6369.8 MiB. At
+  1024 MiB, PSS falls from 12441.5 to 11766.8 MiB, while throughput is about
+  1.7% lower.
+- At 1024 MiB on Python 3.14, COPY spends 585.3 ms/batch collating and
+  187.8 ms explicitly copying; DIRECT spends 96.2 ms collating without the
+  explicit copy. The H2D helper is nearly unchanged (19.82 vs 19.83 ms/batch).
+  Less collation and copy work does not by itself imply faster end-to-end
+  delivery.
 
 Measurement configuration and teardown
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-One attempt on one host and one selected GPU completed the 66 measured
-trials: 11 sizes from 1 to 1024 MiB, three fresh COPY/DIRECT pairs per size,
-with arm order rotated. Float32 stack used two workers, four parts, sixteen
-rows, two slots per worker and eight batches per epoch. Each trial ran at
-least three epochs and had a 15-second minimum enclosing interval. The
-measurements include 50,152 fully verified batches. They exclude 528 warmup
-batches and four CPU/CUDA correctness gates. These are synthetic component
-measurements, not training results or evidence from independent hosts.
+For each Python build, one attempt on one host and one selected GPU completed
+the 66 measured trials: 11 sizes from 1 to 1024 MiB, three fresh COPY/DIRECT
+pairs per size, with arm order rotated. Float32 stack used two workers, four
+parts, sixteen rows, two slots per worker and eight batches per epoch. Each
+trial ran at least three epochs and had a 15-second minimum enclosing interval.
+The measurements include 38,136 (Python 3.14) and 41,176 (Python 3.14t) fully
+verified batches. They exclude 528 warmup batches per build. These are
+synthetic component measurements, not training results or evidence from
+independent hosts.
 
 **Teardown caveat.** Measured full-value, pinning and H2D checks passed, and
-all 140 reported worker PIDs across measured trials and gates were absent
-at the post-exit checks. Nevertheless, all 70 trial stderr logs contain pool
-closing or shutdown tracebacks and wrapped pipeline errors. The measured
-source completes the checked epochs before creator close, stop and reap;
-the error signatures are consistent with cancellation of prefetched work
-in cleanup. The logs do not timestamp each error against the measured window,
-so this is not evidence of exception-free shutdown or general quiescence.
-Unfiltered logs and exact measured source identity are retained separately.
+all 132 reported worker processes of each build were confirmed reaped at the
+post-exit checks. Nevertheless, the logs contain pool closing or shutdown
+tracebacks and wrapped pipeline errors. The measured source completes the
+checked epochs before creator close, stop and reap; the error signatures are
+consistent with cancellation of prefetched work in cleanup. The logs do not
+timestamp each error against the measured window, so this is not evidence of
+exception-free shutdown or general quiescence.
+
 
 """  # noqa: B950 - RST CSV rows preserve one wide, auditable metrics table.
 
