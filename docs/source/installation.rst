@@ -92,6 +92,9 @@ Requirements
 
 * Runtime Requirements and dependencies
     - Python 3.11+
+    - (Optional) FFmpeg 4 to 9, visible to the dynamic linker. Media decoding
+      and encoding need it, including the GPU decoders; some functions work
+      without it.
     - NumPy, for ``spdl-io`` (``spdl-core`` has no dependencies)
     - (Optional) PyTorch, Numba, JAX: imported only when you call the
       functions that use them
@@ -150,12 +153,25 @@ It was tested on AMD Instinct MI300X.
   ``rocm[devel]`` Python package (``rocm-sdk path --root`` prints its root).
   Like PyTorch's ROCm wheels, a build is for one ROCm major version: build
   for the ROCm version of the PyTorch you use it with.
-* Run time: the decoder uses the HIP runtime of the process (the ROCm build of
-  PyTorch brings it), and loads rocDecode's bitstream parser, libva and Mesa's
-  VA-API driver for AMD GPUs when the first clip is decoded. It looks for them
-  first in TheRock's ``rocm`` Python package (``rocm-sdk-core``, which ships
-  all three), then in the system's library paths. ``LIBVA_DRIVERS_PATH``
-  overrides where the VA-API driver is looked up.
+* Run time: install the ROCm runtime from AMD's package index, TheRock's
+  ``rocm`` package. The Linux x64 wheels of SPDL are built for ROCm 10.2.
+
+  For example, with Python and FFmpeg from conda-forge:
+
+  .. code-block:: shell
+
+     conda create -n spdl -c conda-forge python=3.14 "ffmpeg=7"
+     conda activate spdl
+     pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ "rocm==10.2.*"
+     pip install spdl-io
+     export LD_LIBRARY_PATH="${CONDA_PREFIX}/lib"  # for FFmpeg
+
+  The decoder loads the HIP runtime, rocDecode's bitstream parser, libva and
+  Mesa's VA-API driver for AMD GPUs from this package (``rocm-sdk-core``),
+  else from the system's library paths. If the process has loaded a HIP
+  runtime already, for example AMD's ROCm build of PyTorch imported first, the
+  decoder uses that one. ``LIBVA_DRIVERS_PATH`` overrides where the VA-API
+  driver is looked up.
 * :py:func:`spdl.io.utils.built_with_rocm` tells whether the installed SPDL was
   built with the decoder. It loads no GPU runtime.
 

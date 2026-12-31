@@ -207,7 +207,9 @@ class RocmVideoDecoders:
 
     .. rubric:: Prerequisites
 
-    - The HIP runtime SPDL was built with (the one PyTorch uses).
+    - The HIP runtime of the ROCm major version SPDL was built with: the one
+      the process loaded (e.g. PyTorch's), else the one in TheRock's Python
+      packages (``rocm-sdk-core``), else the system's.
     - rocDecode (for its bitstream parser), libva and Mesa's VA-API driver for
       AMD GPUs (radeonsi): the copies in TheRock's Python packages
       (``rocm-sdk-core``) if installed, else the system's, e.g. the

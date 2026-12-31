@@ -12,6 +12,7 @@ it's used by user code.
 """
 
 import copyreg
+import ctypes
 import glob
 import importlib
 import importlib.util
@@ -354,6 +355,37 @@ def _package_dir(name: str) -> str | None:
     return os.path.dirname(spec.origin)
 
 
+# The HIP runtime that `_spdl_rocm` links, by soname.
+_HIP_RUNTIME = "libamdhip64.so.7"
+
+
+def _preload_hip_runtime() -> None:
+    """Load the HIP runtime of TheRock's Python packages (``rocm-sdk-core``)
+    through their API, so that the extension finds it.
+
+    Do nothing if the process has a HIP runtime already (e.g. PyTorch's), so
+    that there is only one. Without the packages, or if they fail to load it,
+    the dynamic linker looks for it."""
+    try:
+        ctypes.CDLL(_HIP_RUNTIME, mode=os.RTLD_NOLOAD)
+        return
+    except OSError:
+        pass
+    try:
+        rocm_sdk = importlib.import_module("rocm_sdk")
+        rocm_sdk.initialize_process(preload_shortnames=["amdhip64"])
+    except Exception as err:
+        if isinstance(err, ModuleNotFoundError) and err.name == "rocm_sdk":
+            _LG.debug("ROCm's Python packages are not installed.")
+            return
+        # E.g. a broken installation. The system's HIP runtime can still work.
+        _LG.warning(
+            "Failed to load the HIP runtime of ROCm's Python packages (%r). "
+            "Looking for it in the system's library paths.",
+            err,
+        )
+
+
 def _rocm_runtime_dirs() -> tuple[list[str], list[str]]:
     """Where to look for libva and rocDecode before the system."""
     # The wheel package name may carry a suffix (``_rocm_sdk_core*``).
@@ -383,6 +415,7 @@ def _import_libspdl_rocm() -> ModuleType:
     lib = f"{__package__}._spdl_rocm"
     _LG.debug("Importing %s", lib)
     try:
+        _preload_hip_runtime()
         ext = importlib.import_module(lib)
     except Exception as err:
         _LG.debug("Failed to import %s.", lib, exc_info=True)

@@ -70,6 +70,11 @@ target_include_directories(
   "${ROCDECODE_INCLUDE_DIR}")
 set_source_files_properties(
   ${srcs} PROPERTIES COMPILE_OPTIONS "${SPDL_CXX_CPU_COMPILE_FLAGS}")
+# The HIP linker (clang) adds the build machine's ROCm and LLVM library
+# directories to RUNPATH. Keep only $ORIGIN, so that the HIP runtime is found
+# by soname.
+target_link_options(
+  "${name}" PRIVATE "$<$<LINK_LANGUAGE:HIP>:-fno-rtlib-add-rpath>")
 
 install(
   TARGETS "${name}"
