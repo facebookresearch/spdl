@@ -4,6 +4,8 @@
 # This source code is licensed under the BSD-style license found in the
 # LICENSE file in the root directory of this source tree.
 
+import ctypes
+import os
 import pkgutil
 import sys
 import tempfile
@@ -13,6 +15,7 @@ from unittest import mock
 from zipfile import ZipFile
 
 import spdl.io.lib
+from parameterized import parameterized
 
 
 class RocmRuntimeDirsTest(unittest.TestCase):
@@ -49,3 +52,72 @@ class RocmRuntimeDirsTest(unittest.TestCase):
             )
             self.assertEqual(rocdecode, [str(site / name / "lib") for name in names])
             self.assertEqual(list(cache.iterdir()), [])
+
+
+class PreloadHipRuntimeTest(unittest.TestCase):
+    def test_loads_the_runtime_of_rocm_packages(self) -> None:
+        """Without a loaded HIP runtime, load the one of ROCm's packages."""
+        rocm_sdk = mock.MagicMock()
+        with (
+            mock.patch.object(ctypes, "CDLL", side_effect=OSError()) as cdll,
+            mock.patch.dict(sys.modules, {"rocm_sdk": rocm_sdk}),
+        ):
+            spdl.io.lib._preload_hip_runtime()
+
+        cdll.assert_called_once_with(spdl.io.lib._HIP_RUNTIME, mode=os.RTLD_NOLOAD)
+        rocm_sdk.initialize_process.assert_called_once_with(
+            preload_shortnames=["amdhip64"]
+        )
+
+    def test_keeps_a_loaded_runtime(self) -> None:
+        """Do not load a second HIP runtime, e.g. after PyTorch loaded one."""
+        rocm_sdk = mock.MagicMock()
+        with (
+            mock.patch.object(ctypes, "CDLL") as cdll,
+            mock.patch.dict(sys.modules, {"rocm_sdk": rocm_sdk}),
+        ):
+            spdl.io.lib._preload_hip_runtime()
+
+        cdll.assert_called_once_with(spdl.io.lib._HIP_RUNTIME, mode=os.RTLD_NOLOAD)
+        rocm_sdk.initialize_process.assert_not_called()
+
+    def test_without_rocm_packages(self) -> None:
+        """Leave the lookup to the dynamic linker without ROCm's packages."""
+        with (
+            mock.patch.object(ctypes, "CDLL", side_effect=OSError()),
+            mock.patch.dict(sys.modules, {"rocm_sdk": None}),
+            self.assertNoLogs(spdl.io.lib._LG, "WARNING"),
+        ):
+            spdl.io.lib._preload_hip_runtime()
+
+    @parameterized.expand(
+        [
+            ("os_error", OSError("broken")),
+            (
+                "missing_core_package",
+                ModuleNotFoundError(
+                    "No module named '_rocm_sdk_core'", name="_rocm_sdk_core"
+                ),
+            ),
+        ]
+    )
+    def test_preload_failure_still_imports_the_extension(
+        self, _: str, error: Exception
+    ) -> None:
+        """A failure of ROCm's packages is a warning, and leaves HIP to the
+        dynamic linker."""
+        rocm_sdk = mock.MagicMock()
+        rocm_sdk.initialize_process.side_effect = error
+        ext = mock.MagicMock()
+        modules = {"rocm_sdk": rocm_sdk, "spdl.io.lib._spdl_rocm": ext}
+        with (
+            mock.patch.object(ctypes, "CDLL", side_effect=OSError()),
+            mock.patch.dict(sys.modules, modules),
+            mock.patch.object(spdl.io.lib, "_rocm_runtime_dirs", return_value=([], [])),
+            self.assertLogs(spdl.io.lib._LG, "WARNING"),
+        ):
+            # The function without its cache, so the mock module is not kept.
+            loaded = spdl.io.lib._import_libspdl_rocm.__wrapped__()  # type: ignore[attr-defined]
+
+        self.assertIs(loaded, ext)
+        ext.init.assert_called_once_with([], [])
