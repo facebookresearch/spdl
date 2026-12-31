@@ -54,6 +54,25 @@ class RocmRuntimeDirsTest(unittest.TestCase):
             self.assertEqual(list(cache.iterdir()), [])
 
 
+class PreloadHipRuntimeOtherPlatformsTest(unittest.TestCase):
+    @parameterized.expand([("windows", "win32"), ("macos", "darwin")])
+    def test_does_nothing(self, _: str, platform: str) -> None:
+        """Off Linux, the preload loads nothing and uses no POSIX-only API."""
+        rocm_sdk = mock.MagicMock()
+        with (
+            mock.patch.object(sys, "platform", platform),
+            mock.patch.object(ctypes, "CDLL") as cdll,
+            mock.patch.dict(sys.modules, {"rocm_sdk": rocm_sdk}),
+        ):
+            spdl.io.lib._preload_hip_runtime()
+
+        cdll.assert_not_called()
+        rocm_sdk.initialize_process.assert_not_called()
+
+
+@unittest.skipUnless(
+    sys.platform.startswith("linux"), "The HIP preload runs only on Linux."
+)
 class PreloadHipRuntimeTest(unittest.TestCase):
     def test_loads_the_runtime_of_rocm_packages(self) -> None:
         """Without a loaded HIP runtime, load the one of ROCm's packages."""

@@ -365,7 +365,12 @@ def _preload_hip_runtime() -> None:
 
     Do nothing if the process has a HIP runtime already (e.g. PyTorch's), so
     that there is only one. Without the packages, or if they fail to load it,
-    the dynamic linker looks for it."""
+    the dynamic linker looks for it.
+
+    Do nothing on other platforms than Linux: the extension is built only for
+    Linux, and ``RTLD_NOLOAD`` exists only on POSIX."""
+    if not sys.platform.startswith("linux"):
+        return
     try:
         ctypes.CDLL(_HIP_RUNTIME, mode=os.RTLD_NOLOAD)
         return
