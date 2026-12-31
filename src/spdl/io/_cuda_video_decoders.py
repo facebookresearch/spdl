@@ -528,11 +528,13 @@ class CudaVideoDecoders:
         frames need is decoded. The packets are split
         at the keyframes that decoding can start from (H.264 and HEVC IDR
         pictures, VP9 and AV1 keyframes), and the parts with no selected frame
-        are skipped. Within a part, the frames that later frames refer to are
+        are skipped. Within a part, decoding stops after the last selected
+        frame. Of the frames before it, those that later frames refer to are
         decoded, and the other frames are not mapped, converted or copied. So
-        decoding a few frames of a long video costs about one group of
-        pictures per frame, and when a clip samples a few of its frames (e.g.
-        16 of 64 for training), this saves GPU work and CUDA calls.
+        decoding a few frames of a long video costs at most one group of
+        pictures per frame (about half of one on average), and when a clip
+        samples a few of its frames (e.g. 16 of 64 for training), this saves
+        GPU work and CUDA calls.
 
         Args:
             packets: See :py:meth:`decode`.

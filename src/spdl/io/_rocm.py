@@ -406,9 +406,9 @@ class RocmVideoDecoders:
         the same selection (``sampling_config``). The output is the same as
         decoding all the frames with :py:meth:`decode` and selecting them, but
         only the decoding
-        groups (keyframe to keyframe) of the selected frames are decoded, and
-        within them, H.264 and HEVC pictures that are neither selected nor
-        referenced are skipped.
+        groups (keyframe to keyframe) of the selected frames are decoded, up
+        to the last selected frame of each, and within them, H.264 and HEVC
+        pictures that are neither selected nor referenced are skipped.
 
         Args:
             packets: The packets of one video clip. See :py:meth:`decode`.

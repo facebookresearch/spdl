@@ -780,6 +780,34 @@ class TestCudaVideoDecodersSkip(unittest.TestCase):
                 self._decode(decoders, sample.path, (1.0, 1.5), frame_indices=[0])
                 self.assertEqual(decoders.stats().skipped_pictures, 0)
 
+    def test_sample_decode_stops_after_last_selected(self) -> None:
+        """Selected frames early in their GOPs match the whole clip."""
+        # 4 s at 30 fps, 1 s GOPs, with B-frames or hidden frames.
+        for codec, args in (
+            ("h264", "-c:v libx264 -g 30 -bf 3 sample.mp4"),
+            ("hevc", "-c:v libx265 -x265-params keyint=30:bframes=4 sample.mp4"),
+            (
+                "vp9",
+                "-c:v libvpx-vp9 -g 30 -auto-alt-ref 1 -lag-in-frames 16 sample.webm",
+            ),
+        ):
+            sample = get_sample(
+                f"{FFMPEG_CLI} -hide_banner -y -f lavfi -i "
+                f"testsrc=size=320x240:rate=30,format=yuv420p -t 4 {args}"
+            )
+            with (
+                self.subTest(codec=codec),
+                spdl.io.cuda_video_decoders(_cuda_config(), num_lanes=1) as decoders,
+            ):
+                full, full_ts = self._decode(decoders, sample.path)
+                index = {round(t, 6): i for i, t in enumerate(full_ts)}
+                for indices in ([0], [1, 2], [3, 33, 34, 95], [5, 5, 61], [119]):
+                    frames, seconds = self._decode(
+                        decoders, sample.path, frame_indices=indices
+                    )
+                    expected = full[[index[round(t, 6)] for t in seconds]]
+                    torch.testing.assert_close(frames, expected, rtol=0, atol=0)
+
 
 def _stream_chunks(
     src: SrcInfo, bsf: str | None, num_packets: int

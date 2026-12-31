@@ -295,6 +295,24 @@ std::optional<SamplePlan> plan_sample_decode(
       ++range_frames[r];
     }
   }
+  // A range ends after the last packet of its selected frames: a picture
+  // refers only to pictures decoded before it, so the later packets of the
+  // range are not needed.
+  for (size_t r = 0, k = 0; r < ranges.size(); ++r) {
+    auto& [start, end] = ranges[r];
+    size_t last = start;
+    for (const size_t k_end = k + range_frames[r]; k < k_end; ++k) {
+      for (size_t i = end; i > start; --i) {
+        if (pts[i - 1] == selected[k]) {
+          last = (std::max)(last, i);
+          break;
+        }
+      }
+    }
+    if (last > start) {
+      end = last;
+    }
+  }
   if (ranges.size() == 1 && ranges[0].first == 0 &&
       ranges[0].second == pts.size()) {
     return std::nullopt;
