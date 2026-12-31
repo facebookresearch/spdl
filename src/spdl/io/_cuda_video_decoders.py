@@ -896,8 +896,8 @@ def cuda_video_decoders(
             between pictures, longer for small pictures, which decode fast.
             So by default (``None``), the number of clips decoded at once
             depends on their size: up to 6 per NVDEC engine for pictures up to
-            about 1366x768, 3 per engine for 1080p, and always at least 2 per
-            engine (the earlier default). There are 6 worker threads per
+            1080p, 3 per engine for 1440p, and always at least 2 per engine
+            (the earlier default). There are 6 worker threads per
             engine, and a clip starts only when the total size of the
             pictures being decoded allows it. So the extra decoders, and
             their GPU memory, are created only where they add throughput, and

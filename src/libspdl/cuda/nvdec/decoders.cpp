@@ -86,13 +86,12 @@ constexpr uintptr_t kPerThreadDefaultStream = 0x2;
 // `kLoadPerEngine` 1080p pictures per engine (see `get_picture_load`).
 //
 // One session leaves its engine idle between pictures, longer for small
-// pictures, which decode fast: small pictures need about 6 sessions per
-// engine to keep it busy, 1080p about 3. Each session holds a decoder, so
-// sizing the concurrency by picture size adds decoders only where they add
-// throughput.
+// pictures, which decode fast. With 3 sessions per engine, 1080p H.264 kept
+// the engines of a GB300 92% busy, with 6 sessions 97%. Larger pictures run
+// fewer sessions, as each session holds a decoder.
 constexpr int kMinLanesPerEngine = 2;
 constexpr int kMaxLanesPerEngine = 6;
-constexpr int kLoadPerEngine = 3;
+constexpr int kLoadPerEngine = 6;
 
 void check_frame_indices(const std::vector<int64_t>& indices) {
   for (const auto i : indices) {
