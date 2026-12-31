@@ -671,23 +671,37 @@ SPDL_AVX512 void avx512_rows(
 // AArch64
 ////////////////////////////////////////////////////////////////////////////////
 #ifdef SPDL_YUV_NEON
+// The functions of a block of 16 pixels, and the loop body, are inlined
+// into `neon_rows`: it has no calls in the loop, so that the chroma terms
+// stay in registers and the two blocks of an iteration overlap.
+#if defined(_MSC_VER) && !defined(__clang__)
+#define SPDL_NEON_INLINE __forceinline
+#else
+#define SPDL_NEON_INLINE inline __attribute__((always_inline))
+#endif
+#if defined(__GNUC__) || defined(__clang__)
+#define SPDL_NEON_LAMBDA_INLINE __attribute__((always_inline))
+#else
+#define SPDL_NEON_LAMBDA_INLINE
+#endif
+
 // 16 samples, shifted left by `L::kShift`, as two vectors of 8 16-bit lanes.
-inline int16x8x2_t load16(const uint8_t* p) {
+SPDL_NEON_INLINE int16x8x2_t load16(const uint8_t* p) {
   const uint8x16_t v = vld1q_u8(p);
   return {
       vreinterpretq_s16_u16(vshll_n_u8(vget_low_u8(v), 7)),
       vreinterpretq_s16_u16(vshll_n_u8(vget_high_u8(v), 7))};
 }
-inline int16x8x2_t load16(const uint16_t* p) {
+SPDL_NEON_INLINE int16x8x2_t load16(const uint16_t* p) {
   return {
       vshlq_n_s16(vreinterpretq_s16_u16(vld1q_u16(p)), 5),
       vshlq_n_s16(vreinterpretq_s16_u16(vld1q_u16(p + 8)), 5)};
 }
 // 8 samples, shifted as `load16`.
-inline int16x8_t load8(const uint8_t* p) {
+SPDL_NEON_INLINE int16x8_t load8(const uint8_t* p) {
   return vreinterpretq_s16_u16(vshll_n_u8(vld1_u8(p), 7));
 }
-inline int16x8_t load8(const uint16_t* p) {
+SPDL_NEON_INLINE int16x8_t load8(const uint16_t* p) {
   return vshlq_n_s16(vreinterpretq_s16_u16(vld1q_u16(p)), 5);
 }
 
@@ -697,14 +711,14 @@ struct ChromaNeon {
 };
 
 // Each lane twice, as two vectors.
-inline void duplicate(int16x8_t v, int16x8_t (&out)[2]) {
+SPDL_NEON_INLINE void duplicate(int16x8_t v, int16x8_t (&out)[2]) {
   const int16x8x2_t z = vzipq_s16(v, v);
   out[0] = z.val[0];
   out[1] = z.val[1];
 }
 
 // `(a * c + 32768) >> 16` of 8 lanes.
-inline int16x8_t mul_round_neon(int16x8_t a, int16_t c) {
+SPDL_NEON_INLINE int16x8_t mul_round_neon(int16x8_t a, int16_t c) {
   return vcombine_s16(
       vrshrn_n_s32(vmull_n_s16(vget_low_s16(a), c), 16),
       vrshrn_n_s32(vmull_n_s16(vget_high_s16(a), c), 16));
@@ -712,7 +726,7 @@ inline int16x8_t mul_round_neon(int16x8_t a, int16_t c) {
 
 // The terms of the reference JPEG decoder (see `jpeg_chroma256`) of the
 // samples `us` and `vs` (shifted as `load8`), with `kSumBits` fractional bits.
-inline void jpeg_chroma_neon(
+SPDL_NEON_INLINE void jpeg_chroma_neon(
     int16x8_t us,
     int16x8_t vs,
     int16x8_t& r,
@@ -733,7 +747,7 @@ inline void jpeg_chroma_neon(
 }
 
 template <typename L>
-inline ChromaNeon chroma_neon(
+SPDL_NEON_INLINE ChromaNeon chroma_neon(
     const Rows<L>& rows,
     int x,
     const YuvToRgbCoefficients& c,
@@ -791,7 +805,7 @@ inline ChromaNeon chroma_neon(
 }
 
 template <typename L>
-inline void luma_neon(
+SPDL_NEON_INLINE void luma_neon(
     const typename L::Sample* y,
     const ChromaNeon& ch,
     const YuvToRgbCoefficients& c,
@@ -812,6 +826,23 @@ inline void luma_neon(
   vst3q_u8(out, o);
 }
 
+// The pixels `[x0, x0 + 16)` of the row, and with `d2`, of the next row.
+template <typename L>
+SPDL_NEON_INLINE void neon_block(
+    const Rows<L>& rows,
+    int x0,
+    const YuvToRgbCoefficients& c,
+    int16x8_t y_offset,
+    int16x8_t c_offset,
+    uint8_t* d,
+    uint8_t* d2) {
+  const ChromaNeon ch = chroma_neon<L>(rows, x0, c, c_offset);
+  luma_neon<L>(rows.y + x0, ch, c, y_offset, d + 3 * x0);
+  if (d2) {
+    luma_neon<L>(rows.y2 + x0, ch, c, y_offset, d2 + 3 * x0);
+  }
+}
+
 template <typename L>
 void neon_rows(
     const YuvPlanes& s,
@@ -825,20 +856,14 @@ void neon_rows(
       vdupq_n_s16(static_cast<int16_t>(c.y_offset << L::kShift));
   const int16x8_t c_offset =
       vdupq_n_s16(static_cast<int16_t>(c.c_offset << L::kShift));
-  const auto block = [&](int x0) {
-    const ChromaNeon ch = chroma_neon<L>(rows, x0, c, c_offset);
-    luma_neon<L>(rows.y + x0, ch, c, y_offset, d + 3 * x0);
-    if (d2) {
-      luma_neon<L>(rows.y2 + x0, ch, c, y_offset, d2 + 3 * x0);
-    }
+  const auto pair = [&](int x0) SPDL_NEON_LAMBDA_INLINE {
+    neon_block<L>(rows, x0, c, y_offset, c_offset, d, d2);
+    neon_block<L>(rows, x0 + 16, c, y_offset, c_offset, d, d2);
   };
   // Two blocks per iteration, which the core runs in parallel.
-  int x = for_each_block<32>(s.width, [&](int x0) {
-    block(x0);
-    block(x0 + 16);
-  });
+  int x = for_each_block<32>(s.width, pair);
   if (x + 16 <= s.width) {
-    block(x);
+    neon_block<L>(rows, x, c, y_offset, c_offset, d, d2);
     x += 16;
   }
   scalar_pixels<L>(rows.y, rows.u, rows.v, c, d, x, s.width);
