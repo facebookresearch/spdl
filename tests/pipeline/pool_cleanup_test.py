@@ -971,11 +971,16 @@ class PoolCleanupTest(unittest.TestCase):
             self.skipTest("SIGINT is handled only in the main thread")
         workers = [_WorkerStub() for _ in range(3)]
         started = threading.Barrier(len(workers) + 1, timeout=5)
+        interrupted = threading.Event()
         finished: list[_WorkerStub] = []
 
         def stop(worker: _WorkerStub) -> None:
             started.wait()
-            time.sleep(1)
+            # A stop that ended before the interrupt was handled would let a late
+            # SIGINT land anywhere in the shutdown, such as between two retirements.
+            if not interrupted.wait(30):
+                raise TimeoutError("the main thread did not handle SIGINT")
+            time.sleep(0.5)
             finished.append(worker)
 
         for worker in workers:
@@ -989,8 +994,12 @@ class PoolCleanupTest(unittest.TestCase):
             time.sleep(0.2)
             signal.pthread_kill(main_thread, signal.SIGINT)
 
+        def on_sigint(signum: int, frame: Any) -> None:
+            interrupted.set()
+            raise KeyboardInterrupt
+
         pool = _pool(_StubWorkerProcessBackend(workers), len(workers))
-        handler = signal.signal(signal.SIGINT, signal.default_int_handler)
+        handler = signal.signal(signal.SIGINT, on_sigint)
         interrupter = threading.Thread(target=interrupt_main_thread)
         try:
             interrupter.start()
