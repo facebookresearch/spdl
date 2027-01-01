@@ -333,14 +333,14 @@ A probe with one more session than engines showed every session decoding at the 
 So lanes are a concurrency limit, not an engine binding, and a single shared pool is correct.
 One session leaves its engine idle between pictures: the lane waits for each picture, and the engine finishes small pictures quickly.
 On the H100 (7 engines), the lanes were busy 97% of the time and spent 98% of it waiting for the engine, but the engines were busy only 68% of the time on mixed clips from 426x240 to 1080p with two lanes per engine.
-Small pictures need about 6 sessions per engine to keep the engine busy, 1080p about 3.
+Small pictures and 1080p pictures need about 6 sessions per engine to keep the engine busy: on a GB300, 1080p H.264 kept the engines 92% busy with 3 sessions per engine and 97% with 6.
 Each session holds a decoder, so the default sizes the concurrency by picture size instead of adding sessions for all clips:
 
 - There are 6 lanes per engine.
 - A clip always starts while fewer than 2 clips per engine run.
-- Beyond that, a clip starts only while the total load of the running clips stays within 3 1080p pictures per engine. The load of a clip is the macroblock count of its pictures, at least half that of 1080p.
+- Beyond that, a clip starts only while the total load of the running clips stays within 6 1080p pictures per engine. The load of a clip is the macroblock count of its pictures, at least half that of 1080p.
 
-So clips up to about 1366x768 run 6 per engine, 1080p clips 3 per engine, and larger clips 2 per engine.
+So clips up to 1080p run 6 per engine, 1440p clips 3 per engine, and 4K clips 2 per engine.
 The queue stays first in, first out: when the next clip does not fit, the lanes wait for running clips to finish.
 An explicit ``num_lanes`` turns this off and runs that many clips at once.
 
