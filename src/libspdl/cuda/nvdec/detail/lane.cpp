@@ -696,6 +696,8 @@ void Lane::release_decoder() noexcept {
     mapped_->abandon();
     unmapped = false;
   }
+  const bool failed = mapped_->failed();
+  mapped_->clear_failed();
   if (decoder_) {
     if (decoder_->maps_since_reconfigure < decoder_->info.ulNumOutputSurfaces) {
       // Some output surfaces may still have the size before the last
@@ -703,7 +705,7 @@ void Lane::release_decoder() noexcept {
       // user reconfigure it again.
       decoder_->info.ulTargetWidth = 0;
     }
-    if (unmapped) {
+    if (unmapped && !failed && !decoder_->broken) {
       pool_.release(std::move(*decoder_));
     } else {
       pool_.discard(std::move(*decoder_));
@@ -762,7 +764,12 @@ int Lane::handle_video_sequence(CUVIDEOFORMAT* fmt, bool from_parser) {
   next.ulNumDecodeSurfaces = decoder_->info.ulNumDecodeSurfaces;
   if (needs_reconfigure(decoder_->info, next)) {
     mapped_->unmap_all();
-    reconfigure_decoder(decoder_->decoder.get(), next);
+    try {
+      reconfigure_decoder(decoder_->decoder.get(), next);
+    } catch (...) {
+      decoder_->broken = true;
+      throw;
+    }
     decoder_->maps_since_reconfigure = 0;
   }
   decoder_->info = next;
@@ -806,10 +813,12 @@ int Lane::handle_decode_picture(CUVIDPICPARAMS* params) {
   TRACE_EVENT("nvdec", "cuvidDecodePicture");
   // Blocks while the engine has no free decode surface.
   ScopedTimer sync{counters_.sync_ns};
-  CHECK_CU(
-      cuvidDecodePicture(
-          static_cast<CUvideodecoder>(decoder_->decoder.get()), params),
-      "Failed to decode picture.");
+  const auto status = cuvidDecodePicture(
+      static_cast<CUvideodecoder>(decoder_->decoder.get()), params);
+  if (status != CUDA_SUCCESS) {
+    decoder_->broken = true;
+  }
+  CHECK_CU(status, "Failed to decode picture.");
   // A frame coded as two fields is decoded in two calls; count it once.
   if (chunk_stream_ && (!params->field_pic_flag || params->second_field)) {
     ++chunk_stream_->decoded;

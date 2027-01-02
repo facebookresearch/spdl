@@ -73,6 +73,10 @@ struct PooledDecoder {
   // into one later is laid out for the old size. A decoder released with
   // fewer maps than output surfaces is reconfigured again at its next use.
   size_t maps_since_reconfigure = SIZE_MAX;
+  // A decode or reconfiguration failed. The driver may leave the decoder
+  // unusable (e.g. partly freed surfaces after an out-of-memory error), so it
+  // is destroyed instead of reused.
+  bool broken = false;
 };
 
 // Destroys decoders on a background thread. Destroying an NVDEC decoder takes

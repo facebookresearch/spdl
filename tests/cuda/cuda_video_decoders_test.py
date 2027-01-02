@@ -352,6 +352,30 @@ class TestCudaVideoDecoders(unittest.TestCase):
             self.assertIsInstance(bad.exception(), ValueError)
             self.assertEqual(_num_frames(good2.result()), 25)
 
+    def test_allocation_failure_fails_only_its_clip(self) -> None:
+        """A clip whose output cannot be allocated fails with the allocator's
+        error, and the decoders keep decoding correctly."""
+        fail_next = False
+
+        def alloc(size: int, device: int, stream: int) -> int:
+            nonlocal fail_next
+            if fail_next:
+                fail_next = False
+                raise torch.OutOfMemoryError("CUDA out of memory (injected)")
+            return torch.cuda.caching_allocator_alloc(size, device, stream)
+
+        config = spdl.io.cuda_config(
+            device_index=DEFAULT_CUDA,
+            allocator=(alloc, torch.cuda.caching_allocator_delete),
+        )
+        with spdl.io.cuda_video_decoders(config) as decoders:
+            ref = spdl.io.to_torch(decoders.decode(self._demux(0))).clone()
+            fail_next = True
+            with self.assertRaisesRegex(torch.OutOfMemoryError, "injected"):
+                decoders.decode(self._demux(0))
+            out = spdl.io.to_torch(decoders.decode(self._demux(0)))
+        self.assertTrue(torch.equal(out, ref))
+
     def test_unsupported_codec(self) -> None:
         """Codecs NVDEC cannot decode raise NvDecUnsupportedStreamError."""
         src = get_sample(

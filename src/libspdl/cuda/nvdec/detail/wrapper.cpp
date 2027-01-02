@@ -72,6 +72,13 @@ void MappedFrames::release() noexcept {
   decoder_ = nullptr;
 }
 
+CUresult MappedFrames::track(CUresult status) {
+  if (status != CUDA_SUCCESS) {
+    failed_ = true;
+  }
+  return status;
+}
+
 void MappedFrames::unmap_oldest() {
   auto [frame, event] = mapped_.front();
   {
@@ -87,7 +94,8 @@ void MappedFrames::unmap_oldest() {
   idle_events_.push_back(event);
   TRACE_EVENT("nvdec", "cuvidUnmapVideoFrame");
   CHECK_CU(
-      cuvidUnmapVideoFrame(decoder_, frame), "Failed to unmap video frame.");
+      track(cuvidUnmapVideoFrame(decoder_, frame)),
+      "Failed to unmap video frame.");
 }
 
 CUdeviceptr MappedFrames::map(
@@ -106,7 +114,8 @@ CUdeviceptr MappedFrames::map(
   CUdeviceptr frame = 0;
   TRACE_EVENT("nvdec", "cuvidMapVideoFrame");
   CHECK_CU(
-      cuvidMapVideoFrame(decoder, picture_index, &frame, pitch, proc_params),
+      track(cuvidMapVideoFrame(
+          decoder, picture_index, &frame, pitch, proc_params)),
       "Failed to map video frame.");
   return frame;
 }
@@ -135,7 +144,8 @@ void MappedFrames::unmap_now(CUdeviceptr frame, CUstream stream) noexcept {
   WARN_IF_NOT_SUCCESS(
       cuStreamSynchronize(stream), "Failed to synchronize the stream.");
   WARN_IF_NOT_SUCCESS(
-      cuvidUnmapVideoFrame(decoder_, frame), "Failed to unmap video frame.");
+      track(cuvidUnmapVideoFrame(decoder_, frame)),
+      "Failed to unmap video frame.");
 }
 
 void MappedFrames::unmap_all() {
