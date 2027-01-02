@@ -326,7 +326,7 @@ So :py:class:`~spdl.io.CudaVideoDecoders` keeps one pool of decoders per GPU, sh
 4. If no decoder fits, it creates one at the stream's size bucket.
 5. At the end of the clip the decoder goes back to the pool, ready for any lane.
 
-Decoders are created with enough decode surfaces (20 for H.264/HEVC, 12 for VP9/AV1) that consecutive clips rarely need a reconfiguration to add surfaces.
+Decoders are created with the decode surfaces that the stream needs plus 4, up to 32 (the NVDEC limit), so that a later clip of the codec that needs a few more can use the decoder too. A decode surface of a 1080p decoder takes about 3 MB (NV12), so the count sets most of the memory of a decoder.
 
 The driver balances pictures from all sessions over all engines.
 A probe with one more session than engines showed every session decoding at the same rate.
