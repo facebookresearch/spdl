@@ -131,22 +131,18 @@ unsigned long align16(unsigned long v) {
   return (v + 15) & ~15ul;
 }
 
-// The decode surfaces to create a decoder with, so that later streams of the
-// codec rarely need more.
+// The decode surfaces to create a decoder with: the minimum of the stream and
+// a few more, so that a later stream of the codec that needs a few more can
+// use the decoder too.
 unsigned long get_num_decode_surfaces(const CUVIDEOFORMAT& fmt) {
-  const unsigned long floor = [&]() -> unsigned long {
-    switch (fmt.codec) {
-      case cudaVideoCodec_H264:
-      case cudaVideoCodec_HEVC:
-        return 20;
-      case cudaVideoCodec_VP9:
-      case cudaVideoCodec_AV1:
-        return 12;
-      default:
-        return 0;
-    }
-  }();
-  return std::max<unsigned long>(fmt.min_num_decode_surfaces, floor);
+  constexpr unsigned long kExtra = 4;
+  // The NVDEC limit on the decode surfaces of a decoder. A stream that needs
+  // more still gets what it needs, and creating the decoder fails with the
+  // error of the driver.
+  constexpr unsigned long kMax = 32;
+  const unsigned long needed = fmt.min_num_decode_surfaces;
+  return std::max<unsigned long>(
+      needed, std::min<unsigned long>(needed + kExtra, kMax));
 }
 
 // The maximum size of a new decoder for `fmt`: the smallest bucket covering
