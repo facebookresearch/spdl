@@ -73,8 +73,10 @@ class MappedFrames {
   std::deque<Entry> mapped_;
   std::vector<CUevent> idle_events_;
   int64_t copy_wait_ns_ = 0;
+  bool failed_ = false;
 
   void unmap_oldest();
+  CUresult track(CUresult status);
 
  public:
   MappedFrames() = default;
@@ -119,6 +121,16 @@ class MappedFrames {
 
   bool empty() const {
     return mapped_.empty();
+  }
+
+  // Whether a map or unmap failed since the last `clear_failed`. The driver
+  // may leave the decoder unusable then: after an out-of-memory error, its
+  // surfaces may be partly freed, and mapping another frame crashes.
+  bool failed() const {
+    return failed_;
+  }
+  void clear_failed() {
+    failed_ = false;
   }
 };
 
